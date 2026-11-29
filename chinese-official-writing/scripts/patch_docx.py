@@ -97,16 +97,43 @@ def _register_namespaces_from_xml(xml_bytes: bytes) -> None:
         ET.register_namespace(prefix, uri)
 
 
-def _iter_paragraphs(body: ET.Element) -> list[tuple[int, str, ET.Element]]:
-    """Collect all <w:p> nodes across top-level body, table cells, and content controls in document order."""
+def _iter_paragraphs(body: ET.Element, *, part_prefix: str = "body") -> list[tuple[int, str, ET.Element]]:
+    """Collect all <w:p> nodes across body, tables, content controls, and textboxes in document order."""
     result: list[tuple[int, str, ET.Element]] = []
+    seen_ids: set[int] = set()
     tbl_idx = 0
+    txbx_idx = 0
+    mc_alt = "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent"
+    mc_choice = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Choice"
+    mc_fallback = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
+
+    def collect_textboxes(node: ET.Element, prefix: str) -> None:
+        nonlocal txbx_idx
+        for child in list(node):
+            if child.tag == mc_alt:
+                choice = child.find(mc_choice)
+                fallback = child.find(mc_fallback)
+                branch = choice if (choice is not None and any(choice.iter(_w("txbxContent")))) else fallback
+                if branch is not None:
+                    collect_textboxes(branch, prefix)
+                continue
+            if child.tag == _w("txbxContent"):
+                cur_tb = txbx_idx
+                txbx_idx += 1
+                walk_container(child, f"{prefix}.textbox[{cur_tb}]")
+                continue
+            collect_textboxes(child, prefix)
 
     def walk_container(container: ET.Element, prefix: str) -> None:
         nonlocal tbl_idx
         for child in list(container):
             if child.tag == _w("p"):
-                result.append((len(result), prefix, child))
+                pid = id(child)
+                if pid not in seen_ids:
+                    seen_ids.add(pid)
+                    result.append((len(result), prefix, child))
+                # Also collect nested textbox paragraphs inside drawings/picts of this paragraph
+                collect_textboxes(child, prefix)
             elif child.tag == _w("tbl"):
                 cur_t = tbl_idx
                 tbl_idx += 1
@@ -114,7 +141,7 @@ def _iter_paragraphs(body: ET.Element) -> list[tuple[int, str, ET.Element]]:
                 for tr in child.findall(_w("tr")):
                     c_idx = 0
                     for tc in tr.findall(_w("tc")):
-                        walk_container(tc, f"table[{cur_t}].r[{r_idx}].c[{c_idx}]")
+                        walk_container(tc, f"{prefix}.table[{cur_t}].r[{r_idx}].c[{c_idx}]" if prefix != "body" else f"table[{cur_t}].r[{r_idx}].c[{c_idx}]")
                         c_idx += 1
                     r_idx += 1
             elif child.tag == _w("sdt"):
@@ -122,7 +149,7 @@ def _iter_paragraphs(body: ET.Element) -> list[tuple[int, str, ET.Element]]:
                 if sdt_content is not None:
                     walk_container(sdt_content, f"{prefix}.sdt")
 
-    walk_container(body, "body")
+    walk_container(body, part_prefix)
     return result
 
 
@@ -280,16 +307,25 @@ def _max_existing_id(root: ET.Element, tags: tuple[str, ...]) -> int:
     return max_id
 
 
+def _header_footer_part_names(names: list[str] | set[str]) -> list[str]:
+    return sorted(
+        n for n in names
+        if re.fullmatch(r"word/(?:header|footer)\d*\.xml", n)
+    )
+
+
 def inspect_docx(docx_path: Path) -> dict:
-    """Return read-only summary of all non-empty paragraphs across body and tables."""
+    """Return read-only summary of all non-empty paragraphs across body, tables, textboxes, and headers/footers."""
     if not docx_path.is_file():
         raise FileNotFoundError(f"文件不存在: {docx_path}")
     with zipfile.ZipFile(docx_path, "r") as zf:
-        if "word/document.xml" not in zf.namelist():
+        names = zf.namelist()
+        if "word/document.xml" not in names:
             raise ValueError(f"无效 DOCX（缺少 word/document.xml）: {docx_path}")
         doc_xml = zf.read("word/document.xml")
-        has_comments = "word/comments.xml" in zf.namelist()
-        parts_count = len(zf.namelist())
+        hf_xmls = [(n, zf.read(n)) for n in _header_footer_part_names(names)]
+        has_comments = "word/comments.xml" in names
+        parts_count = len(names)
 
     root = ET.fromstring(doc_xml)
     body = root.find(_w("body"))
@@ -297,17 +333,38 @@ def inspect_docx(docx_path: Path) -> dict:
         raise ValueError("DOCX 缺少 <w:body>")
 
     items = []
-    for p_idx, loc, p in _iter_paragraphs(body):
+    next_idx = 0
+    for _, loc, p in _iter_paragraphs(body, part_prefix="body"):
         txt = _para_visible_text(p)
         if not txt.strip():
+            next_idx += 1
             continue
         has_rev = (p.find(_w("ins")) is not None) or (p.find(_w("del")) is not None)
         items.append({
-            "p_index": p_idx,
+            "p_index": next_idx,
             "location": loc,
             "text": txt,
             "has_track_changes": has_rev,
         })
+        next_idx += 1
+
+    for hf_name, hf_bytes in hf_xmls:
+        hf_root = ET.fromstring(hf_bytes)
+        short_name = Path(hf_name).name
+        for _, loc, p in _iter_paragraphs(hf_root, part_prefix=short_name):
+            txt = _para_visible_text(p)
+            if not txt.strip():
+                next_idx += 1
+                continue
+            has_rev = (p.find(_w("ins")) is not None) or (p.find(_w("del")) is not None)
+            items.append({
+                "p_index": next_idx,
+                "location": loc,
+                "text": txt,
+                "has_track_changes": has_rev,
+            })
+            next_idx += 1
+
     return {
         "file": str(docx_path.resolve()),
         "parts_count": parts_count,
@@ -408,8 +465,25 @@ def patch_docx(
     if body is None:
         raise ValueError("DOCX 缺少 <w:body>")
 
-    paragraphs = _iter_paragraphs(body)
-    rev_id = _max_existing_id(root, ("ins", "del"))
+    # Parse document.xml plus any header/footer parts (only mutated parts will be re-serialized)
+    part_meta: dict[str, tuple[ET.Element, bytes, list[tuple[str, str]]]] = {
+        "word/document.xml": (root, doc_bytes, orig_xmlns),
+    }
+    paragraphs: list[tuple[int, str, str, ET.Element]] = []
+    for _, loc, p in _iter_paragraphs(body, part_prefix="body"):
+        paragraphs.append((len(paragraphs), "word/document.xml", loc, p))
+
+    for hf_name in _header_footer_part_names(list(entries.keys())):
+        hf_bytes = entries[hf_name]
+        hf_xmlns = _extract_root_xmlns(hf_bytes)
+        _register_namespaces_from_xml(hf_bytes)
+        hf_root = ET.fromstring(hf_bytes)
+        part_meta[hf_name] = (hf_root, hf_bytes, hf_xmlns)
+        short_name = Path(hf_name).name
+        for _, loc, p in _iter_paragraphs(hf_root, part_prefix=short_name):
+            paragraphs.append((len(paragraphs), hf_name, loc, p))
+
+    rev_id = max(_max_existing_id(pm[0], ("ins", "del")) for pm in part_meta.values())
     comment_id = _max_existing_id(root, ("commentRangeStart", "commentRangeEnd"))
     if "word/comments.xml" in entries:
         c_root = ET.fromstring(entries["word/comments.xml"])
@@ -421,14 +495,15 @@ def patch_docx(
     applied_details: list[dict] = []
     missed: list[dict] = []
     comments_to_write: list[tuple[int, str, str, str]] = []
+    mutated_parts: set[str] = set()
 
-    def _find_target_para(needle: str, p_index: int | None, occurrence: int | None) -> tuple[ET.Element | None, int, int]:
+    def _find_target_para(needle: str, p_index: int | None, occurrence: int | None) -> tuple[str | None, ET.Element | None, int, int]:
         candidates = (
             [paragraphs[p_index]] if (isinstance(p_index, int) and 0 <= p_index < len(paragraphs)) else paragraphs
         )
         seen_occ = 0
         want_occ = occurrence if isinstance(occurrence, int) and occurrence >= 1 else 1
-        for _, _, p in candidates:
+        for _, part_name, _, p in candidates:
             runs = _collect_direct_text_runs(p)
             direct_txt = "".join(r[4] for r in runs)
             search_from = 0
@@ -438,17 +513,42 @@ def patch_docx(
                     break
                 seen_occ += 1
                 if seen_occ == want_occ:
-                    return p, pos, pos + len(needle)
+                    return part_name, p, pos, pos + len(needle)
                 search_from = pos + len(needle)
-        return None, -1, -1
+        return None, None, -1, -1
 
-    def _find_comment_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[ET.Element | None, int, int]:
+    def _find_ins_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[str | None, ET.Element | None, ET.Element | None, int, int]:
+        """Fallback for second-pass edits targeting text inside an existing <w:ins> revision block."""
         candidates = (
             [paragraphs[p_index]] if (isinstance(p_index, int) and 0 <= p_index < len(paragraphs)) else paragraphs
         )
         seen_occ = 0
         want_occ = occurrence if isinstance(occurrence, int) and occurrence >= 1 else 1
-        for _, _, p in candidates:
+        for _, part_name, _, p in candidates:
+            for ins_el in p.findall(_w("ins")):
+                runs = _collect_direct_text_runs(ins_el)
+                ins_txt = "".join(r[4] for r in runs)
+                search_from = 0
+                while True:
+                    pos = ins_txt.find(needle, search_from)
+                    if pos == -1:
+                        break
+                    seen_occ += 1
+                    if seen_occ == want_occ:
+                        return part_name, p, ins_el, pos, pos + len(needle)
+                    search_from = pos + len(needle)
+        return None, None, None, -1, -1
+
+    def _find_comment_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[ET.Element | None, int, int]:
+        doc_paras = [item for item in paragraphs if item[1] == "word/document.xml"]
+        candidates = (
+            [paragraphs[p_index]]
+            if (isinstance(p_index, int) and 0 <= p_index < len(paragraphs) and paragraphs[p_index][1] == "word/document.xml")
+            else doc_paras
+        )
+        seen_occ = 0
+        want_occ = occurrence if isinstance(occurrence, int) and occurrence >= 1 else 1
+        for _, _, _, p in candidates:
             segs = _collect_visible_segments(p)
             visible_txt = "".join(seg[5] for seg in segs)
             search_from = 0
@@ -462,7 +562,7 @@ def patch_docx(
                 search_from = pos + len(needle)
         return None, -1, -1
 
-    # 1. Apply replacements (silent high-fidelity OR native Word Track Changes)
+    # 1. Apply replacements (silent high-fidelity OR native Word Track Changes, including textboxes/headers/existing <w:ins>)
     for item in replacements:
         if not isinstance(item, dict) or not isinstance(item.get("old"), str) or not item["old"]:
             raise ValueError("每条 replacement 必须包含非空字符串字段 old")
@@ -473,50 +573,113 @@ def patch_docx(
         p_index = item.get("p_index")
         occurrence = item.get("occurrence")
 
-        p, start, end = _find_target_para(old_txt, p_index, occurrence)
-        if p is None:
-            missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "未在目标段落直接文本中找到精确匹配"})
+        part_name, p, start, end = _find_target_para(old_txt, p_index, occurrence)
+        if p is not None and part_name is not None:
+            matched_runs, first_rpr = _split_runs_at_span(p, start, end)
+            if not matched_runs:
+                missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "run 拆分失败"})
+                continue
+
+            _strip_proof_errors(p)
+            insert_pos = list(p).index(matched_runs[0])
+            for r_el in matched_runs:
+                p.remove(r_el)
+
+            if tracked:
+                nodes_to_insert: list[ET.Element] = []
+                if old_txt:
+                    rev_id += 1
+                    del_el = ET.Element(_w("del"))
+                    del_el.set(_w("id"), str(rev_id))
+                    del_el.set(_w("author"), author)
+                    del_el.set(_w("date"), iso_now)
+                    del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
+                    nodes_to_insert.append(del_el)
+                if new_txt:
+                    rev_id += 1
+                    ins_el = ET.Element(_w("ins"))
+                    ins_el.set(_w("id"), str(rev_id))
+                    ins_el.set(_w("author"), author)
+                    ins_el.set(_w("date"), iso_now)
+                    ins_el.append(_make_text_run(new_txt, first_rpr, deleted=False))
+                    nodes_to_insert.append(ins_el)
+                for offset_i, node in enumerate(nodes_to_insert):
+                    p.insert(insert_pos + offset_i, node)
+                applied_tracked += 1
+                applied_details.append({"kind": "track_change", "old": old_txt, "new": new_txt})
+            else:
+                if new_txt:
+                    p.insert(insert_pos, _make_text_run(new_txt, first_rpr, deleted=False))
+                applied_plain += 1
+                applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
+            mutated_parts.add(part_name)
             continue
 
-        matched_runs, first_rpr = _split_runs_at_span(p, start, end)
-        if not matched_runs:
-            missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "run 拆分失败"})
+        # Second-pass fallback: target text resides inside an existing <w:ins> element
+        ins_part, ins_p, ins_el, ins_start, ins_end = _find_ins_target(old_txt, p_index, occurrence)
+        if ins_p is not None and ins_el is not None and ins_part is not None:
+            matched_ins_runs, first_rpr = _split_runs_at_span(ins_el, ins_start, ins_end)
+            if not matched_ins_runs:
+                missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "修订块 run 拆分失败"})
+                continue
+            ins_pos = list(ins_el).index(matched_ins_runs[0])
+            for r_el in matched_ins_runs:
+                ins_el.remove(r_el)
+            if tracked:
+                # Split <w:ins> cleanly around the changed span so <w:del> + new <w:ins> sit as siblings in <w:p>
+                parent_pos = list(ins_p).index(ins_el)
+                orig_author = ins_el.get(_w("author")) or author
+                orig_date = ins_el.get(_w("date")) or iso_now
+                trailing_children = list(ins_el)[ins_pos:]
+                for tc in trailing_children:
+                    ins_el.remove(tc)
+                new_siblings: list[ET.Element] = []
+                if old_txt:
+                    rev_id += 1
+                    del_el = ET.Element(_w("del"))
+                    del_el.set(_w("id"), str(rev_id))
+                    del_el.set(_w("author"), author)
+                    del_el.set(_w("date"), iso_now)
+                    del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
+                    new_siblings.append(del_el)
+                if new_txt:
+                    rev_id += 1
+                    new_ins = ET.Element(_w("ins"))
+                    new_ins.set(_w("id"), str(rev_id))
+                    new_ins.set(_w("author"), author)
+                    new_ins.set(_w("date"), iso_now)
+                    new_ins.append(_make_text_run(new_txt, first_rpr, deleted=False))
+                    new_siblings.append(new_ins)
+                if trailing_children:
+                    rev_id += 1
+                    tail_ins = ET.Element(_w("ins"))
+                    tail_ins.set(_w("id"), str(rev_id))
+                    tail_ins.set(_w("author"), orig_author)
+                    tail_ins.set(_w("date"), orig_date)
+                    for tc in trailing_children:
+                        tail_ins.append(tc)
+                    new_siblings.append(tail_ins)
+                insert_at = parent_pos + 1
+                if len(list(ins_el)) == 0:
+                    ins_p.remove(ins_el)
+                    insert_at = parent_pos
+                for offset_i, node in enumerate(new_siblings):
+                    ins_p.insert(insert_at + offset_i, node)
+                applied_tracked += 1
+                applied_details.append({"kind": "track_change", "old": old_txt, "new": new_txt})
+            else:
+                if new_txt:
+                    ins_el.insert(ins_pos, _make_text_run(new_txt, first_rpr, deleted=False))
+                if len(list(ins_el)) == 0:
+                    ins_p.remove(ins_el)
+                applied_plain += 1
+                applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
+            mutated_parts.add(ins_part)
             continue
 
-        _strip_proof_errors(p)
-        insert_pos = list(p).index(matched_runs[0])
-        for r_el in matched_runs:
-            p.remove(r_el)
+        missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "未在目标段落正文、文本框或页眉页脚中找到精确匹配"})
 
-        if tracked:
-            nodes_to_insert: list[ET.Element] = []
-            if old_txt:
-                rev_id += 1
-                del_el = ET.Element(_w("del"))
-                del_el.set(_w("id"), str(rev_id))
-                del_el.set(_w("author"), author)
-                del_el.set(_w("date"), iso_now)
-                del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
-                nodes_to_insert.append(del_el)
-            if new_txt:
-                rev_id += 1
-                ins_el = ET.Element(_w("ins"))
-                ins_el.set(_w("id"), str(rev_id))
-                ins_el.set(_w("author"), author)
-                ins_el.set(_w("date"), iso_now)
-                ins_el.append(_make_text_run(new_txt, first_rpr, deleted=False))
-                nodes_to_insert.append(ins_el)
-            for offset_i, node in enumerate(nodes_to_insert):
-                p.insert(insert_pos + offset_i, node)
-            applied_tracked += 1
-            applied_details.append({"kind": "track_change", "old": old_txt, "new": new_txt})
-        else:
-            if new_txt:
-                p.insert(insert_pos, _make_text_run(new_txt, first_rpr, deleted=False))
-            applied_plain += 1
-            applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
-
-    # 2. Inject Word Native Comments anchored to exact visible substrings (including <w:ins>) or paragraphs
+    # 2. Inject Word Native Comments anchored to exact visible substrings (including <w:ins>) or paragraphs in document.xml
     for item in comments:
         if not isinstance(item, dict) or not isinstance(item.get("text"), str) or not item["text"].strip():
             raise ValueError("每条 comment 必须包含非空字符串字段 text")
@@ -532,8 +695,8 @@ def patch_docx(
             target_p, start, end = _find_comment_target(anchor, p_index, occurrence)
             if target_p is not None:
                 matched_nodes = _split_visible_at_span(target_p, start, end)
-        elif isinstance(p_index, int) and 0 <= p_index < len(paragraphs):
-            target_p = paragraphs[p_index][2]
+        elif isinstance(p_index, int) and 0 <= p_index < len(paragraphs) and paragraphs[p_index][1] == "word/document.xml":
+            target_p = paragraphs[p_index][3]
             segs = _collect_visible_segments(target_p)
             matched_nodes = [seg[1] for seg in segs]
 
@@ -562,6 +725,7 @@ def patch_docx(
 
         comments_to_write.append((comment_id, author, iso_now, comment_text))
         applied_comments += 1
+        mutated_parts.add("word/document.xml")
         applied_details.append({
             "kind": "comment",
             "id": comment_id,
@@ -569,17 +733,19 @@ def patch_docx(
             "text": comment_text,
         })
 
-    # 3. Serialize modified XML parts while keeping every untouched part byte-identical
-    mutated = {"word/document.xml"} | (
+    # 3. Serialize ONLY modified XML parts while keeping every untouched part byte-identical
+    mutated = set(mutated_parts) | (
         {"word/comments.xml", "[Content_Types].xml", "word/_rels/document.xml.rels"}
         if comments_to_write
         else set()
     )
     untouched_names = sorted(n for n in entries if n not in mutated)
 
-    _register_namespaces_from_xml(doc_bytes)
-    serialized_doc = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-    entries["word/document.xml"] = _restore_missing_root_xmlns(serialized_doc, orig_xmlns)
+    for m_part in sorted(mutated_parts):
+        p_root, p_orig_bytes, p_orig_xmlns = part_meta[m_part]
+        _register_namespaces_from_xml(p_orig_bytes)
+        serialized = ET.tostring(p_root, encoding="utf-8", xml_declaration=True)
+        entries[m_part] = _restore_missing_root_xmlns(serialized, p_orig_xmlns)
 
     if comments_to_write:
         entries["word/comments.xml"] = _build_or_append_comments_xml(entries.get("word/comments.xml"), comments_to_write)
@@ -593,12 +759,13 @@ def patch_docx(
         for name, data in entries.items():
             zf.writestr(name, data)
 
-    # 4. Self-verify ZIP CRC & XML well-formedness
+    # 4. Self-verify ZIP CRC & XML well-formedness for every mutated part
     with zipfile.ZipFile(output_path, "r") as zf:
         bad = zf.testzip()
         if bad is not None:
             raise OSError(f"输出 DOCX ZIP CRC 校验失败: {bad}")
-        ET.fromstring(zf.read("word/document.xml"))
+        for m_part in sorted(mutated_parts | {"word/document.xml"}):
+            ET.fromstring(zf.read(m_part))
         if comments_to_write:
             ET.fromstring(zf.read("word/comments.xml"))
 

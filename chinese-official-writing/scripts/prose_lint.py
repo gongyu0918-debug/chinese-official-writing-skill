@@ -494,8 +494,8 @@ DECIMAL_SUBHEADING_CHAPTER_RE = re.compile(
     r"^\s*(\d+)\.\d+(?:\.\d+)*[ \t]+(?!万元|亿元|万|亿|元|倍|%|％|人|次|个|项|套|台|吨|米|公里|小时)[\u4e00-\u9fffⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]"
 )
 DECIMAL_CHAPTER_HEADING_RE = re.compile(r"^\s*(\d+)\.[ \t]+[\u4e00-\u9fff]{1,20}\s*$")
-CN_NUMBER_LEADING_HEADING_RE = re.compile(r"^\s*\d+(?:\.\d+)*[ \t]+[\u4e00-\u9fff]")
-CN_NUMBER_CAPTION_RE = re.compile(r"^\s*(?:表|图)\d+(?:\.\d+)*[ \t]+[\u4e00-\u9fff]")
+CN_NUMBER_LEADING_HEADING_RE = re.compile(r"^\s*\d+(?:\.\d+)*[ \t\u00a0]+[\u4e00-\u9fff]")
+CN_NUMBER_CAPTION_RE = re.compile(r"^\s*(?:表|图)\d+(?:\.\d+)*[ \t\u00a0]+[\u4e00-\u9fff]")
 CN_NUMBER_DATELINE_RE = re.compile(r"^\s*[\u4e00-\u9fff]{2,12}[ \t\u00a0]+\d{4}-\d{2}-\d{2}\s*$")
 CN_NUMBER_META_LINE_RE = re.compile(r"^\s*(?:日期|时间|来源|发布时间|地址|备案号|网站标识码|索引号|文号)[：:]")
 TIER_THRESHOLD_RE = re.compile(
@@ -1089,26 +1089,54 @@ ANCHOR_NEGATIVE_RECEIPT_RE = re.compile(r"尚未|暂未|没有收到|未收到|�
 ATTACHMENT_HEADER_RE = re.compile(r"^\s*附件(?:\s*[一二三四五六七八九十0-9]*)?\s*[：:]")
 
 
+ANCHOR_H1_STOP_RE = re.compile(r"^\s*(?:[一二三四五六七八九十]+、|第[一二三四五六七八九十百]+[章节])")
+PERIOD_NUMBER_ITEM_RE = re.compile(r"^\s*([1-9][0-9]?)\.\s+\S")
+
+
 def is_attachment_number_item(
     lines: list[str], line_index: int, line: str, boundary: dict[int, int] | None = None,
 ) -> bool:
-    """附件标题、二级小标题或公文名单领起行后的数字编号视为合理格式。"""
+    """附件标题、二级小标题（含中间引导段）或公文名单领起行后的数字编号视为合理格式。"""
     if not ATTACHMENT_NUMBER_ITEM_PATTERN.match(line):
         return False
     window = lines[max(0, line_index - ATTACHMENT_LOOKBACK_LINES) : line_index]
     if any(ATTACHMENT_HEADER_RE.match(item) for item in window):
         return True
     cursor = attachment_boundary_line(lines, line_index - 1, boundary)
-    if cursor < 0:
-        return False
-    anchor = lines[cursor].strip()
-    if ATTACHMENT_HEADER_RE.match(anchor) or ANCHOR_H2_LEAD_RE.search(anchor):
-        return True
-    return (
-        len(anchor) <= 32
-        and not ANCHOR_NEGATIVE_RECEIPT_RE.search(anchor)
-        and bool(ANCHOR_NUMBER_LEAD_RE.search(anchor))
-    )
+    if cursor >= 0:
+        anchor = lines[cursor].strip()
+        if ATTACHMENT_HEADER_RE.match(anchor) or ANCHOR_H2_LEAD_RE.search(anchor):
+            return True
+        if (
+            len(anchor) <= 32
+            and not ANCHOR_NEGATIVE_RECEIPT_RE.search(anchor)
+            and bool(ANCHOR_NUMBER_LEAD_RE.search(anchor))
+        ):
+            return True
+
+    # GB/T 9704 三级序号“1. 2. ...”位于“（一）”二级标题之下，即使中间隔有引导段或正文段，只要从“1.”起序亦予豁免
+    m_cur = PERIOD_NUMBER_ITEM_RE.match(line)
+    if m_cur:
+        cur_num = int(m_cur.group(1))
+        saw_one = cur_num == 1
+        scan_back = line_index - 1
+        steps = 0
+        while scan_back >= 0 and steps < 40:
+            prev = lines[scan_back].strip()
+            scan_back -= 1
+            if not prev:
+                continue
+            steps += 1
+            if ANCHOR_H1_STOP_RE.match(prev):
+                break
+            if ANCHOR_H2_LEAD_RE.match(prev):
+                if saw_one:
+                    return True
+                break
+            m_prev = PERIOD_NUMBER_ITEM_RE.match(prev)
+            if m_prev and int(m_prev.group(1)) == 1:
+                saw_one = True
+    return False
 
 
 def external_note_heading(line: str) -> re.Match[str] | None:
@@ -1946,7 +1974,11 @@ def fence_findings(
 
 STATUTORY_SCOPE_SENTENCE_PATTERN = re.compile(
     r"(?:本(?:办法|规定|制度|细则|规程|条例|合同|协议)(?:所称|适用|仅|不)|"
-    r"不替代(?:国家|有关|现行|相关)[^。！？\n]{0,28}(?:监管|管理|安全|许可|法律|法规|标准|规定))"
+    r"不替代(?:国家|有关|现行|相关)[^。！？\n]{0,28}(?:监管|管理|安全|许可|法律|法规|标准|规定)|"
+    r"(?:本笔|该笔|本次|上述)?(?:专项资金|专项经费|资金|经费|款项|补贴|补助|费用|本证明|证明|介绍信|委托书|授权书|授权委托书|本函|本批复|本凭证)[^。！？；;\n]{0,16}(?:仅|只)(?:用于|作为|限用于)|"
+    r"(?:具体(?:时间|地点|日程|名单|安排|标准|金额|批次|报到|事项|方案|要求|流程|地址|方式)|"
+    r"最终(?:补助|资助|录用|入选|结算|核定|中标|成交|发放)?(?:名单|金额|价格|标准|结果))[^。！？；;\n]{0,10}"
+    r"(?:仍|还)?(?:需|须)?以[^。！？；;\n]{1,28}(?:另行通知|补充通知|正式通知|公告|公示|合同|协议|审定|核定|评审|实际签约|实际结算|财政|主管部门)[^。！？；;\n]{0,8}为准)"
 )
 
 
@@ -2021,9 +2053,14 @@ def is_decimal_outline_chapter_heading(
 
 
 def is_exempt_cn_number_space(line: str, start: int, end: int) -> bool:
-    """豁免行首十进制/数字标题、图表题、备案号及网页日期时间中的常规分隔空格。"""
+    """豁免行首十进制/数字标题、图表题、表格对齐行、备案号及网页日期时间中的常规分隔空格。"""
 
     stripped = line.strip()
+    # Markdown pipe-table row or multi-column space-aligned table row (non-prose)
+    if "|" in stripped and stripped.count("|") >= 2:
+        return True
+    if not stripped.endswith(("。", "！", "？")) and len(re.findall(r"(?:[ \t\u00a0]{2,}|\t)", stripped)) >= 2:
+        return True
     if len(stripped) <= 40 and not re.search(r"[。！？；;]", stripped):
         lead = CN_NUMBER_LEADING_HEADING_RE.match(line)
         if lead and lead.start() <= start and end <= lead.end():
@@ -2303,7 +2340,7 @@ def frequent_list_marker_findings(
 
 
 ECO_NON_ENV_PATTERN = re.compile(
-    r"(?<!政治)生态(?!环境|保护|文明|修复|治理|安全|系统|产品|补偿|红线|监测|环保|警务|林业|农业|湿地|流域|廊道|屏障|效益|功能|空间|评估|区|旅游|优势|绿色|宜居)"
+    r"(?<!政治)生态(?!环境|保护|文明|修复|治理|安全|系统|产品|补偿|红线|监测|环保|警务|林业|农业|湿地|流域|廊道|屏障|效益|功能|空间|评估|区|旅游|优势|绿色|宜居|涵养|岸线|流量|补水|搬迁|移民|退耕|护林|防沙|净水|治水|林|草|河|湖|海|湾|山|岛)"
 )
 
 
@@ -2567,12 +2604,15 @@ def chinese_numeral_to_int(text: str) -> int | None:
 
 
 def numbering_sequence_findings(path_label: str, lines: list[str]) -> list[Finding]:
-    """检测一级大标题（一、二、……）及法条（第一条、第二条……）的跳号或重号。"""
+    """检测一级标题（一、）、二级标题（（一））、三级序号（1.）、条款（第一条）及章节（第一章）的跳号或重号。"""
 
     findings: list[Finding] = []
     heading_re = re.compile(r"^\s*([一二三四五六七八九十]+)、\s*\S")
+    h2_re = re.compile(r"^\s*（([一二三四五六七八九十]+)）\s*\S")
+    h3_re = re.compile(r"^\s*([1-9][0-9]?)\.\s*\S")
     article_re = re.compile(r"^\s*第([一二三四五六七八九十百]+)条(?:\s|　|[\u4e00-\u9fff]|$)")
     chapter_re = re.compile(r"^\s*第([一二三四五六七八九十百]+)章(?:\s|　|$)")
+    att_hdr_re = re.compile(r"^\s*附件(?:\s*[一二三四五六七八九十0-9]*)?\s*[：:]")
 
     for label, pattern, kind_name in (
         ("numbering-sequence-gap", heading_re, "一级标题序号"),
@@ -2603,6 +2643,68 @@ def numbering_sequence_findings(path_label: str, lines: list[str]) -> list[Findi
                     )
                 )
             prev_num = num
+
+    # 作用域内检测二级标题“（一）（二）……”（遇一级标题/章/条自动重置）
+    prev_h2: int | None = None
+    for idx, line in enumerate(lines):
+        if heading_re.match(line) or chapter_re.match(line) or article_re.match(line):
+            prev_h2 = None
+            continue
+        m2 = h2_re.match(line)
+        if not m2:
+            continue
+        num = chinese_numeral_to_int(m2.group(1))
+        if num is None:
+            continue
+        if num == 1 and prev_h2 is not None and prev_h2 >= 2:
+            prev_h2 = 1
+            continue
+        if prev_h2 is not None and num != prev_h2 + 1:
+            findings.append(
+                Finding(
+                    path=path_label,
+                    line=idx + 1,
+                    severity="medium",
+                    label="numbering-sequence-gap",
+                    match=m2.group(0).strip()[:24],
+                    excerpt=f"二级标题序号疑似不连续（前项为第 {prev_h2} 项，本项为第 {num} 项）；请核对是否跳号或重号。",
+                )
+            )
+        prev_h2 = num
+
+    # 作用域内检测三级序号“1. 2. ……”（遇一级/二级标题、附件行、章/条自动重置；排除小数如 1.5万元）
+    prev_h3: int | None = None
+    decimal_amt_re = re.compile(r"^\s*\d+\.\d")
+    for idx, line in enumerate(lines):
+        if heading_re.match(line) or h2_re.match(line) or chapter_re.match(line) or article_re.match(line):
+            prev_h3 = None
+            continue
+        if att_hdr_re.match(line):
+            # “附件：1. ……”起始为第 1 项
+            m_att1 = re.search(r"[：:]\s*([1-9][0-9]?)\.\s*\S", line)
+            prev_h3 = int(m_att1.group(1)) if m_att1 else None
+            continue
+        if decimal_amt_re.match(line):
+            continue
+        m3 = h3_re.match(line)
+        if not m3:
+            continue
+        num = int(m3.group(1))
+        if num == 1 and prev_h3 is not None and prev_h3 >= 2:
+            prev_h3 = 1
+            continue
+        if prev_h3 is not None and num != prev_h3 + 1:
+            findings.append(
+                Finding(
+                    path=path_label,
+                    line=idx + 1,
+                    severity="medium",
+                    label="numbering-sequence-gap",
+                    match=m3.group(0).strip()[:24],
+                    excerpt=f"三级序号疑似不连续（前项为第 {prev_h3} 项，本项为第 {num} 项）；请核对是否跳号或重号。",
+                )
+            )
+        prev_h3 = num
     return findings
 
 
@@ -2751,7 +2853,7 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
             letter_baoqing_re = re.compile(
                 r"报请贵(?:单位|局|厅|委|部|办|司|院|行|公司)|"
                 r"(?<![已曾正经])(?<!正在)(?<!曾向)(?<!已向)报请"
-                r"(?!(?:本级|上级)?(?:党委|市委|省委|县委|区委|市政府|省政府|县政府|区政府|国务院|人民政府|董事会|集团(?:公司)?))"
+                r"(?!(?:本级|上级)?(?:党委|市委|省委|县委|区委|市政府|省政府|县政府|区政府|国务院|人民政府|董事会|集团(?:公司)?|党组|省厅|市局|区局|县局|主管部门|上级机关|上级部门|省政府办公厅|市政府办公厅|办公厅))"
             )
             minutes_bad_closer_re = re.compile(r"^\s*(?:特此通知|特此报告|(?:妥否|当否)[，,]?\s*请批示)[。.]?\s*$")
             stacked_qingshi_re = re.compile(r"^\s*以上请示[，,]\s*(?:妥否|当否)[，,]?\s*请批示[。.]?\s*$")
@@ -2820,20 +2922,24 @@ def _numbered_h1_positions(lines: list[str]) -> tuple[list[tuple[int, str]], lis
 
 
 def _is_numbered_clause_list(non_empty: list[tuple[int, str]], h1_positions: list[int]) -> bool:
-    """区分批复/纪要等逐条一句的“一、……。二、……。”条款与分层小标题。"""
+    """区分批复/纪要/任免通知等逐条一句的“一、……[。；]二、……。”条款与分层小标题。"""
 
-    if len(h1_positions) < 2 or not all(non_empty[pos][1].endswith(("。", "！", "？")) for pos in h1_positions):
+    if len(h1_positions) < 2:
+        return False
+    if not all(non_empty[pos][1].endswith(("。", "！", "？", "；", ";")) for pos in h1_positions):
+        return False
+    if not non_empty[h1_positions[-1]][1].endswith(("。", "！", "？")):
         return False
     h1_re = re.compile(r"^\s*[一二三四五六七八九十]+、\s*")
     for k in range(len(h1_positions) - 1):
         for between in range(h1_positions[k] + 1, h1_positions[k + 1]):
             seg = non_empty[between][1]
-            if not (h1_re.match(seg) and seg.endswith(("。", "！", "？"))):
+            if not (h1_re.match(seg) and seg.endswith(("。", "！", "？", "；", ";"))):
                 return False
-    bodies = [h1_re.sub("", non_empty[pos][1]).rstrip("。！？") for pos in h1_positions]
+    bodies = [h1_re.sub("", non_empty[pos][1]).rstrip("。！？；;") for pos in h1_positions]
     if all(
         re.search(
-            r"同意|批准|专款专用|验收|备案|施行|有效|严禁|不得|应当|必须|按期|严格|落实|执行|暂停|取消|停止",
+            r"同意|批准|专款专用|验收|备案|施行|有效|严禁|不得|应当|必须|按期|严格|落实|执行|暂停|取消|停止|任命|免去|决定|给予|表彰",
             body,
         )
         for body in bodies

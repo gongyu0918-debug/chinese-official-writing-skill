@@ -87,14 +87,37 @@ def compare_material(
 
 DATE_PATTERN = re.compile(
     r"(?<!\d)(?:20\d{2}\s*[年.\-/]\s*\d{1,2}\s*[月.\-/]\s*\d{1,2}\s*日?"
+    r"|20\d{2}\s*年\s*\d{1,2}\s*月"
     r"|(?<!年)\d{1,2}\s*月\s*\d{1,2}\s*日)(?!\d)"
 )
 QUANTITY_PATTERN = re.compile(
     r"(?<!\d)\d+(?:\.\d+)?\s*"
-    r"(?:亿元|万元|元|个百分点|百分点|%|％|个工作日|工作日|人次|人|家次|家|处|项|条|件|套|台|份|名|场|轮|次|个|天|日|小时|分钟|个月|年|月"
-    r"|kVA|kW|MW|TB|GB|PB|万平方米|平方米|亩|公里|吨|公斤)"
+    r"(?:亿元|万元|元|万千瓦时|千瓦时|万平方米|平方米|万立方米|立方米/秒|立方米"
+    r"|万人次|万人|万家次|万家|万户|万件|万处|万项|万条|万套|万台|万份|万名|万场|万次|万个|万亩|万公里|万吨|万公斤"
+    r"|亿人次|亿人|亿件|亿户|亿吨|亿千瓦时|亿立方米"
+    r"|个百分点|百分点|%|％|个工作日|工作日|人次|人|家次|家|户|处|项|条|件|套|台|份|名|场|轮|次|个|天|日|小时|分钟|个月|年|月"
+    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB|卡|张|P(?![A-Za-z])|亩|公里|吨|公斤)"
+)
+CN_QTY_PATTERN = re.compile(
+    r"(?<![一二三四五六七八九十百千万两零〇\d])([一二三四五六七八九十两]{1,4})"
+    r"(亿元|万元|元|万人次|万人|万件|万户|万家|万亩|万吨|个工作日|工作日|人次|人|家次|家|户|处|项|条|件|套|台|份|名|场|轮|次|个|天|日|个月|年|座|辆|卡|张)"
 )
 TITLE_PATTERN = re.compile(r"《([^《》\n]{2,48})》")
+
+
+def _cn_small_int(raw: str) -> int | None:
+    if raw == "两":
+        return 2
+    digits = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+    if raw in digits:
+        return digits[raw]
+    if "十" in raw:
+        parts = raw.split("十", 1)
+        tens = 1 if parts[0] == "" else digits.get(parts[0])
+        ones = 0 if parts[1] == "" else digits.get(parts[1])
+        if tens is not None and ones is not None:
+            return tens * 10 + ones
+    return None
 
 
 def _normalize_date(raw: str) -> str:
@@ -102,6 +125,8 @@ def _normalize_date(raw: str) -> str:
     if len(nums) == 3:
         return f"{int(nums[0])}年{int(nums[1])}月{int(nums[2])}日"
     if len(nums) == 2:
+        if "年" in raw:
+            return f"{int(nums[0])}年{int(nums[1])}月"
         return f"{int(nums[0])}月{int(nums[1])}日"
     return raw.strip()
 
@@ -118,7 +143,10 @@ def _extract_dates(text: str) -> list[str]:
 def _date_covered(target: str, pool: set[str]) -> bool:
     if target in pool:
         return True
-    # "11月15日" is covered if "2026年11月15日" is in pool, and vice versa only if month-day matches when year wasn't repeated
+    # "2026年11月" is covered if "2026年11月15日" is in pool
+    if re.fullmatch(r"\d{4}年\d{1,2}月", target):
+        return any(item.startswith(target) for item in pool)
+    # "11月15日" is covered if "2026年11月15日" is in pool
     if not re.match(r"^\d{4}年", target):
         return any(item.endswith(target) for item in pool)
     return False
@@ -138,7 +166,7 @@ def _normalize_quantity(raw: str) -> str:
 
 
 def _extract_quantities(text: str) -> list[str]:
-    # Strip full dates first so "2026年"/"11月"/"15日" don't pollute quantity counts
+    # Strip dates (including YYYY年MM月) first so year/month numbers don't pollute quantity counts
     scrubbed = DATE_PATTERN.sub(" ", text)
     seen: list[str] = []
     for m in QUANTITY_PATTERN.finditer(scrubbed):
@@ -146,6 +174,54 @@ def _extract_quantities(text: str) -> list[str]:
         if norm not in seen:
             seen.append(norm)
     return seen
+
+
+def _extract_cn_quantity_equivalents(text: str) -> set[str]:
+    """Extract simple Chinese-numeral quantities normalized to Arabic form for equivalence matching."""
+    scrubbed = DATE_PATTERN.sub(" ", text)
+    equiv: set[str] = set()
+    for m in CN_QTY_PATTERN.finditer(scrubbed):
+        val = _cn_small_int(m.group(1))
+        if val is not None:
+            equiv.add(f"{val}{m.group(2)}")
+    return equiv
+
+
+def _qty_canonical_value(q: str) -> tuple[float, str] | None:
+    """Convert scalable Chinese currency/count units to a canonical base unit for equivalence comparison."""
+    m = re.match(r"^(\d+(?:\.\d+)?)(.+)$", q)
+    if not m:
+        return None
+    val = float(m.group(1))
+    unit = m.group(2)
+    if unit == "亿元":
+        return val * 1e8, "元"
+    if unit == "万元":
+        return val * 1e4, "元"
+    if unit == "元":
+        return val, "元"
+    if unit.startswith("亿") and len(unit) > 1:
+        return val * 1e8, unit[1:]
+    if unit.startswith("万") and len(unit) > 1:
+        return val * 1e4, unit[1:]
+    return val, unit
+
+
+def _qty_covered(target: str, pool: set[str], cn_equiv_pool: set[str]) -> bool:
+    if target in pool or target in cn_equiv_pool:
+        return True
+    t_can = _qty_canonical_value(target)
+    if t_can is None:
+        return False
+    t_val, t_base = t_can
+    for cand in pool | cn_equiv_pool:
+        c_can = _qty_canonical_value(cand)
+        if c_can is None:
+            continue
+        c_val, c_base = c_can
+        if c_base == t_base and abs(c_val - t_val) <= max(1e-6, 1e-9 * max(abs(c_val), abs(t_val))):
+            return True
+    return False
 
 
 def _extract_titles(text: str) -> list[str]:
@@ -167,6 +243,8 @@ def audit_material(source: str, draft: str) -> dict:
     src_qtys = _extract_quantities(source)
     drf_qtys = _extract_quantities(draft)
     src_qty_set, drf_qty_set = set(src_qtys), set(drf_qtys)
+    src_cn_qtys = _extract_cn_quantity_equivalents(source)
+    drf_cn_qtys = _extract_cn_quantity_equivalents(draft)
 
     src_titles = _extract_titles(source)
     drf_titles = _extract_titles(draft)
@@ -177,8 +255,8 @@ def audit_material(source: str, draft: str) -> dict:
         "notice": "自动对账仅作机械线索（合理合计/换算值或成文当天日期可能出现在 draft_only，有意删略项可能出现在 source_only），请结合业务语境逐项确认。",
         "draft_only_dates": [d for d in drf_dates if not _date_covered(d, src_date_set)],
         "source_only_dates": [d for d in src_dates if not _date_covered(d, drf_date_set)],
-        "draft_only_quantities": [q for q in drf_qtys if q not in src_qty_set],
-        "source_only_quantities": [q for q in src_qtys if q not in drf_qty_set],
+        "draft_only_quantities": [q for q in drf_qtys if not _qty_covered(q, src_qty_set, src_cn_qtys)],
+        "source_only_quantities": [q for q in src_qtys if not _qty_covered(q, drf_qty_set, drf_cn_qtys)],
         "draft_only_titles": [t for t in drf_titles if t not in src_title_set],
         "source_only_titles": [t for t in src_titles if t not in drf_title_set],
     }
