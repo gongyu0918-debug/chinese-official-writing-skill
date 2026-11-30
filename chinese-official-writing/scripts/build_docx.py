@@ -949,7 +949,7 @@ def build_docx(
     )
     pagination_note = ""
     if est_pages >= 2 and 1 <= tail_lines <= 3:
-        pagination_note = f"按国标22行/页粗略估算约{est_pages}页、末页余约{tail_lines}行（仅供参考，非实际渲染页数），打印前可在 Word/WPS 核对分页"
+        pagination_note = f"按国标22行/页粗略估算约{est_pages}页、末页余约{tail_lines}行（仅供参考，非实际渲染页数），供用户印制前在 Word/WPS 核对分页，无需调用本机办公软件探针"
 
     verify_report = verify_docx(output_path, profile=profile)
     if not verify_report["zip_ok"]:
