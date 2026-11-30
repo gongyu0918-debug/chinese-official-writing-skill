@@ -1,13 +1,14 @@
 # 中文公文写作 Skill
 
 [![Version](https://img.shields.io/badge/version-2.1.11-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.1.11)
-[![ClawHub downloads: 11,975](https://img.shields.io/badge/ClawHub%20downloads-11%2C975-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 482,559](https://img.shields.io/badge/SkillHub%20downloads-482%2C559-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![ClawHub downloads: 12,946](https://img.shields.io/badge/ClawHub%20downloads-12%2C946-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 524,978](https://img.shields.io/badge/SkillHub%20downloads-524%2C978-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![WorkBuddy usage: 7.58w](https://img.shields.io/badge/WorkBuddy%20usage-7.58w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-下载量更新于 2026-11-18。取自各平台公开统计接口。
+下载量更新于 2026-12-01。取自各平台公开统计接口。
 
-[WorkBuddy](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)（客户端快照，2026-11-18）：使用量约 **5.06 万**，下载量约 **5.25 万**。
+[WorkBuddy](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)（公开分享页快照，2026-12-01）：使用量约 **7.58 万**，安装量约 **6.96 万**。
 
 用于中文公文、事务性材料、工作材料、新闻消息和新闻评论的起草、改写、压缩、润色、审核及 Word 正文整理。
 
