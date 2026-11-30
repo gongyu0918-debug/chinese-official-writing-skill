@@ -153,6 +153,32 @@ def _iter_paragraphs(body: ET.Element, *, part_prefix: str = "body") -> list[tup
     return result
 
 
+def _collect_mc_fallback_map(root: ET.Element) -> dict[int, list[ET.Element]]:
+    """Map each <mc:Choice> textbox <w:p> id to its sibling <mc:Fallback> textbox <w:p> mirror list."""
+    mc_alt = "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent"
+    mc_choice = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Choice"
+    mc_fallback = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
+    mapping: dict[int, list[ET.Element]] = {}
+    for alt in root.iter(mc_alt):
+        choice = alt.find(mc_choice)
+        fallback = alt.find(mc_fallback)
+        if choice is None or fallback is None:
+            continue
+        choice_ps = [p for tb in choice.iter(_w("txbxContent")) for p in tb.iter(_w("p"))]
+        fallback_ps = [p for tb in fallback.iter(_w("txbxContent")) for p in tb.iter(_w("p"))]
+        if not choice_ps or not fallback_ps:
+            continue
+        for idx, cp in enumerate(choice_ps):
+            ordered: list[ET.Element] = []
+            if idx < len(fallback_ps):
+                ordered.append(fallback_ps[idx])
+            for j, fp in enumerate(fallback_ps):
+                if j != idx:
+                    ordered.append(fp)
+            mapping[id(cp)] = ordered
+    return mapping
+
+
 def _explode_compound_runs(p: ET.Element) -> None:
     """Split multi-child direct <w:r> elements into single-payload runs so <w:br/>/<w:tab/> are never dropped."""
     for child in list(p):
@@ -469,6 +495,7 @@ def patch_docx(
     part_meta: dict[str, tuple[ET.Element, bytes, list[tuple[str, str]]]] = {
         "word/document.xml": (root, doc_bytes, orig_xmlns),
     }
+    fallback_mirrors: dict[int, list[ET.Element]] = _collect_mc_fallback_map(body)
     paragraphs: list[tuple[int, str, str, ET.Element]] = []
     for _, loc, p in _iter_paragraphs(body, part_prefix="body"):
         paragraphs.append((len(paragraphs), "word/document.xml", loc, p))
@@ -479,6 +506,7 @@ def patch_docx(
         _register_namespaces_from_xml(hf_bytes)
         hf_root = ET.fromstring(hf_bytes)
         part_meta[hf_name] = (hf_root, hf_bytes, hf_xmlns)
+        fallback_mirrors.update(_collect_mc_fallback_map(hf_root))
         short_name = Path(hf_name).name
         for _, loc, p in _iter_paragraphs(hf_root, part_prefix=short_name):
             paragraphs.append((len(paragraphs), hf_name, loc, p))
@@ -562,6 +590,106 @@ def patch_docx(
                 search_from = pos + len(needle)
         return None, -1, -1
 
+    def _sync_mc_fallback(choice_p: ET.Element, old_txt: str, new_txt: str, *, tracked: bool, author: str) -> None:
+        """Mirror a <mc:Choice> textbox replacement into its sibling <mc:Fallback> VML textbox."""
+        nonlocal rev_id
+        mirrors = fallback_mirrors.get(id(choice_p))
+        if not mirrors:
+            return
+        for fb_p in mirrors:
+            fb_runs = _collect_direct_text_runs(fb_p)
+            fb_txt = "".join(r[4] for r in fb_runs)
+            fb_pos = fb_txt.find(old_txt)
+            if fb_pos != -1:
+                m_runs, f_rpr = _split_runs_at_span(fb_p, fb_pos, fb_pos + len(old_txt))
+                if not m_runs:
+                    return
+                _strip_proof_errors(fb_p)
+                ins_idx = list(fb_p).index(m_runs[0])
+                for r_el in m_runs:
+                    fb_p.remove(r_el)
+                if tracked:
+                    nodes: list[ET.Element] = []
+                    if old_txt:
+                        rev_id += 1
+                        d_el = ET.Element(_w("del"))
+                        d_el.set(_w("id"), str(rev_id))
+                        d_el.set(_w("author"), author)
+                        d_el.set(_w("date"), iso_now)
+                        d_el.append(_make_text_run(old_txt, f_rpr, deleted=True))
+                        nodes.append(d_el)
+                    if new_txt:
+                        rev_id += 1
+                        i_el = ET.Element(_w("ins"))
+                        i_el.set(_w("id"), str(rev_id))
+                        i_el.set(_w("author"), author)
+                        i_el.set(_w("date"), iso_now)
+                        i_el.append(_make_text_run(new_txt, f_rpr, deleted=False))
+                        nodes.append(i_el)
+                    for off_i, n in enumerate(nodes):
+                        fb_p.insert(ins_idx + off_i, n)
+                else:
+                    if new_txt:
+                        fb_p.insert(ins_idx, _make_text_run(new_txt, f_rpr, deleted=False))
+                return
+            # Second-pass fallback inside existing <w:ins> of <mc:Fallback>
+            for fb_ins in fb_p.findall(_w("ins")):
+                ins_runs = _collect_direct_text_runs(fb_ins)
+                ins_txt = "".join(r[4] for r in ins_runs)
+                ins_pos_ch = ins_txt.find(old_txt)
+                if ins_pos_ch != -1:
+                    m_runs, f_rpr = _split_runs_at_span(fb_ins, ins_pos_ch, ins_pos_ch + len(old_txt))
+                    if not m_runs:
+                        return
+                    ip = list(fb_ins).index(m_runs[0])
+                    for r_el in m_runs:
+                        fb_ins.remove(r_el)
+                    if tracked:
+                        p_pos = list(fb_p).index(fb_ins)
+                        orig_a = fb_ins.get(_w("author")) or author
+                        orig_d = fb_ins.get(_w("date")) or iso_now
+                        trailing = list(fb_ins)[ip:]
+                        for tc in trailing:
+                            fb_ins.remove(tc)
+                        sibs: list[ET.Element] = []
+                        if old_txt:
+                            rev_id += 1
+                            d_el = ET.Element(_w("del"))
+                            d_el.set(_w("id"), str(rev_id))
+                            d_el.set(_w("author"), author)
+                            d_el.set(_w("date"), iso_now)
+                            d_el.append(_make_text_run(old_txt, f_rpr, deleted=True))
+                            sibs.append(d_el)
+                        if new_txt:
+                            rev_id += 1
+                            ni_el = ET.Element(_w("ins"))
+                            ni_el.set(_w("id"), str(rev_id))
+                            ni_el.set(_w("author"), author)
+                            ni_el.set(_w("date"), iso_now)
+                            ni_el.append(_make_text_run(new_txt, f_rpr, deleted=False))
+                            sibs.append(ni_el)
+                        if trailing:
+                            rev_id += 1
+                            ti_el = ET.Element(_w("ins"))
+                            ti_el.set(_w("id"), str(rev_id))
+                            ti_el.set(_w("author"), orig_a)
+                            ti_el.set(_w("date"), orig_d)
+                            for tc in trailing:
+                                ti_el.append(tc)
+                            sibs.append(ti_el)
+                        at_idx = p_pos + 1
+                        if len(list(fb_ins)) == 0:
+                            fb_p.remove(fb_ins)
+                            at_idx = p_pos
+                        for off_i, n in enumerate(sibs):
+                            fb_p.insert(at_idx + off_i, n)
+                    else:
+                        if new_txt:
+                            fb_ins.insert(ip, _make_text_run(new_txt, f_rpr, deleted=False))
+                        if len(list(fb_ins)) == 0:
+                            fb_p.remove(fb_ins)
+                    return
+
     # 1. Apply replacements (silent high-fidelity OR native Word Track Changes, including textboxes/headers/existing <w:ins>)
     for item in replacements:
         if not isinstance(item, dict) or not isinstance(item.get("old"), str) or not item["old"]:
@@ -612,6 +740,7 @@ def patch_docx(
                     p.insert(insert_pos, _make_text_run(new_txt, first_rpr, deleted=False))
                 applied_plain += 1
                 applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
+            _sync_mc_fallback(p, old_txt, new_txt, tracked=tracked, author=author)
             mutated_parts.add(part_name)
             continue
 
@@ -674,6 +803,7 @@ def patch_docx(
                     ins_p.remove(ins_el)
                 applied_plain += 1
                 applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
+            _sync_mc_fallback(ins_p, old_txt, new_txt, tracked=tracked, author=author)
             mutated_parts.add(ins_part)
             continue
 

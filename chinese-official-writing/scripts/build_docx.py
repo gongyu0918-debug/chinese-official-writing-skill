@@ -128,16 +128,21 @@ def _p(
         ppr_parts.append(f"<w:pBdr>{''.join(b_items)}</w:pBdr>")
     ppr_parts.append(f'<w:spacing w:before="{before}" w:after="{after}" w:line="{line_twips}" w:lineRule="{line_rule}"/>')
     ind_attrs = []
+    use_char_units = abs(char_twips - 3.2) < 1e-6
     if left_chars:
-        ind_attrs.append(f'w:leftChars="{left_chars}" w:left="{round(left_chars * char_twips)}"')
+        tw = round(left_chars * char_twips)
+        ind_attrs.append(f'w:leftChars="{left_chars}" w:left="{tw}"' if use_char_units else f'w:left="{tw}"')
     if right_chars:
-        ind_attrs.append(f'w:rightChars="{right_chars}" w:right="{round(right_chars * char_twips)}"')
+        tw = round(right_chars * char_twips)
+        ind_attrs.append(f'w:rightChars="{right_chars}" w:right="{tw}"' if use_char_units else f'w:right="{tw}"')
     if first_line_chars:
-        ind_attrs.append(f'w:firstLineChars="{first_line_chars}" w:firstLine="{round(first_line_chars * char_twips)}"')
+        tw = round(first_line_chars * char_twips)
+        ind_attrs.append(f'w:firstLineChars="{first_line_chars}" w:firstLine="{tw}"' if use_char_units else f'w:firstLine="{tw}"')
     if hanging_chars:
-        ind_attrs.append(f'w:hangingChars="{hanging_chars}" w:hanging="{round(hanging_chars * char_twips)}"')
+        tw = round(hanging_chars * char_twips)
+        ind_attrs.append(f'w:hangingChars="{hanging_chars}" w:hanging="{tw}"' if use_char_units else f'w:hanging="{tw}"')
     elif left_chars and not first_line_chars:
-        ind_attrs.append('w:firstLineChars="0" w:firstLine="0"')
+        ind_attrs.append('w:firstLineChars="0" w:firstLine="0"' if use_char_units else 'w:firstLine="0"')
     if ind_attrs:
         ppr_parts.append(f"<w:ind {' '.join(ind_attrs)}/>")
     ppr_parts.append(f'<w:jc w:val="{jc}"/>')
@@ -388,6 +393,29 @@ def parse_document(raw_text: str, explicit_title: str | None = None) -> dict:
     }
 
 
+MD_INLINE_BOLD_RE = re.compile(r"\*\*([^*\n]+?)\*\*")
+
+
+def _strip_inline_bold_markers(text: str) -> str:
+    return MD_INLINE_BOLD_RE.sub(r"\1", text)
+
+
+def _runs_from_inline_md(text: str, font_name: str, size_half_pt: int, *, base_bold: bool = False) -> str:
+    """Convert inline Markdown **bold** spans inside table cells into real OOXML bold runs."""
+    if "**" not in text:
+        return _run(text, font_name, size_half_pt, bold=base_bold)
+    parts: list[str] = []
+    pos = 0
+    for m in MD_INLINE_BOLD_RE.finditer(text):
+        if m.start() > pos:
+            parts.append(_run(text[pos : m.start()], font_name, size_half_pt, bold=base_bold))
+        parts.append(_run(m.group(1), font_name, size_half_pt, bold=True))
+        pos = m.end()
+    if pos < len(text):
+        parts.append(_run(text[pos:], font_name, size_half_pt, bold=base_bold))
+    return "".join(parts) if parts else _run(text, font_name, size_half_pt, bold=base_bold)
+
+
 def _render_markdown_table(tbl_data: dict) -> str:
     """Render a Markdown pipe table as a clean GB/T 9704 156mm fixed-width OOXML table."""
     headers: list[str] = tbl_data["headers"]
@@ -398,8 +426,8 @@ def _render_markdown_table(tbl_data: dict) -> str:
     col_weights = []
     for c_idx in range(ncols):
         max_w = max(
-            [_display_width_chars(headers[c_idx])]
-            + [_display_width_chars(r[c_idx]) for r in rows if c_idx < len(r)]
+            [_display_width_chars(_strip_inline_bold_markers(headers[c_idx]))]
+            + [_display_width_chars(_strip_inline_bold_markers(r[c_idx])) for r in rows if c_idx < len(r)]
         )
         col_weights.append(max(4.0, max_w))
     total_w = sum(col_weights)
@@ -409,7 +437,8 @@ def _render_markdown_table(tbl_data: dict) -> str:
 
     def _cell(txt: str, width: int, jc: str, *, header: bool = False) -> str:
         shd = '<w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/>' if header else ""
-        p = _p(_run(txt, FONT_BODY, sz, bold=header), jc=jc, line_twips=360, line_rule="atLeast", before=40, after=40)
+        runs = _runs_from_inline_md(txt, FONT_BODY, sz, base_bold=header)
+        p = _p(runs, jc=jc, line_twips=360, line_rule="atLeast", before=40, after=40)
         return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{shd}<w:vAlign w:val="center"/></w:tcPr>{p}</w:tc>'
 
     grid_xml = "".join(f'<w:gridCol w:w="{w}"/>' for w in col_widths)
@@ -519,6 +548,16 @@ def _display_width_chars(s: str) -> float:
     for ch in s:
         w += 0.5 if ord(ch) < 128 else 1.0
     return w
+
+
+def _build_empty_footer_xml() -> str:
+    """Empty footer part used to explicitly sever OOXML Link-to-Previous inheritance on separate colophon pages."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:p/>"
+        "</w:ftr>"
+    )
 
 
 def _build_footer_xml(align: str, *, right_chars: int = 0, left_chars: int = 0) -> str:
@@ -753,14 +792,24 @@ def build_docx(
         )
 
     # 7. Optional Colophon (版记，四号仿宋，156mm 定宽表格保障 Word/WPS/QuickLook 一致渲染)
+    need_empty_footer = False
     if cc or print_org or print_date:
         p_org = print_org or org or sign_unit or ""
         p_date = print_date or sign_date or ""
         if colophon_separate_page:
-            # GB/T 9704 §7.4: separate colophon page carries no page number footer
+            # GB/T 9704 §7.4: separate colophon page carries no page number footer;
+            # bind explicit empty footer(s) so Word/WPS does NOT inherit previous section footers (ECMA-376 §17.10.5)
+            need_empty_footer = True
             blocks.append(f"<w:p><w:pPr>{_make_sect_pr(footer_refs)}</w:pPr></w:p>")
             blocks.append(_colophon_table(cc=cc, print_org=p_org, print_date=p_date))
-            sect_pr = _make_sect_pr("", break_type="nextPage")
+            if effective_pn == "standard":
+                empty_refs = (
+                    '<w:footerReference w:type="default" r:id="rIdFooterEmpty"/>'
+                    '<w:footerReference w:type="even" r:id="rIdFooterEmpty"/>'
+                )
+            else:
+                empty_refs = '<w:footerReference w:type="default" r:id="rIdFooterEmpty"/>'
+            sect_pr = _make_sect_pr(empty_refs, break_type="nextPage")
         else:
             blocks.append(_blank_p())
             blocks.append(_colophon_table(cc=cc, print_org=p_org, print_date=p_date))
@@ -850,6 +899,10 @@ def build_docx(
         rels_entries.append('<Relationship Id="rIdFooterCenter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer_center.xml"/>')
         ct_overrides.append('<Override PartName="/word/footer_center.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>')
         extra_parts["word/footer_center.xml"] = _build_footer_xml("center")
+    if need_empty_footer:
+        rels_entries.append('<Relationship Id="rIdFooterEmpty" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer_empty.xml"/>')
+        ct_overrides.append('<Override PartName="/word/footer_empty.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>')
+        extra_parts["word/footer_empty.xml"] = _build_empty_footer_xml()
 
     doc_rels_xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'

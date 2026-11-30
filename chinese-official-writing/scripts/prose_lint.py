@@ -1090,13 +1090,16 @@ ATTACHMENT_HEADER_RE = re.compile(r"^\s*附件(?:\s*[一二三四五六七八九
 
 
 ANCHOR_H1_STOP_RE = re.compile(r"^\s*(?:[一二三四五六七八九十]+、|第[一二三四五六七八九十百]+[章节])")
+ANCHOR_COLON_LEAD_RE = re.compile(
+    r"(?:通知|事项|要求|意见|安排|决定|公告|通报|答复|分工|说明|措施|具体|重点|要点|原则|标准|条件|步骤|流程|方式|办法|如下)\s*[：:]\s*$"
+)
 PERIOD_NUMBER_ITEM_RE = re.compile(r"^\s*([1-9][0-9]?)\.\s+\S")
 
 
 def is_attachment_number_item(
     lines: list[str], line_index: int, line: str, boundary: dict[int, int] | None = None,
 ) -> bool:
-    """附件标题、二级小标题（含中间引导段）或公文名单领起行后的数字编号视为合理格式。"""
+    """附件标题、一级/二级小标题、公文引出冒号行或名单领起行后的规范数字编号（1. 2. ...）视为合理格式。"""
     if not ATTACHMENT_NUMBER_ITEM_PATTERN.match(line):
         return False
     window = lines[max(0, line_index - ATTACHMENT_LOOKBACK_LINES) : line_index]
@@ -1114,28 +1117,38 @@ def is_attachment_number_item(
         ):
             return True
 
-    # GB/T 9704 三级序号“1. 2. ...”位于“（一）”二级标题之下，即使中间隔有引导段或正文段，只要从“1.”起序亦予豁免
+    # GB/T 9704 规范数字序号“1. 2. ...”位于“（一）”二级标题、“一、”一级标题或公文引出冒号行（如“通知如下：”）之下，
+    # 即使中间隔有引导段/多段展开，只要本节从“1.”起序亦予豁免（不设 40 行硬截断）
     m_cur = PERIOD_NUMBER_ITEM_RE.match(line)
     if m_cur:
         cur_num = int(m_cur.group(1))
         saw_one = cur_num == 1
+        min_seen = cur_num
         scan_back = line_index - 1
         steps = 0
-        while scan_back >= 0 and steps < 40:
+        while scan_back >= 0 and steps < 250:
             prev = lines[scan_back].strip()
             scan_back -= 1
             if not prev:
                 continue
             steps += 1
-            if ANCHOR_H1_STOP_RE.match(prev):
-                break
-            if ANCHOR_H2_LEAD_RE.match(prev):
+            if ANCHOR_H2_LEAD_RE.match(prev) or ANCHOR_H1_STOP_RE.match(prev):
+                return saw_one
+            if ANCHOR_COLON_LEAD_RE.search(prev) and not ANCHOR_NEGATIVE_RECEIPT_RE.search(prev):
                 if saw_one:
                     return True
                 break
             m_prev = PERIOD_NUMBER_ITEM_RE.match(prev)
-            if m_prev and int(m_prev.group(1)) == 1:
-                saw_one = True
+            if m_prev:
+                pnum = int(m_prev.group(1))
+                if pnum == 1:
+                    saw_one = True
+                    min_seen = 1
+                elif pnum < min_seen:
+                    min_seen = pnum
+                elif pnum >= cur_num and not saw_one:
+                    # Repeated same number (e.g. 9. 9. 9.) without an earlier 1. is not an ordered GB/T sequence
+                    break
     return False
 
 

@@ -55,12 +55,16 @@ def outline_entries(text: str, mode: str) -> list[dict]:
         cursor = match.end()
     segments.append((cursor, stripped[cursor:]))
     blocks = [(offset, block) for offset, block in segments if block.strip()]
-    if len(blocks) == 1 and "\n" in blocks[0][1]:
-        offset, block = blocks[0]
-        blocks = []
-        for line_match in re.finditer(r"[^\r\n]+", block):
-            if line_match.group(0).strip():
-                blocks.append((offset + line_match.start(), line_match.group(0)))
+    if any("\n" in block for _, block in blocks):
+        expanded: list[tuple[int, str]] = []
+        for offset, block in blocks:
+            if "\n" not in block:
+                expanded.append((offset, block))
+                continue
+            for line_match in re.finditer(r"[^\r\n]+", block):
+                if line_match.group(0).strip():
+                    expanded.append((offset + line_match.start(), line_match.group(0)))
+        blocks = expanded
     total = count_length(stripped, mode)
     entries: list[dict] = []
     line_no = 1

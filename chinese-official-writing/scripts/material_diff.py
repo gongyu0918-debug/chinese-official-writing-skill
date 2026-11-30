@@ -99,25 +99,52 @@ QUANTITY_PATTERN = re.compile(
     r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB|卡|张|P(?![A-Za-z])|亩|公里|吨|公斤)"
 )
 CN_QTY_PATTERN = re.compile(
-    r"(?<![一二三四五六七八九十百千万两零〇\d])([一二三四五六七八九十两]{1,4})"
+    r"(?<![一二三四五六七八九十百千万两零〇\d])([一二三四五六七八九十百千两零〇]{1,8})"
     r"(亿元|万元|元|万人次|万人|万件|万户|万家|万亩|万吨|个工作日|工作日|人次|人|家次|家|户|处|项|条|件|套|台|份|名|场|轮|次|个|天|日|个月|年|座|辆|卡|张)"
+)
+# Benign idiomatic Chinese count phrases that should not be flagged as fabricated quantities when appearing only in draft
+CN_QTY_IDIOM_SKIP_AFTER = re.compile(
+    r"^(?:领域|方面|问题|过程|台阶|层次|阶段|水平|整体|体系|机制|格局|系统|目标|方向|维度|环节|链条|抓手|重要|基本|突出|良好|长期|来|以来|之间|之内|之中|左右|上下|以上|以下|步|手|张皮|维护|确立|务必|代表|意识|自信|带头|坚持|一体|规定|不误|方百计)"
 )
 TITLE_PATTERN = re.compile(r"《([^《》\n]{2,48})》")
 
 
-def _cn_small_int(raw: str) -> int | None:
-    if raw == "两":
-        return 2
+def _cn_int(raw: str) -> int | None:
+    """Parse Chinese numerals up to 9999 (including 百/千/十/零/〇/两)."""
+    if not raw or raw in {"零", "〇"}:
+        return None
     digits = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+    units = {"十": 10, "百": 100, "千": 1000}
     if raw in digits:
         return digits[raw]
-    if "十" in raw:
-        parts = raw.split("十", 1)
-        tens = 1 if parts[0] == "" else digits.get(parts[0])
-        ones = 0 if parts[1] == "" else digits.get(parts[1])
-        if tens is not None and ones is not None:
-            return tens * 10 + ones
-    return None
+    total = 0
+    num = 0
+    has_unit = False
+    for idx, ch in enumerate(raw):
+        if ch in digits:
+            num = digits[ch]
+        elif ch in units:
+            unit_val = units[ch]
+            if num == 0 and ch == "十" and idx == 0:
+                num = 1
+            elif num == 0:
+                return None
+            total += num * unit_val
+            num = 0
+            has_unit = True
+        else:
+            return None
+    if not has_unit:
+        return None
+    # Handle colloquial shorthand like "三百五" -> 350 or "一千二" -> 1200 when no 零 precedes final digit
+    if num > 0 and len(raw) >= 2 and raw[-2] in ("百", "千"):
+        total += num * (units[raw[-2]] // 10)
+    else:
+        total += num
+    return total if total > 0 else None
+
+
+_cn_small_int = _cn_int
 
 
 def _normalize_date(raw: str) -> str:
@@ -176,15 +203,35 @@ def _extract_quantities(text: str) -> list[str]:
     return seen
 
 
-def _extract_cn_quantity_equivalents(text: str) -> set[str]:
-    """Extract simple Chinese-numeral quantities normalized to Arabic form for equivalence matching."""
+def _extract_cn_quantities(text: str) -> list[tuple[str, str, int, str, bool]]:
+    """Extract Chinese-numeral quantities as (surface, normalized_arabic, int_val, unit, is_idiomatic)."""
     scrubbed = DATE_PATTERN.sub(" ", text)
-    equiv: set[str] = set()
+    items: list[tuple[str, str, int, str, bool]] = []
+    seen_norm: set[str] = set()
     for m in CN_QTY_PATTERN.finditer(scrubbed):
-        val = _cn_small_int(m.group(1))
-        if val is not None:
-            equiv.add(f"{val}{m.group(2)}")
-    return equiv
+        num_raw, unit = m.group(1), m.group(2)
+        val = _cn_int(num_raw)
+        if val is None:
+            continue
+        norm = f"{val}{unit}"
+        if norm in seen_norm:
+            continue
+        seen_norm.add(norm)
+        after = scrubbed[m.end() : m.end() + 6]
+        is_scale_unit = unit.startswith(("亿", "万")) or unit == "元"
+        # Skip single-unit generic idioms (e.g. "一个问题/一年来/一次次") and political idioms ("两个维护/四个意识/八项规定")
+        idiomatic = bool(
+            (val == 1 and not is_scale_unit)
+            or (val <= 8 and not is_scale_unit and CN_QTY_IDIOM_SKIP_AFTER.match(after))
+            or (m.group(0) in {"八项", "四个", "两个", "三个", "五个"} and CN_QTY_IDIOM_SKIP_AFTER.match(after))
+        )
+        items.append((m.group(0), norm, val, unit, idiomatic))
+    return items
+
+
+def _extract_cn_quantity_equivalents(text: str) -> set[str]:
+    """Extract Chinese-numeral quantities normalized to Arabic form for equivalence matching."""
+    return {norm for _, norm, _, _, _ in _extract_cn_quantities(text)}
 
 
 def _qty_canonical_value(q: str) -> tuple[float, str] | None:
@@ -243,8 +290,24 @@ def audit_material(source: str, draft: str) -> dict:
     src_qtys = _extract_quantities(source)
     drf_qtys = _extract_quantities(draft)
     src_qty_set, drf_qty_set = set(src_qtys), set(drf_qtys)
-    src_cn_qtys = _extract_cn_quantity_equivalents(source)
-    drf_cn_qtys = _extract_cn_quantity_equivalents(draft)
+    src_cn_items = _extract_cn_quantities(source)
+    drf_cn_items = _extract_cn_quantities(draft)
+    src_cn_qtys = {norm for _, norm, _, _, _ in src_cn_items}
+    drf_cn_qtys = {norm for _, norm, _, _, _ in drf_cn_items}
+
+    draft_only_qtys = [q for q in drf_qtys if not _qty_covered(q, src_qty_set, src_cn_qtys)]
+    for raw, norm, _, _, idiomatic in drf_cn_items:
+        if idiomatic:
+            continue
+        if not _qty_covered(norm, src_qty_set, src_cn_qtys) and norm not in drf_qty_set:
+            draft_only_qtys.append(f"{raw}({norm})")
+
+    source_only_qtys = [q for q in src_qtys if not _qty_covered(q, drf_qty_set, drf_cn_qtys)]
+    for raw, norm, _, _, idiomatic in src_cn_items:
+        if idiomatic:
+            continue
+        if not _qty_covered(norm, drf_qty_set, drf_cn_qtys) and norm not in src_qty_set:
+            source_only_qtys.append(f"{raw}({norm})")
 
     src_titles = _extract_titles(source)
     drf_titles = _extract_titles(draft)
@@ -255,8 +318,8 @@ def audit_material(source: str, draft: str) -> dict:
         "notice": "自动对账仅作机械线索（合理合计/换算值或成文当天日期可能出现在 draft_only，有意删略项可能出现在 source_only），请结合业务语境逐项确认。",
         "draft_only_dates": [d for d in drf_dates if not _date_covered(d, src_date_set)],
         "source_only_dates": [d for d in src_dates if not _date_covered(d, drf_date_set)],
-        "draft_only_quantities": [q for q in drf_qtys if not _qty_covered(q, src_qty_set, src_cn_qtys)],
-        "source_only_quantities": [q for q in src_qtys if not _qty_covered(q, drf_qty_set, drf_cn_qtys)],
+        "draft_only_quantities": draft_only_qtys,
+        "source_only_quantities": source_only_qtys,
         "draft_only_titles": [t for t in drf_titles if t not in src_title_set],
         "source_only_titles": [t for t in src_titles if t not in drf_title_set],
     }
