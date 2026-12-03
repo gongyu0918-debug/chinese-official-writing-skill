@@ -223,8 +223,20 @@ def _collect_direct_text_runs(p: ET.Element) -> list[tuple[int, ET.Element, int,
     return runs
 
 
+def _iter_inline_sdt_contents(container: ET.Element) -> list[ET.Element]:
+    """Collect <w:sdtContent> containers from direct inline <w:sdt> children (recursing into nested inline <w:sdt>)."""
+    contents: list[ET.Element] = []
+    for child in list(container):
+        if child.tag == _w("sdt"):
+            sdt_content = child.find(_w("sdtContent"))
+            if sdt_content is not None:
+                contents.append(sdt_content)
+                contents.extend(_iter_inline_sdt_contents(sdt_content))
+    return contents
+
+
 def _collect_visible_segments(p: ET.Element) -> list[tuple[int, ET.Element, str, int, int, str]]:
-    """Collect visible text segments across direct <w:r> and <w:ins> elements (excluding <w:del>)."""
+    """Collect visible text segments across direct <w:r>, <w:ins>, and inline <w:sdt> elements (excluding <w:del>)."""
     segs: list[tuple[int, ET.Element, str, int, int, str]] = []
     offset = 0
     for child_idx, child in enumerate(list(p)):
@@ -242,6 +254,15 @@ def _collect_visible_segments(p: ET.Element) -> list[tuple[int, ET.Element, str,
             if not text:
                 continue
             segs.append((child_idx, child, "ins", offset, offset + len(text), text))
+            offset += len(text)
+        elif child.tag == _w("sdt"):
+            sdt_content = child.find(_w("sdtContent"))
+            if sdt_content is None:
+                continue
+            text = _para_visible_text(sdt_content)
+            if not text:
+                continue
+            segs.append((child_idx, child, "sdt", offset, offset + len(text), text))
             offset += len(text)
     return segs
 
@@ -300,8 +321,56 @@ def _split_runs_at_span(p: ET.Element, start: int, end: int) -> tuple[list[ET.El
     return matched, first_rpr
 
 
-def _split_visible_at_span(p: ET.Element, start: int, end: int) -> list[ET.Element]:
-    """Locate visible nodes (<w:r> and <w:ins>) overlapping [start, end), splitting plain <w:r> boundaries."""
+def _split_ins_at_offset(
+    p: ET.Element,
+    child_idx: int,
+    ins_el: ET.Element,
+    split_at: int,
+    new_rev_id: str,
+) -> None:
+    """Split a <w:ins> element into two adjacent sibling <w:ins> elements at visible char offset split_at."""
+    _explode_compound_runs(ins_el)
+    runs = _collect_direct_text_runs(ins_el)
+    split_child_pos: int | None = None
+    for r_child_idx, r_el, r_start, r_end, r_text in runs:
+        if r_start < split_at < r_end:
+            local_cut = split_at - r_start
+            rpr = _clone_rpr(r_el)
+            left_run = _make_text_run(r_text[:local_cut], rpr)
+            right_run = _make_text_run(r_text[local_cut:], rpr)
+            ins_el.remove(r_el)
+            ins_el.insert(r_child_idx, left_run)
+            ins_el.insert(r_child_idx + 1, right_run)
+            split_child_pos = r_child_idx + 1
+            break
+        if r_start == split_at:
+            split_child_pos = r_child_idx
+            break
+    if split_child_pos is None:
+        return
+    trailing = list(ins_el)[split_child_pos:]
+    if not trailing:
+        return
+    for node in trailing:
+        ins_el.remove(node)
+    right_ins = ET.Element(_w("ins"))
+    right_ins.set(_w("id"), new_rev_id)
+    if ins_el.get(_w("author")):
+        right_ins.set(_w("author"), ins_el.get(_w("author")) or "")
+    if ins_el.get(_w("date")):
+        right_ins.set(_w("date"), ins_el.get(_w("date")) or "")
+    for node in trailing:
+        right_ins.append(node)
+    p.insert(child_idx + 1, right_ins)
+
+
+def _split_visible_at_span(
+    p: ET.Element,
+    start: int,
+    end: int,
+    alloc_rev_id=None,
+) -> list[ET.Element]:
+    """Locate visible nodes (<w:r>, <w:ins>, inline <w:sdt>) overlapping [start, end), splitting <w:r> and <w:ins> at exact boundaries."""
     _explode_compound_runs(p)
     if not _collect_visible_segments(p):
         return []
@@ -309,14 +378,20 @@ def _split_visible_at_span(p: ET.Element, start: int, end: int) -> list[ET.Eleme
     for cut in (end, start):
         segs = _collect_visible_segments(p)
         for child_idx, el, kind, seg_start, seg_end, seg_text in segs:
-            if kind == "r" and seg_start < cut < seg_end:
-                split_at = cut - seg_start
+            if not (seg_start < cut < seg_end):
+                continue
+            split_at = cut - seg_start
+            if kind == "r":
                 rpr = _clone_rpr(el)
                 left_run = _make_text_run(seg_text[:split_at], rpr)
                 right_run = _make_text_run(seg_text[split_at:], rpr)
                 p.remove(el)
                 p.insert(child_idx, left_run)
                 p.insert(child_idx + 1, right_run)
+                break
+            if kind == "ins":
+                next_id = alloc_rev_id() if callable(alloc_rev_id) else str(_max_existing_id(p, ("ins", "del")) + 1)
+                _split_ins_at_offset(p, child_idx, el, split_at, next_id)
                 break
 
     segs = _collect_visible_segments(p)
@@ -344,16 +419,19 @@ def inspect_docx(docx_path: Path) -> dict:
     """Return read-only summary of all non-empty paragraphs across body, tables, textboxes, and headers/footers."""
     if not docx_path.is_file():
         raise FileNotFoundError(f"文件不存在: {docx_path}")
-    with zipfile.ZipFile(docx_path, "r") as zf:
-        names = zf.namelist()
-        if "word/document.xml" not in names:
-            raise ValueError(f"无效 DOCX（缺少 word/document.xml）: {docx_path}")
-        doc_xml = zf.read("word/document.xml")
-        hf_xmls = [(n, zf.read(n)) for n in _header_footer_part_names(names)]
-        has_comments = "word/comments.xml" in names
-        parts_count = len(names)
+    try:
+        with zipfile.ZipFile(docx_path, "r") as zf:
+            names = zf.namelist()
+            if "word/document.xml" not in names:
+                raise ValueError(f"无效 DOCX（缺少 word/document.xml）: {docx_path}")
+            doc_xml = zf.read("word/document.xml")
+            hf_xmls = [(n, zf.read(n)) for n in _header_footer_part_names(names)]
+            has_comments = "word/comments.xml" in names
+            parts_count = len(names)
 
-    root = ET.fromstring(doc_xml)
+        root = ET.fromstring(doc_xml)
+    except (zipfile.BadZipFile, ET.ParseError) as exc:
+        raise ValueError(f"无效或已损坏的 DOCX 文件: {docx_path} ({exc})") from exc
     body = root.find(_w("body"))
     if body is None:
         raise ValueError("DOCX 缺少 <w:body>")
@@ -478,15 +556,18 @@ def patch_docx(
 
     iso_now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    with zipfile.ZipFile(input_path, "r") as zf:
-        entries = {name: zf.read(name) for name in zf.namelist()}
-    if "word/document.xml" not in entries:
-        raise ValueError(f"无效 DOCX（缺少 word/document.xml）: {input_path}")
+    try:
+        with zipfile.ZipFile(input_path, "r") as zf:
+            entries = {name: zf.read(name) for name in zf.namelist()}
+        if "word/document.xml" not in entries:
+            raise ValueError(f"无效 DOCX（缺少 word/document.xml）: {input_path}")
 
-    doc_bytes = entries["word/document.xml"]
-    orig_xmlns = _extract_root_xmlns(doc_bytes)
-    _register_namespaces_from_xml(doc_bytes)
-    root = ET.fromstring(doc_bytes)
+        doc_bytes = entries["word/document.xml"]
+        orig_xmlns = _extract_root_xmlns(doc_bytes)
+        _register_namespaces_from_xml(doc_bytes)
+        root = ET.fromstring(doc_bytes)
+    except (zipfile.BadZipFile, ET.ParseError) as exc:
+        raise ValueError(f"无效或已损坏的 DOCX 文件: {input_path} ({exc})") from exc
     body = root.find(_w("body"))
     if body is None:
         raise ValueError("DOCX 缺少 <w:body>")
@@ -544,6 +625,28 @@ def patch_docx(
                     return part_name, p, pos, pos + len(needle)
                 search_from = pos + len(needle)
         return None, None, -1, -1
+
+    def _find_inline_sdt_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[str | None, ET.Element | None, ET.Element | None, int, int]:
+        """Fallback for edits targeting text inside inline content controls (<w:p>/<w:sdt>/<w:sdtContent>)."""
+        candidates = (
+            [paragraphs[p_index]] if (isinstance(p_index, int) and 0 <= p_index < len(paragraphs)) else paragraphs
+        )
+        seen_occ = 0
+        want_occ = occurrence if isinstance(occurrence, int) and occurrence >= 1 else 1
+        for _, part_name, _, p in candidates:
+            for sdt_content in _iter_inline_sdt_contents(p):
+                runs = _collect_direct_text_runs(sdt_content)
+                sdt_txt = "".join(r[4] for r in runs)
+                search_from = 0
+                while True:
+                    pos = sdt_txt.find(needle, search_from)
+                    if pos == -1:
+                        break
+                    seen_occ += 1
+                    if seen_occ == want_occ:
+                        return part_name, p, sdt_content, pos, pos + len(needle)
+                    search_from = pos + len(needle)
+        return None, None, None, -1, -1
 
     def _find_ins_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[str | None, ET.Element | None, ET.Element | None, int, int]:
         """Fallback for second-pass edits targeting text inside an existing <w:ins> revision block."""
@@ -690,12 +793,14 @@ def patch_docx(
                             fb_p.remove(fb_ins)
                     return
 
-    # 1. Apply replacements (silent high-fidelity OR native Word Track Changes, including textboxes/headers/existing <w:ins>)
+    # 1. Apply replacements (silent high-fidelity OR native Word Track Changes, including textboxes/headers/inline sdt/existing <w:ins>)
     for item in replacements:
         if not isinstance(item, dict) or not isinstance(item.get("old"), str) or not item["old"]:
             raise ValueError("每条 replacement 必须包含非空字符串字段 old")
+        if "new" in item and not isinstance(item["new"], str):
+            raise ValueError("每条 replacement 的字段 new 必须为字符串（如需删除请传空字符串 \"\" 或省略）")
         old_txt = item["old"]
-        new_txt = str(item.get("new", ""))
+        new_txt = item.get("new", "")
         tracked = bool(item.get("track_changes", False))
         author = str(item.get("author") or default_author)
         p_index = item.get("p_index")
@@ -744,7 +849,48 @@ def patch_docx(
             mutated_parts.add(part_name)
             continue
 
-        # Second-pass fallback: target text resides inside an existing <w:ins> element
+        # Fallback A: target text resides inside an inline content control (<w:p>/<w:sdt>/<w:sdtContent>)
+        sdt_part, sdt_p, sdt_content, sdt_start, sdt_end = _find_inline_sdt_target(old_txt, p_index, occurrence)
+        if sdt_p is not None and sdt_content is not None and sdt_part is not None:
+            matched_sdt_runs, first_rpr = _split_runs_at_span(sdt_content, sdt_start, sdt_end)
+            if not matched_sdt_runs:
+                missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "行内内容控件 run 拆分失败"})
+                continue
+            _strip_proof_errors(sdt_content)
+            sdt_insert_pos = list(sdt_content).index(matched_sdt_runs[0])
+            for r_el in matched_sdt_runs:
+                sdt_content.remove(r_el)
+            if tracked:
+                nodes_to_insert = []
+                if old_txt:
+                    rev_id += 1
+                    del_el = ET.Element(_w("del"))
+                    del_el.set(_w("id"), str(rev_id))
+                    del_el.set(_w("author"), author)
+                    del_el.set(_w("date"), iso_now)
+                    del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
+                    nodes_to_insert.append(del_el)
+                if new_txt:
+                    rev_id += 1
+                    ins_el = ET.Element(_w("ins"))
+                    ins_el.set(_w("id"), str(rev_id))
+                    ins_el.set(_w("author"), author)
+                    ins_el.set(_w("date"), iso_now)
+                    ins_el.append(_make_text_run(new_txt, first_rpr, deleted=False))
+                    nodes_to_insert.append(ins_el)
+                for offset_i, node in enumerate(nodes_to_insert):
+                    sdt_content.insert(sdt_insert_pos + offset_i, node)
+                applied_tracked += 1
+                applied_details.append({"kind": "track_change", "old": old_txt, "new": new_txt})
+            else:
+                if new_txt:
+                    sdt_content.insert(sdt_insert_pos, _make_text_run(new_txt, first_rpr, deleted=False))
+                applied_plain += 1
+                applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
+            mutated_parts.add(sdt_part)
+            continue
+
+        # Fallback B: target text resides inside an existing <w:ins> element
         ins_part, ins_p, ins_el, ins_start, ins_end = _find_ins_target(old_txt, p_index, occurrence)
         if ins_p is not None and ins_el is not None and ins_part is not None:
             matched_ins_runs, first_rpr = _split_runs_at_span(ins_el, ins_start, ins_end)
@@ -809,6 +955,11 @@ def patch_docx(
 
         missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "未在目标段落正文、文本框或页眉页脚中找到精确匹配"})
 
+    def _next_rev_id() -> str:
+        nonlocal rev_id
+        rev_id += 1
+        return str(rev_id)
+
     # 2. Inject Word Native Comments anchored to exact visible substrings (including <w:ins>) or paragraphs in document.xml
     for item in comments:
         if not isinstance(item, dict) or not isinstance(item.get("text"), str) or not item["text"].strip():
@@ -824,7 +975,7 @@ def patch_docx(
         if isinstance(anchor, str) and anchor:
             target_p, start, end = _find_comment_target(anchor, p_index, occurrence)
             if target_p is not None:
-                matched_nodes = _split_visible_at_span(target_p, start, end)
+                matched_nodes = _split_visible_at_span(target_p, start, end, alloc_rev_id=_next_rev_id)
         elif isinstance(p_index, int) and 0 <= p_index < len(paragraphs) and paragraphs[p_index][1] == "word/document.xml":
             target_p = paragraphs[p_index][3]
             segs = _collect_visible_segments(target_p)
@@ -938,7 +1089,7 @@ def main(argv: list[str] | None = None) -> int:
             raw = Path(args.plan).read_bytes().decode("utf-8-sig")
         plan = json.loads(raw)
         res = patch_docx(Path(args.input), Path(args.output), plan, overwrite=args.overwrite)
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, zipfile.BadZipFile, ET.ParseError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(res, ensure_ascii=False, indent=2))

@@ -139,10 +139,31 @@ def measure_draft(
     return report
 
 
+ALLOWED_BUNDLE_KEYS = frozenset({
+    "draft",
+    "source",
+    "count_mode",
+    "count_scope",
+    "min_chars",
+    "max_chars",
+    "trial",
+    "delivery_mode",
+    "allow_markdown",
+    "public",
+    "outline",
+})
+
+
 def run_bundle_audit(payload: dict, args: argparse.Namespace) -> dict:
     """一次零落盘调用同时完成字数实测、全项规则体检与素材↔成稿数字/日期/书名号对账。"""
     if not isinstance(payload, dict):
         raise ValueError("--bundle-stdin 输入必须为 JSON 对象")
+    unknown_keys = sorted(set(payload) - ALLOWED_BUNDLE_KEYS)
+    if unknown_keys:
+        raise ValueError(
+            f"--bundle-stdin 包含未知字段: {', '.join(unknown_keys)}；"
+            f"允许字段: {', '.join(sorted(ALLOWED_BUNDLE_KEYS))}"
+        )
     draft = payload.get("draft")
     if not isinstance(draft, str):
         raise ValueError("--bundle-stdin JSON 必须包含字符串字段 draft")

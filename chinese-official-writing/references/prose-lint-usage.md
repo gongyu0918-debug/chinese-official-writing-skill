@@ -30,7 +30,7 @@ stdin 传入 JSON：`{"draft": "成稿", "source": "有效材料(可选)", "min_
 python3 -B -X utf8 "<Skill目录>/scripts/prose_lint.py" --delivery-mode draft-body --format --structure -
 ```
 
-- **对外公开发布稿（公示/通告/公开答复/公开通报）**：追加 `--public`（也支持 `draft_length.py --scan --public`），确定性拦截未脱敏 11 位手机号、18 位身份证号、精确户室住址及“内部掌握/勿公开/密级”标记。
+- **对外公开发布稿（公示/通告/公开答复/公开通报）**：追加 `--public`（也支持 `draft_length.py --scan --public`），辅助识别常见未脱敏 11 位手机号、18 位身份证号、精确户室住址及显式“内部掌握/勿公开/密级标头”线索（仅供核查辅助，不替代人工保密审查，发布前由用户自行核定）。
 - 用户明确要求 Markdown 输出时加 `--allow-markdown`。
 - `draft_length.py --scan` 已内置 `--structure --format` 全部检查，无需再重复调用 `prose_lint.py`。
 - **使用原则**：所有命中项（`review_candidates`）均为**待核线索**，退出码 0 不证明事实正确。回到材料和上下文确认：保留合法的业务条款、制度适用范围、正常公文三级编号（`1.`）及必要承接，只修已证实的问题；实质修改后最多复扫一次。

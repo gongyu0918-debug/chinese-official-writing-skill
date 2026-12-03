@@ -86,8 +86,8 @@ def compare_material(
 
 
 DATE_PATTERN = re.compile(
-    r"(?<!\d)(?:20\d{2}\s*[年.\-/]\s*\d{1,2}\s*[月.\-/]\s*\d{1,2}\s*日?"
-    r"|20\d{2}\s*年\s*\d{1,2}\s*月"
+    r"(?<!\d)(?:(?:19|20)\d{2}\s*[年.\-/]\s*\d{1,2}\s*[月.\-/]\s*\d{1,2}\s*日?"
+    r"|(?:19|20)\d{2}\s*年\s*\d{1,2}\s*月"
     r"|(?<!年)\d{1,2}\s*月\s*\d{1,2}\s*日)(?!\d)"
 )
 QUANTITY_PATTERN = re.compile(

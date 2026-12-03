@@ -2449,8 +2449,25 @@ def official_idiom_overuse_findings(
     return findings
 
 
-def repeat_term_findings(path_label: str, text: str) -> list[Finding]:
-    """按各术语独立阈值定位全文高频复述。"""
+def repeat_term_findings(
+    path_label: str,
+    text_or_source: str | ScanSource,
+    delivery_mode: str = "generic",
+) -> list[Finding]:
+    """按各术语独立阈值定位全文高频复述（review-only 自动豁免引文内重复词）。"""
+
+    if isinstance(text_or_source, ScanSource):
+        if delivery_mode == "review-only":
+            line_quotes = quoted_spans_by_line(text_or_source.lines_to_scan)
+            masked_lines = [
+                _mask_non_prose_spans(line, qspans)
+                for line, qspans in zip(text_or_source.lines_to_scan, line_quotes)
+            ]
+            text = "\n".join(masked_lines)
+        else:
+            text = text_or_source.text_to_scan
+    else:
+        text = text_or_source
 
     findings: list[Finding] = []
     for term, threshold in REPEAT_TERMS.items():
@@ -2964,7 +2981,7 @@ def _is_numbered_clause_list(non_empty: list[tuple[int, str]], h1_positions: lis
 
 
 def hierarchy_balance_findings(path_label: str, lines: list[str]) -> list[Finding]:
-    """基于 27 份真实政府公文分布校准的主次与分节结构均衡性检查（零误报阈值）。"""
+    """基于真实政府公文语料分布校准的主次与分节结构均衡性检查（零误报阈值）。"""
 
     findings: list[Finding] = []
     recipient_re = re.compile(r"^\s*[^。！？；;\n]{1,42}[：:]\s*$")
@@ -3055,14 +3072,18 @@ def hierarchy_balance_findings(path_label: str, lines: list[str]) -> list[Findin
 
 
 def public_release_leak_findings(path_label: str, source: ScanSource) -> list[Finding]:
-    """对外公开发布稿件（--public）的确定性隐私与内部密级标记拦截。"""
+    """对外公开发布稿件（--public）的常见未脱敏隐私与显式密级标头线索辅助检查。"""
 
     findings: list[Finding] = []
     phone_re = re.compile(r"(?<!\d)1[3-9]\d(?:[\s-]?\d{4}){2}(?!\d)")
     idcard_re = re.compile(r"(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)")
     addr_re = re.compile(r"[\u4e00-\u9fff]{2,8}\d+(?:号|栋|幢|楼)(?:\d+(?:栋|幢|楼))?(?:\d+单元)?\d+室")
     internal_re = re.compile(
-        r"(?:仅供内部(?:掌握|参考|使用)?|内部掌握|勿对外公开|勿公开|不得外传|绝密|机密|"
+        r"(?:仅供内部(?:掌握|参考|使用)?|内部掌握|勿对外公开|勿公开|不得外传|"
+        r"密级\s*[：:]\s*(?:绝密|机密|秘密|国家秘密|工作秘密)|"
+        r"(?:绝密|机密|秘密|国家秘密|工作秘密)\s*[★▲●]\s*(?:\d+\s*[年月]|长期|永久)?|"
+        r"^\s*(?:国家秘密|工作秘密|内部秘密)\s*$|"
+        r"绝密|机密|"
         r"(?<!国家)(?<!商业)(?<!工作)(?<!保守)秘密(?!保护|法|或者|、商业秘密|义务))"
     )
     for idx, line in enumerate(source.lines_to_scan):
@@ -3268,7 +3289,7 @@ def aggregate_findings(
         findings.extend(duplicate_title_findings(path_label, source.lines_to_scan))
     findings.extend(paired_skeleton_findings(path_label, source, delivery_mode))
     findings.extend(official_idiom_overuse_findings(path_label, source, delivery_mode))
-    findings.extend(repeat_term_findings(path_label, source.text_to_scan))
+    findings.extend(repeat_term_findings(path_label, source, delivery_mode))
     return findings
 
 
