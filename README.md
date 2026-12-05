@@ -1,9 +1,9 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.2.1-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.1)
-[![ClawHub downloads: 13,109](https://img.shields.io/badge/ClawHub%20downloads-13%2C109-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 534,235](https://img.shields.io/badge/SkillHub%20downloads-534%2C235-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
-[![WorkBuddy installs: 5.25w](https://img.shields.io/badge/WorkBuddy%20installs-5.25w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
+[![Version](https://img.shields.io/badge/version-2.2.2-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.2)
+[![ClawHub downloads: 13,240](https://img.shields.io/badge/ClawHub%20downloads-13%2C240-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 539,411](https://img.shields.io/badge/SkillHub%20downloads-539%2C411-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![WorkBuddy installs: 7.59w](https://img.shields.io/badge/WorkBuddy%20installs-7.59w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 让 AI 像熟悉机关和企事业单位文字工作的同事一样，帮你起草正式公文、整理零散材料、去掉“AI 味”、做发前把关审校，并直接导出规范公文 Word。
@@ -49,8 +49,8 @@
 
 ## 获取与安装
 
-- **GitHub 源码安装**：前往 [2.2.1 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.1) 获取本版，将 `chinese-official-writing` 文件夹放入所用 AI 客户端的 Skill 目录。
-- **WorkBuddy**：打开 [WorkBuddy 分享页](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu) 直接添加，或下载 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.1/chinese-official-writing-2.2.1-workbuddy.zip)。
+- **GitHub 源码安装**：前往 [2.2.2 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.2) 获取本版，将 `chinese-official-writing` 文件夹放入所用 AI 客户端的 Skill 目录。
+- **WorkBuddy**：打开 [WorkBuddy 分享页](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu) 直接添加，或下载 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.2/chinese-official-writing-2.2.2-workbuddy.zip)。
 - **SkillHub / ClawHub**：可分别在 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing) 和 [ClawHub](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing) 商店直接安装（各商店版本同步状态以平台页面为准）。
 
 ## 同作者进阶版
@@ -63,6 +63,6 @@
 
 ## 版本与许可
 
-- 当前版本：**2.2.1**（1.x 归档版本 **1.6.36** 保留在 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) 分支）。
+- 当前版本：**2.2.2**（1.x 归档版本 **1.6.36** 保留在 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) 分支）。
 - 开源协议：[MIT License](LICENSE)，允许修改、分发和商业使用，请保留版权及许可声明。
 - 问题反馈：请提交 [GitHub Issue](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)（仅附可公开的脱敏材料与预期结果）。

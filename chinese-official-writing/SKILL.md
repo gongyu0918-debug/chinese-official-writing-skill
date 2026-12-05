@@ -1,6 +1,6 @@
 ---
 name: chinese-official-writing
-description: 用于中文公文、工作材料和新闻稿件的起草、改写、降 AI 味、审校把关及国标 Word 排版，覆盖请示、报告、通知、函、纪要、方案、总结、讲话与新闻评论等。
+description: 用于中文公文、工作材料和新闻稿件的起草、改写、压缩、降 AI 味、审校把关及国标 Word 排版，覆盖请示、报告、通知、函、纪要、方案、总结、讲话与新闻评论等。
 metadata:
   tags: chinese, official-document, writing, gongwen
 ---
@@ -14,7 +14,7 @@ metadata:
 - **指定替换（其余逐字保留）**：读 `references/prose-lint-usage.md` 的精确替换节；本地已有文件或短段多处易混替换用 `scripts/edit_scope.py` 校验生成（纯聊天数千字长文局部改几字可直接精细核对，不强行整篇转录进 `--stdin` JSON），范围外逐字保留；目标有歧义先澄清。同轮另要审核时，再按 `references/review-checklist.md` 独立审核改后稿。
 - **仅排版、整理或修改/审校既有 `.docx` 模板**：保留授权范围外文字、样式与版头，Word/国标及 `.docx` 局部修订批注读 `references/format-gbt9704.md`（新建用 `scripts/build_docx.py`，改既有包/加修订批注用 `scripts/patch_docx.py`），字段整理补读 `references/editing-and-multisource.md`。
 - **仅审核（只出审稿意见，不出改后全文）**：读 `references/review-checklist.md`（仅在涉及具体文种要素或突发事件时加读对应页，不泛读无关参考页）。需要**把关润色或审后改稿（输出改后全文）**时，走下方完整路径并必读 `references/writing-rules.md`。
-- **快速写稿（仅限单份短通知或报送提醒）**：真实材料充分、办理要求与行文关系清晰、无字数下限、无改写润色、无正式版式和联网核查要求时，直接按下方“正文形态”拟定简明标题并直写对象、动作、条件、时间、地点、渠道和期限（用户明确“待定/回头补”的必备要素在原位留显式槽位如 `【待补：会议室】`，不强改为“另行通知”），不再加载其他规则页。有明确硬限字上限（非“约/左右”软篇幅）时，经 stdin 实测一次 `python3 -B -X utf8 "<Skill目录>/scripts/draft_length.py" --count-scope full -`（不读脚本源码或工具指南）；有用途冲突、多稿、附件或试写需求时转入完整路径。
+- **快速写稿（仅限 1–2 段单事项简短通知或报送提醒）**：真实材料充分、办理要求与行文关系清晰、无字数下限、无改写润色、无多节部署或正式会议议程/主分会场、无正式版式和联网核查要求时，直接按下方“正文形态”拟定简明标题并直写对象、动作、条件、时间、地点、渠道和期限（用户明确“待定/回头补”的必备要素在原位留显式槽位如 `【待补：会议室】`，不强改为“另行通知”），不再加载其他规则页。有明确硬限字上限（非“约/左右”软篇幅）时，经 stdin 实测一次 `python3 -B -X utf8 "<Skill目录>/scripts/draft_length.py" --count-scope full -`（不读脚本源码或工具指南）；有用途冲突、多稿、附件或试写需求时转入完整路径。
 - **完整写稿 / 改写 / 润色 / 统稿**：按下节读 `references/writing-rules.md` + 主文种页（单文体选 1 页；“印发通知+办法”等复合件按各自文体合读；**仅润色/压缩无首尾要素的局部片段时，只读 `references/writing-rules.md` 即可**）+ 实际命中的正交专项页（未命中不读，**不浏览无关参考页或脚本源码**）。
 
 ## 2. 完整路径：先定前提，再两步选页
@@ -28,14 +28,14 @@ metadata:
 | 用途 / 场景 | 主文种页 |
 | --- | --- |
 | 请示、申请、项目/科研/教改立项与增项申报、经费预算、签报呈批、请假 | `references/genre-request-application.md` |
-| 报告、信息专报、情况综合、周月报、工作总结、书面经验交流、工作要点、述职、巡视审计/整改反馈报告、绩效自评、政务信息与简报 | `references/genre-report-summary.md` |
+| 报告、信息专报、情况综合、周月报、工作总结、书面经验交流、工作要点、述职、巡视审计/整改反馈报告、绩效自评、政务信息与上报工作简报 | `references/genre-report-summary.md` |
 | 通知（干部任免除外）、批转转发、部署安排、通报、公告/公示/通告、办事指南/便民提示、招募启事、采购公告、交办催办督办、多主体报送征集 | `references/genre-notice-deployment.md` |
 | 决定、决议、命令（令）、公报、议案、法定意见 | `references/genre-statutory-decisions.md` |
 | 批复、函、复函、征求意见函（含代表委员建议提案答复）、感谢/邀请/慰问/贺信、公开信、倡议书 | `references/genre-correspondence-reply.md` |
 | 情况说明（含受调研单位专项说明、规范性文件起草/修订说明、政策解读）、合作性意见建议与建议信、投诉反映、调查核实与群众诉求答复 | `references/genre-explanation-feedback.md` |
 | 活动/实施/建设方案、巡视督察整改方案、制度/规定/办法/细则/操作规程、应急预案 | `references/genre-plan-rules.md` |
 | 党委（党组）会/办公会议题单、会议纪要、抄告单、会议记录、会务筹备与参会手册、调研提纲、调研报告、可研、独立审查评审意见 | `references/genre-meetings-research.md` |
-| 讲话、表态发言、致辞、演讲、党课、现场经验交流发言、主持词、讲解解说、宣传手册、新闻消息、编者按、新闻评论 | `references/genre-speech-publicity-news.md` |
+| 讲话、表态发言、致辞、演讲、党课、现场经验交流发言、主持词、讲解解说、宣传手册、新闻消息、单位内部动态简报（来访考察/领导会见/活动报道）、编者按、新闻评论 | `references/genre-speech-publicity-news.md` |
 | 干部人事任免通知、先进事迹、组织鉴定与干部考察、证明与介绍信、授权委托书、承诺书、责任书、工作交接、民主/组织生活会对照检查与党务材料 | `references/genre-personnel-certificates.md` |
 | 独立技术需求书、软件/接口需求说明 | `references/domain-tech-procurement.md` |
 
@@ -43,7 +43,7 @@ metadata:
 
 | 命中主题 / 任务特征 | 按需同步加读 |
 | --- | --- |
-| **软件正版化、采购与招投标核对、项目验收、AI 算力、信息化建设与运维方案**（第一步已选本页时勿重读；普通内部制度/操作规程不加载） | `references/domain-tech-procurement.md` |
+| **软件正版化、招投标与大宗技术采购核对、项目验收、AI 算力、信息化建设与运维方案**（第一步已选本页时勿重读；普通内部制度/操作规程及日常零星办公物资采购申请不加载） | `references/domain-tech-procurement.md` |
 | **突发事件初报、续报、阶段终报** | `references/domain-incident-reporting.md` |
 | **字段表单编辑、结构重排、多材料归并与连续统稿** | `references/editing-and-multisource.md` |
 | **审后改稿，或给定固定标题/模板与实际用途、行文关系冲突** | `references/review-checklist.md` |
