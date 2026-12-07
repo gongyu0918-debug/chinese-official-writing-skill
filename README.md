@@ -1,9 +1,9 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.2.2-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.2)
-[![ClawHub downloads: 13,240](https://img.shields.io/badge/ClawHub%20downloads-13%2C240-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 539,411](https://img.shields.io/badge/SkillHub%20downloads-539%2C411-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
-[![WorkBuddy installs: 7.59w](https://img.shields.io/badge/WorkBuddy%20installs-7.59w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
+[![Version](https://img.shields.io/badge/version-2.2.4-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.4)
+[![ClawHub downloads: 13,345](https://img.shields.io/badge/ClawHub%20downloads-13%2C345-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 544,213](https://img.shields.io/badge/SkillHub%20downloads-544%2C213-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![WorkBuddy installs: 7.77w](https://img.shields.io/badge/WorkBuddy%20installs-7.77w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 让 AI 像熟悉机关和企事业单位文字工作的同事一样，帮你起草正式公文、整理零散材料、去掉“AI 味”、做发前把关审校，并直接导出规范公文 Word。
@@ -28,10 +28,10 @@
 - **长稿压字数**：“这份汇报写太长了，领导只要800字以内，帮我压一下，关键数字和还没办完的事别删掉。”
 - **排 Word 公文**：“这份通知的内容已经定好了，帮我直接排成规范的公文 Word 发我。”
 
-> **几个顺手用法**：
-> - 不想要开场白和文末解释，顺嘴加一句 **“我只要正文”** 或 **“我只要稿件”** 就行。
-> - 改旧稿、压字数时，直接贴原稿并交代好哪些数字或段落不能动。
-> - 刚装好、手头暂时没材料想先看看效果？直接说 **“帮我试写一份关于开展冬季消防检查的通知看看”**，它会自动补全一套合理场景出样稿，并在文末标明是拟生成样稿（只要给了真实材料，绝不按试写瞎编）。
+> **几个实用小技巧**：
+> - **默认只出可直接使用的干净成稿**，没有多余开场白或文末客套；如果只要发前审稿意见不要改写全文，直接说“先帮我把把关，别改正文”就行。
+> - 改旧稿、压字数时，直接贴上原稿，顺手交代好哪些数字、日期或段落不能动。
+> - 手头还没具体数据、想先搭个架子参考？直接说 **“具体时间地点还没定，先帮我出个冬季消防检查通知的参考样稿”**，它会自动补齐一套合理场景供参考，并在文末注明为参考样稿（只要给了真实材料，绝不编造事实）。
 >
 > 更多中英文日常示例见 [prompts.json](chinese-official-writing/examples/prompts.json)。
 
@@ -43,14 +43,14 @@
   - `draft_length.py`：精确统计全稿或正文字数与汉字数，支持一次完成限字核对与综合检查。
   - `prose_lint.py`：排查套话空话、标点层级、常见公文规范错漏，以及对外稿里的个人敏感信息。
   - `material_diff.py`：自动比对原始材料与成稿中的数字、日期（含年份）和书名号差异，防止抄错写漏。
-  - `edit_scope.py`：纯内存完成指定字句精确替换，涉敏或不希望落盘的场景下不留本地临时草稿。
+  - `edit_scope.py`：支持在内存中完成指定字句精确替换，涉敏场景下不生成本地临时文件。
   - `build_docx.py`：直接生成并校验符合 GB/T 9704-2012 基础版式的 `.docx` 公文文件。
   - `patch_docx.py`：在保留原样式和版式结构的前提下完成既有 `.docx` 局部改稿（无脚本环境下仍可直接完成纯文本写稿与审校）。
 
 ## 获取与安装
 
-- **GitHub 源码安装**：前往 [2.2.2 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.2) 获取本版，将 `chinese-official-writing` 文件夹放入所用 AI 客户端的 Skill 目录。
-- **WorkBuddy**：打开 [WorkBuddy 分享页](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu) 直接添加，或下载 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.2/chinese-official-writing-2.2.2-workbuddy.zip)。
+- **GitHub 源码安装**：前往 [2.2.4 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.4) 获取本版，将 `chinese-official-writing` 文件夹放入所用 AI 客户端的 Skill 目录。
+- **WorkBuddy**：打开 [WorkBuddy 分享页](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu) 直接添加，或下载 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.4/chinese-official-writing-2.2.4-workbuddy.zip)。
 - **SkillHub / ClawHub**：可分别在 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing) 和 [ClawHub](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing) 商店直接安装（各商店版本同步状态以平台页面为准）。
 
 ## 同作者进阶版
@@ -63,6 +63,6 @@
 
 ## 版本与许可
 
-- 当前版本：**2.2.2**（1.x 归档版本 **1.6.36** 保留在 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) 分支）。
+- 当前版本：**2.2.4**（1.x 归档版本 **1.6.36** 保留在 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) 分支）。
 - 开源协议：[MIT License](LICENSE)，允许修改、分发和商业使用，请保留版权及许可声明。
 - 问题反馈：请提交 [GitHub Issue](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)（仅附可公开的脱敏材料与预期结果）。

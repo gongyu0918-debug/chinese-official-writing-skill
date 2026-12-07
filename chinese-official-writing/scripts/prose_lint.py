@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from bisect import bisect_right
+import calendar
 from collections import deque
 import json
 import re
@@ -517,6 +518,7 @@ FORMAT_PATTERNS: list[PatternSpec] = [
     ("low", "ascii-ellipsis-dash", r"[\u4e00-\u9fff]\s*(?:\.{3,}|-{3,})\s*[\u4e00-\u9fff]", "中文正文中省略号应使用“……”，破折号应使用“——”，避免使用半角“...”或“---”。"),
     ("medium", "jiezhi-date-misuse", r"截止(?=(?:20\d{2}年|\d{1,2}月|\d{1,2}日|目前|当前|年底|月底|今日))", "“截止”后一般不直接接时间点；表截至某时点改用“截至”，或改为“××日截止”。"),
     ("medium", "jiezhi-redundancy", r"截至到", "“截至”已含“到”义，避免叠写“截至到”；改用“截至……”或“到……为止”。"),
+    ("medium", "confusable-bushu", r"布署", "公文规范用词为“部署”，请将“布署”改为“部署”。"),
     ("low", "date-leading-zero", r"(?:20\d{2}年0[1-9]月|(?:20\d{2}年\d{1,2}月|\d{1,2}月)0[1-9]日)", "正式公文日期的月、日一般不补零（如“2026年9月5日”）。"),
     ("low", "missing-subject-through-make", r"(?:^|[。！？；;，,])\s*(?:通过|经过|随着)[^。！？；;\n]{2,28}[，,]\s*(?:使|让)(?=[\u4e00-\u9fff])", "核对“通过/经过……，使……”是否缺少主语；删去“通过”或“使”通常更通顺。"),
     ("low", "number-grouping-comma", r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", "确认正式中文材料中是否应取消千位分隔符。"),
@@ -2762,6 +2764,17 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                     excerpt="标题存在语意重复（如“请求批准……的请示”或“报告的请示”）；请精简为规范文种标题。",
                 )
             )
+        if len(s) <= 64 and re.search(r"关于[^。\n]*(?:召开|开展|征集|公开|招募|举办|印发|报送|调整)[^。\n]*的启示$", s):
+            findings.append(
+                Finding(
+                    path=path_label,
+                    line=idx + 1,
+                    severity="medium",
+                    label="title-qishi-typo",
+                    match=s,
+                    excerpt="事务性标题误用“启示”；公开征集或布告类应为“启事”，会议或工作部署应改用“通知”。",
+                )
+            )
         break
 
     # 2. 纯文本落款单位与成文日期间多余空行
@@ -2864,24 +2877,71 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                 )
             )
 
-    # 5. 文种与结语/用语错配及叠床请批尾语
-    if first_title and len(first_title) <= 64 and not re.search(r"[，,。！？；;：:]", first_title):
-        is_report = first_title.endswith("的报告") and "请示" not in first_title
-        is_letter = first_title.endswith("的函")
-        is_minutes = first_title.endswith("纪要")
-        is_request = first_title.endswith("的请示")
-        if is_report or is_letter or is_minutes or is_request:
+    # 5. 文种与结语/用语错配、请示多头主送及叠床请批尾语
+    title_clean = re.sub(r"[（(]第?\d+期[）)]$", "", first_title).strip()
+    if title_clean and len(title_clean) <= 64 and not re.search(r"[，,。！？；;：:]", title_clean):
+        is_report = title_clean.endswith(("的报告", "情况报告", "工作总结", "年度总结", "总结", "专报", "初报", "续报", "终报")) and "请示" not in title_clean
+        is_notice = title_clean.endswith(("的通知", "的通告", "的公告", "的通报"))
+        is_letter = title_clean.endswith(("的函", "复函", "答复"))
+        is_minutes = title_clean.endswith("纪要")
+        is_request = title_clean.endswith("的请示")
+
+        if is_request:
+            # 请示一文一主送核验（扫描标题后前 5 行首个以冒号结尾的主送机关行）
+            single_agency_compounds = (
+                "发展和改革委员会", "发展和改革委", "发展改革委",
+                "工业和信息化厅", "工业和信息化局", "工业和信息化部",
+                "自然资源和规划局", "自然资源和规划厅",
+                "人力资源和社会保障厅", "人力资源和社会保障局", "人力资源和社会保障部",
+                "住房和城乡建设厅", "住房和城乡建设局", "住房和城乡建设部",
+                "文化和旅游厅", "文化和旅游局", "文化和旅游部",
+                "科技和信息化局", "应急管理和安全生产",
+            )
+            agency_suffix_re = re.compile(r"(?:人民政府|政府|办公厅|办公室|委员会|委|厅|局|部|办|司|院|公司|集团|处|科|中心)$")
+            for ridx in range(title_idx + 1, min(title_idx + 6, len(lines))):
+                rline = lines[ridx].strip()
+                if not rline:
+                    continue
+                if re.search(r"〔\d{4}〕\d+号$", rline):
+                    continue
+                if rline.endswith(("：", ":")) and len(rline) <= 60:
+                    rec_body = rline[:-1].strip()
+                    for comp in single_agency_compounds:
+                        rec_body = rec_body.replace(comp, "某机关")
+                    parts = [p.strip() for p in re.split(r"[、，,]", rec_body) if p.strip()]
+                    if len(parts) >= 2 and sum(1 for p in parts if agency_suffix_re.search(p)) >= 2:
+                        findings.append(
+                            Finding(
+                                path=path_label,
+                                line=ridx + 1,
+                                severity="medium",
+                                label="qingshi-multi-recipient",
+                                match=rline[:48],
+                                excerpt="请示须遵循一文一主送原则，不得多头主送两个及以上机关；如需相关部门知悉，应在版记抄送。",
+                            )
+                        )
+                break
+
+        if is_report or is_notice or is_letter or is_minutes or is_request:
             report_qingshi_re = re.compile(
                 r"(?:妥否|当否)[，,]?\s*请批[示复]|请予(?:审批|批复|核准|批准)|"
-                r"(?:^|[，,。；;\s])请(?:审批|批复|核准|批准)(?=[。！？\s]|$)"
+                r"(?:^|[，,。；;\s])(?:特此请示|请(?:审批|批复|核准|批准))(?=[。！？\s]|$)"
             )
-            letter_qingshi_re = re.compile(r"^\s*(?:以上[^，,]{0,6}[，,])?(?:妥否|当否)[，,]?\s*请批示[。.]?\s*$")
+            notice_qingshi_re = re.compile(
+                r"^\s*(?:以上[^，,]{0,6}[，,])?(?:(?:妥否|当否)[，,]?\s*请批[示复]|特此请示|请批[示复])[。.]?\s*$"
+            )
+            letter_qingshi_re = re.compile(
+                r"^\s*(?:以上[^，,]{0,6}[，,])?(?:(?:妥否|当否)[，,]?\s*请批[示复]|特此请示)[。.]?\s*$"
+            )
             letter_baoqing_re = re.compile(
-                r"报请贵(?:单位|局|厅|委|部|办|司|院|行|公司)|"
+                r"报请(?:贵|你)(?:单位|局|厅|委|部|办|司|院|行|公司)|"
                 r"(?<![已曾正经])(?<!正在)(?<!曾向)(?<!已向)报请"
                 r"(?!(?:本级|上级)?(?:党委|市委|省委|县委|区委|市政府|省政府|县政府|区政府|国务院|人民政府|董事会|集团(?:公司)?|党组|省厅|市局|区局|县局|主管部门|上级机关|上级部门|省政府办公厅|市政府办公厅|办公厅))"
             )
-            minutes_bad_closer_re = re.compile(r"^\s*(?:特此通知|特此报告|(?:妥否|当否)[，,]?\s*请批示)[。.]?\s*$")
+            minutes_bad_closer_re = re.compile(
+                r"^\s*(?:特此通知|特此报告|特此请示|(?:妥否|当否)[，,]?\s*请批[示复])[。.]?\s*$"
+            )
+            request_bad_closer_re = re.compile(r"^\s*(?:特此通知|特此报告|特此函告)[。.]?\s*$")
             stacked_qingshi_re = re.compile(r"^\s*以上请示[，,]\s*(?:妥否|当否)[，,]?\s*请批示[。.]?\s*$")
             for idx in range(title_idx + 1, len(lines)):
                 line = lines[idx]
@@ -2897,11 +2957,11 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                             severity="medium",
                             label="genre-closer-mismatch",
                             match=line.strip()[:32],
-                            excerpt="报告不带请批语；如需请批请改用请示或另行行文。",
+                            excerpt="报告/总结不带请批语或“特此请示”；如需请批请改用请示或另行行文。",
                         )
                     )
                     break
-                if is_letter and (letter_baoqing_re.search(masked) or letter_qingshi_re.match(masked)):
+                if is_notice and notice_qingshi_re.match(masked):
                     findings.append(
                         Finding(
                             path=path_label,
@@ -2909,7 +2969,22 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                             severity="medium",
                             label="genre-closer-mismatch",
                             match=line.strip()[:32],
-                            excerpt="平行函件禁用上行用语“报请/请批示”；改用“商请/函请/特此函商/盼复”。",
+                            excerpt="下行通知/通报/公告结尾禁用上行请批语（如“妥否，请批示/特此请示”）。",
+                        )
+                    )
+                    break
+                if is_letter and (
+                    (title_clean.endswith("的函") and letter_baoqing_re.search(masked))
+                    or letter_qingshi_re.match(masked)
+                ):
+                    findings.append(
+                        Finding(
+                            path=path_label,
+                            line=idx + 1,
+                            severity="medium",
+                            label="genre-closer-mismatch",
+                            match=line.strip()[:32],
+                            excerpt="函件/答复禁用上行用语“报请/请批示/请批复”；改用“商请/函请/特此复函/盼复”。",
                         )
                     )
                     break
@@ -2925,6 +3000,18 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                         )
                     )
                     break
+                if is_request and request_bad_closer_re.match(masked):
+                    findings.append(
+                        Finding(
+                            path=path_label,
+                            line=idx + 1,
+                            severity="medium",
+                            label="genre-closer-mismatch",
+                            match=line.strip()[:32],
+                            excerpt="请示属上行文，结尾应使用“妥否，请批示。”等请批语，不应误用“特此通知/报告/函告”。",
+                        )
+                    )
+                    break
                 if is_request and stacked_qingshi_re.match(masked):
                     findings.append(
                         Finding(
@@ -2937,6 +3024,73 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                         )
                     )
                     break
+    return findings
+
+
+def calendar_and_pct_findings(path_label: str, source: ScanSource) -> list[Finding]:
+    """零误报数学级检测：无效公历日期（如2月29日非闰年、4/6/9/11月31日）与精确差值型百分点误用。"""
+
+    findings: list[Finding] = []
+    full_date_re = re.compile(r"(?<!\d)(\d{4})年(\d{1,2})月(\d{1,2})日")
+    md_only_re = re.compile(r"(?<!\d)(?<!年)(\d{1,2})月(\d{1,2})日")
+    pct_diff_re = re.compile(
+        r"(?:由|从)[^。！？；;\n]{0,14}?(\d+(?:\.\d+)?)\s*[%％]"
+        r"[^。！？；;\n]{0,14}?(?:提高|提升|增长|增加|上升|下降|降低|回落)(?:至|到)\s*(\d+(?:\.\d+)?)\s*[%％]"
+        r"[^。！？；;\n]{0,20}?(?:提高|提升|增长|增加|上升|下降|降低|减少|回落)(?:了)?\s*(\d+(?:\.\d+)?)\s*[%％]"
+    )
+    for idx, line in enumerate(source.lines_to_scan):
+        if not line.strip():
+            continue
+        quoted = source.quoted_spans[idx] if idx < len(source.quoted_spans) else None
+        masked = _mask_non_prose_spans(line, quoted)
+        checked_spans: list[tuple[int, int]] = []
+        for m in full_date_re.finditer(masked):
+            y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            checked_spans.append((m.start(), m.end()))
+            if not (1900 <= y <= 2100):
+                continue
+            bad = mo < 1 or mo > 12 or d < 1 or d > calendar.monthrange(y, mo)[1]
+            if bad:
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx + 1,
+                        severity="high",
+                        label="invalid-calendar-date",
+                        match=m.group(0),
+                        excerpt=f"无效日历日期“{m.group(0)}”（当月无该日或非闰年无2月29日）；请对照实际日历核正。",
+                    )
+                )
+        for m in md_only_re.finditer(masked):
+            if any(s <= m.start() and m.end() <= e for s, e in checked_spans):
+                continue
+            mo, d = int(m.group(1)), int(m.group(2))
+            if (mo in (4, 6, 9, 11) and d >= 31) or (mo == 2 and d >= 30) or d >= 32 or mo > 12 or mo == 0 or d == 0:
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx + 1,
+                        severity="high",
+                        label="invalid-calendar-date",
+                        match=m.group(0),
+                        excerpt=f"无效日历日期“{m.group(0)}”（当月无该日）；请对照实际日历核正。",
+                    )
+                )
+        for m in pct_diff_re.finditer(masked):
+            a, b, c = float(m.group(1)), float(m.group(2)), float(m.group(3))
+            diff = abs(b - a)
+            rel = (diff / a * 100.0) if a > 0 else -1.0
+            if diff >= 0.1 and abs(diff - c) <= 0.15 and (rel < 0 or abs(rel - c) >= 0.5):
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx + 1,
+                        severity="medium",
+                        label="pct-vs-pp-misuse",
+                        match=m.group(0)[:48],
+                        excerpt=f"百分数之差（{a:g}%至{b:g}%）应表述为“{c:g}个百分点”，而非“{c:g}%”。",
+                    )
+                )
     return findings
 
 
@@ -3255,6 +3409,7 @@ def aggregate_findings(
 
     findings: list[Finding] = []
     if include_format:
+        findings.extend(calendar_and_pct_findings(path_label, source))
         findings.extend(
             frequent_list_marker_findings(
                 path_label,
