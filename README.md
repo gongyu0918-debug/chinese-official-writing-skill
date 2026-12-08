@@ -81,7 +81,7 @@
 
 ## 同作者进阶版
 
-日常公文与工作材料的起草、改写、去“AI 味”、发前轻审校和基础 Word 导出，本免费开源版已经完整覆盖；如果你在 WorkBuddy 中高频处理复杂机关/企事业正式公文，可按需对照选用同作者的 **「中文公文写作专业版」**（`chinese-official-writing-pro-workbuddy`）：
+日常公文与工作材料的起草、改写、去“AI 味”、发前轻审校和基础 Word 导出，本免费开源版已经完整覆盖；如果你在 WorkBuddy 中高频处理复杂机关/企事业正式公文，可按需对照选用同作者的 **[「中文公文写作专业版」](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)**（`chinese-official-writing-pro-workbuddy`）：
 
 | 使用场景 | 开源免费版（本版） | WorkBuddy 专业版（`chinese-official-writing-pro-workbuddy`） |
 | --- | --- | --- |
@@ -89,7 +89,7 @@
 | **发前审校与数据核查** | 零依赖脚本查表格算账、跨段口径、易混词与敏感信息 | 写前缺口清单精准引导 + 上万字长文多轮审校返修闭环 |
 | **复杂多稿协作** | 单次聚焦单份成稿 | **同料一次出多稿并分别赋权**（如同步出“领导决策请示 + 科室执行通知”） |
 | **Word 排版与模板** | GB/T 9704 基础版式生成 + 既有模板局部文字更新 | **12 套国标红头 / 签报 / 简报成品模板**、既有复杂 Word 无损修复与视觉分页闭环 |
-| **获取方式** | MIT 开源免费（GitHub / SkillHub / ClawHub / WorkBuddy） | WorkBuddy 市场一次性 ¥6 买断（无订阅） |
+| **获取方式** | MIT 开源免费（GitHub / SkillHub / ClawHub / WorkBuddy） | [WorkBuddy 专业版分享页](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（一次性 ¥6 买断，无订阅） |
 
 ## 常见问题（FAQ）
 
@@ -98,7 +98,7 @@
 - **会编造材料里没有的数据、日期或审批结论吗？**
   不会。只要你提供了真实材料、旧稿或具体事项，主体、数字、日期和已办/待办边界严格据实保留；只有当你明确要求“先出参考样稿/搭个框架”时，才会补齐示例场景并在文末标注为参考样稿。
 - **日常用免费版够不够？什么时候需要考虑专业版？**
-  写通知、请示、汇报、纪要、总结、新闻稿以及做去“AI 味”、发前轻把关和基础 Word 排版，免费开源版完全够用；如果你在 WorkBuddy 中经常需要一份材料一次出多份不同受众文稿、套用 12 套国标红头/签报/简报成品模板，或对上万字长材料做写前缺口梳理与多轮返修，再按需考虑 WorkBuddy 市场的「中文公文写作专业版」。
+  写通知、请示、汇报、纪要、总结、新闻稿以及做去“AI 味”、发前轻把关和基础 Word 排版，免费开源版完全够用；如果你在 WorkBuddy 中经常需要一份材料一次出多份不同受众文稿、套用 12 套国标红头/签报/简报成品模板，或对上万字长材料做写前缺口梳理与多轮返修，再按需考虑 WorkBuddy 市场的 [「中文公文写作专业版」](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)。
 - **遇到难稿、规则误报或想提建议怎么反馈？**
   将敏感信息脱敏后，欢迎前往 [GitHub Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) 交流用法，或在 [GitHub Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues) 提交具体文种、脱敏片段和期望效果。
 
