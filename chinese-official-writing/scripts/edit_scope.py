@@ -171,10 +171,21 @@ def main(argv: list[str] | None = None) -> int:
             report = write_candidate(original, plan, args.output)
         else:
             report = check_scope(original, read_plain(args.candidate), plan)
+    except BrokenPipeError:
+        return 0
+    except KeyboardInterrupt:
+        print("ERROR: interrupted by user", file=sys.stderr)
+        return 130
     except (ValueError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    except Exception as exc:
+        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    try:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    except BrokenPipeError:
+        return 0
     return 0 if args.output is not None or report["matches"] else 1
 
 

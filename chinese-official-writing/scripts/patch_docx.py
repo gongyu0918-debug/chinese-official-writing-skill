@@ -205,6 +205,88 @@ def _strip_proof_errors(p: ET.Element) -> None:
             p.remove(child)
 
 
+NON_BREAKING_PARA_META_TAGS = frozenset({
+    "pPr",
+    "proofErr",
+    "bookmarkStart",
+    "bookmarkEnd",
+    "commentRangeStart",
+    "commentRangeEnd",
+    "permStart",
+    "permEnd",
+})
+
+ALLOWED_PLAN_KEYS = frozenset({"author", "replacements", "comments"})
+ALLOWED_REPLACEMENT_KEYS = frozenset({"old", "new", "track_changes", "author", "p_index", "occurrence"})
+ALLOWED_COMMENT_KEYS = frozenset({"anchor", "text", "author", "p_index", "occurrence"})
+
+
+def _collect_direct_text_chunks(container: ET.Element) -> list[tuple[int, str]]:
+    """Return contiguous direct-run text chunks as (raw_direct_offset, text) without bridging across ins/del/sdt/br/tab."""
+    chunks: list[tuple[int, str]] = []
+    cur_parts: list[str] = []
+    cur_start = 0
+    offset = 0
+
+    def _flush() -> None:
+        nonlocal cur_parts
+        if cur_parts:
+            chunks.append((cur_start, "".join(cur_parts)))
+            cur_parts = []
+
+    for child in list(container):
+        local = child.tag.rsplit("}", 1)[-1]
+        if child.tag == _w("r"):
+            payload = [sub for sub in list(child) if sub.tag != _w("rPr")]
+            if not payload:
+                continue
+            for sub in payload:
+                if sub.tag == _w("t"):
+                    txt = sub.text or ""
+                    if txt:
+                        if not cur_parts:
+                            cur_start = offset
+                        cur_parts.append(txt)
+                        offset += len(txt)
+                else:
+                    # Non-text payload (<w:br>, <w:tab>, <w:drawing>, <w:fldChar>, etc.) breaks contiguity
+                    _flush()
+        elif local in NON_BREAKING_PARA_META_TAGS:
+            continue
+        else:
+            # Intervening <w:ins>, <w:del>, <w:sdt>, <w:hyperlink>, etc. breaks direct-run contiguity
+            _flush()
+    _flush()
+    return chunks
+
+
+def _find_contiguous_span(container: ET.Element, needle: str, want_occ: int, seen_occ: int) -> tuple[int, int, int]:
+    """Search needle strictly within contiguous direct-run chunks; return (start, end, updated_seen_occ)."""
+    for chunk_start, chunk_txt in _collect_direct_text_chunks(container):
+        search_from = 0
+        while True:
+            pos = chunk_txt.find(needle, search_from)
+            if pos == -1:
+                break
+            seen_occ += 1
+            if seen_occ == want_occ:
+                abs_start = chunk_start + pos
+                return abs_start, abs_start + len(needle), seen_occ
+            search_from = pos + len(needle)
+    return -1, -1, seen_occ
+
+
+def _validate_optional_int(value: object, field_name: str, *, min_value: int, max_value: int | None = None) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"字段 {field_name} 必须为整数（收到 {type(value).__name__}）")
+    if value < min_value or (max_value is not None and value > max_value):
+        bound = f"{min_value}..{max_value}" if max_value is not None else f">={min_value}"
+        raise ValueError(f"字段 {field_name}={value} 越界（有效范围 {bound}）")
+    return value
+
+
 def _collect_direct_text_runs(p: ET.Element) -> list[tuple[int, ET.Element, int, int, str]]:
     """Collect direct child <w:r> elements containing <w:t> text (skipping runs inside <w:del>/<w:ins>)."""
     runs: list[tuple[int, ET.Element, int, int, str]] = []
@@ -411,7 +493,7 @@ def _max_existing_id(root: ET.Element, tags: tuple[str, ...]) -> int:
 def _header_footer_part_names(names: list[str] | set[str]) -> list[str]:
     return sorted(
         n for n in names
-        if re.fullmatch(r"word/(?:header|footer)\d*\.xml", n)
+        if re.fullmatch(r"word/(?:header|footer)[^/]*\.xml", n)
     )
 
 
@@ -547,10 +629,17 @@ def patch_docx(
         raise FileExistsError(f"目标文件已存在（如需覆盖请显式传 --overwrite）: {output_path}")
     if not isinstance(plan, dict):
         raise ValueError("修改计划必须为 JSON 对象")
+    unknown_top = sorted(set(plan.keys()) - ALLOWED_PLAN_KEYS)
+    if unknown_top:
+        raise ValueError(
+            f"修改计划含未识别顶层字段: {', '.join(unknown_top)}（仅支持 author / replacements / comments）"
+        )
+    if "author" in plan and plan["author"] is not None and not isinstance(plan["author"], str):
+        raise ValueError("顶层字段 author 必须为字符串")
 
     default_author = str(plan.get("author") or "公文核稿")
-    replacements = plan.get("replacements") or []
-    comments = plan.get("comments") or []
+    replacements = plan.get("replacements") if plan.get("replacements") is not None else []
+    comments = plan.get("comments") if plan.get("comments") is not None else []
     if not isinstance(replacements, list) or not isinstance(comments, list):
         raise ValueError("replacements 与 comments 必须为列表")
 
@@ -607,78 +696,47 @@ def patch_docx(
     mutated_parts: set[str] = set()
 
     def _find_target_para(needle: str, p_index: int | None, occurrence: int | None) -> tuple[str | None, ET.Element | None, int, int]:
-        candidates = (
-            [paragraphs[p_index]] if (isinstance(p_index, int) and 0 <= p_index < len(paragraphs)) else paragraphs
-        )
+        candidates = [paragraphs[p_index]] if p_index is not None else paragraphs
         seen_occ = 0
-        want_occ = occurrence if isinstance(occurrence, int) and occurrence >= 1 else 1
+        want_occ = occurrence if occurrence is not None else 1
         for _, part_name, _, p in candidates:
-            runs = _collect_direct_text_runs(p)
-            direct_txt = "".join(r[4] for r in runs)
-            search_from = 0
-            while True:
-                pos = direct_txt.find(needle, search_from)
-                if pos == -1:
-                    break
-                seen_occ += 1
-                if seen_occ == want_occ:
-                    return part_name, p, pos, pos + len(needle)
-                search_from = pos + len(needle)
+            start, end, seen_occ = _find_contiguous_span(p, needle, want_occ, seen_occ)
+            if start != -1:
+                return part_name, p, start, end
         return None, None, -1, -1
 
     def _find_inline_sdt_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[str | None, ET.Element | None, ET.Element | None, int, int]:
         """Fallback for edits targeting text inside inline content controls (<w:p>/<w:sdt>/<w:sdtContent>)."""
-        candidates = (
-            [paragraphs[p_index]] if (isinstance(p_index, int) and 0 <= p_index < len(paragraphs)) else paragraphs
-        )
+        candidates = [paragraphs[p_index]] if p_index is not None else paragraphs
         seen_occ = 0
-        want_occ = occurrence if isinstance(occurrence, int) and occurrence >= 1 else 1
+        want_occ = occurrence if occurrence is not None else 1
         for _, part_name, _, p in candidates:
             for sdt_content in _iter_inline_sdt_contents(p):
-                runs = _collect_direct_text_runs(sdt_content)
-                sdt_txt = "".join(r[4] for r in runs)
-                search_from = 0
-                while True:
-                    pos = sdt_txt.find(needle, search_from)
-                    if pos == -1:
-                        break
-                    seen_occ += 1
-                    if seen_occ == want_occ:
-                        return part_name, p, sdt_content, pos, pos + len(needle)
-                    search_from = pos + len(needle)
+                start, end, seen_occ = _find_contiguous_span(sdt_content, needle, want_occ, seen_occ)
+                if start != -1:
+                    return part_name, p, sdt_content, start, end
         return None, None, None, -1, -1
 
     def _find_ins_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[str | None, ET.Element | None, ET.Element | None, int, int]:
         """Fallback for second-pass edits targeting text inside an existing <w:ins> revision block."""
-        candidates = (
-            [paragraphs[p_index]] if (isinstance(p_index, int) and 0 <= p_index < len(paragraphs)) else paragraphs
-        )
+        candidates = [paragraphs[p_index]] if p_index is not None else paragraphs
         seen_occ = 0
-        want_occ = occurrence if isinstance(occurrence, int) and occurrence >= 1 else 1
+        want_occ = occurrence if occurrence is not None else 1
         for _, part_name, _, p in candidates:
             for ins_el in p.findall(_w("ins")):
-                runs = _collect_direct_text_runs(ins_el)
-                ins_txt = "".join(r[4] for r in runs)
-                search_from = 0
-                while True:
-                    pos = ins_txt.find(needle, search_from)
-                    if pos == -1:
-                        break
-                    seen_occ += 1
-                    if seen_occ == want_occ:
-                        return part_name, p, ins_el, pos, pos + len(needle)
-                    search_from = pos + len(needle)
+                start, end, seen_occ = _find_contiguous_span(ins_el, needle, want_occ, seen_occ)
+                if start != -1:
+                    return part_name, p, ins_el, start, end
         return None, None, None, -1, -1
 
     def _find_comment_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[ET.Element | None, int, int]:
         doc_paras = [item for item in paragraphs if item[1] == "word/document.xml"]
-        candidates = (
-            [paragraphs[p_index]]
-            if (isinstance(p_index, int) and 0 <= p_index < len(paragraphs) and paragraphs[p_index][1] == "word/document.xml")
-            else doc_paras
-        )
+        if p_index is not None:
+            candidates = [paragraphs[p_index]] if paragraphs[p_index][1] == "word/document.xml" else []
+        else:
+            candidates = doc_paras
         seen_occ = 0
-        want_occ = occurrence if isinstance(occurrence, int) and occurrence >= 1 else 1
+        want_occ = occurrence if occurrence is not None else 1
         for _, _, _, p in candidates:
             segs = _collect_visible_segments(p)
             visible_txt = "".join(seg[5] for seg in segs)
@@ -700,11 +758,9 @@ def patch_docx(
         if not mirrors:
             return
         for fb_p in mirrors:
-            fb_runs = _collect_direct_text_runs(fb_p)
-            fb_txt = "".join(r[4] for r in fb_runs)
-            fb_pos = fb_txt.find(old_txt)
-            if fb_pos != -1:
-                m_runs, f_rpr = _split_runs_at_span(fb_p, fb_pos, fb_pos + len(old_txt))
+            fb_start, fb_end, _ = _find_contiguous_span(fb_p, old_txt, 1, 0)
+            if fb_start != -1:
+                m_runs, f_rpr = _split_runs_at_span(fb_p, fb_start, fb_end)
                 if not m_runs:
                     return
                 _strip_proof_errors(fb_p)
@@ -737,11 +793,9 @@ def patch_docx(
                 return
             # Second-pass fallback inside existing <w:ins> of <mc:Fallback>
             for fb_ins in fb_p.findall(_w("ins")):
-                ins_runs = _collect_direct_text_runs(fb_ins)
-                ins_txt = "".join(r[4] for r in ins_runs)
-                ins_pos_ch = ins_txt.find(old_txt)
-                if ins_pos_ch != -1:
-                    m_runs, f_rpr = _split_runs_at_span(fb_ins, ins_pos_ch, ins_pos_ch + len(old_txt))
+                ins_start_ch, ins_end_ch, _ = _find_contiguous_span(fb_ins, old_txt, 1, 0)
+                if ins_start_ch != -1:
+                    m_runs, f_rpr = _split_runs_at_span(fb_ins, ins_start_ch, ins_end_ch)
                     if not m_runs:
                         return
                     ip = list(fb_ins).index(m_runs[0])
@@ -794,17 +848,29 @@ def patch_docx(
                     return
 
     # 1. Apply replacements (silent high-fidelity OR native Word Track Changes, including textboxes/headers/inline sdt/existing <w:ins>)
+    max_p_idx = len(paragraphs) - 1 if paragraphs else 0
     for item in replacements:
-        if not isinstance(item, dict) or not isinstance(item.get("old"), str) or not item["old"]:
+        if not isinstance(item, dict):
+            raise ValueError("每条 replacement 必须为 JSON 对象")
+        unknown_rep = sorted(set(item.keys()) - ALLOWED_REPLACEMENT_KEYS)
+        if unknown_rep:
+            raise ValueError(
+                f"replacement 含未识别字段: {', '.join(unknown_rep)}（仅支持 old / new / track_changes / author / p_index / occurrence）"
+            )
+        if not isinstance(item.get("old"), str) or not item["old"]:
             raise ValueError("每条 replacement 必须包含非空字符串字段 old")
         if "new" in item and not isinstance(item["new"], str):
             raise ValueError("每条 replacement 的字段 new 必须为字符串（如需删除请传空字符串 \"\" 或省略）")
+        if "track_changes" in item and not isinstance(item["track_changes"], bool):
+            raise ValueError("每条 replacement 的字段 track_changes 必须为布尔值（true/false）")
+        if "author" in item and item["author"] is not None and not isinstance(item["author"], str):
+            raise ValueError("每条 replacement 的字段 author 必须为字符串")
         old_txt = item["old"]
         new_txt = item.get("new", "")
-        tracked = bool(item.get("track_changes", False))
+        tracked = item.get("track_changes", False)
         author = str(item.get("author") or default_author)
-        p_index = item.get("p_index")
-        occurrence = item.get("occurrence")
+        p_index = _validate_optional_int(item.get("p_index"), "p_index", min_value=0, max_value=max_p_idx) if paragraphs else None
+        occurrence = _validate_optional_int(item.get("occurrence"), "occurrence", min_value=1)
 
         part_name, p, start, end = _find_target_para(old_txt, p_index, occurrence)
         if p is not None and part_name is not None:
@@ -962,13 +1028,26 @@ def patch_docx(
 
     # 2. Inject Word Native Comments anchored to exact visible substrings (including <w:ins>) or paragraphs in document.xml
     for item in comments:
-        if not isinstance(item, dict) or not isinstance(item.get("text"), str) or not item["text"].strip():
+        if not isinstance(item, dict):
+            raise ValueError("每条 comment 必须为 JSON 对象")
+        unknown_com = sorted(set(item.keys()) - ALLOWED_COMMENT_KEYS)
+        if unknown_com:
+            raise ValueError(
+                f"comment 含未识别字段: {', '.join(unknown_com)}（仅支持 anchor / text / author / p_index / occurrence）"
+            )
+        if not isinstance(item.get("text"), str) or not item["text"].strip():
             raise ValueError("每条 comment 必须包含非空字符串字段 text")
+        if "anchor" in item and item["anchor"] is not None and not isinstance(item["anchor"], str):
+            raise ValueError("每条 comment 的字段 anchor 必须为字符串")
+        if "author" in item and item["author"] is not None and not isinstance(item["author"], str):
+            raise ValueError("每条 comment 的字段 author 必须为字符串")
         anchor = item.get("anchor")
         comment_text = item["text"].strip()
         author = str(item.get("author") or default_author)
-        p_index = item.get("p_index")
-        occurrence = item.get("occurrence")
+        p_index = _validate_optional_int(item.get("p_index"), "p_index", min_value=0, max_value=max_p_idx) if paragraphs else None
+        occurrence = _validate_optional_int(item.get("occurrence"), "occurrence", min_value=1)
+        if not (isinstance(anchor, str) and anchor) and p_index is None:
+            raise ValueError("每条 comment 必须提供非空 anchor 或有效 p_index")
 
         target_p: ET.Element | None = None
         matched_nodes: list[ET.Element] = []
@@ -1089,10 +1168,21 @@ def main(argv: list[str] | None = None) -> int:
             raw = Path(args.plan).read_bytes().decode("utf-8-sig")
         plan = json.loads(raw)
         res = patch_docx(Path(args.input), Path(args.output), plan, overwrite=args.overwrite)
+    except BrokenPipeError:
+        return 0
+    except KeyboardInterrupt:
+        print("ERROR: interrupted by user", file=sys.stderr)
+        return 130
     except (ValueError, OSError, zipfile.BadZipFile, ET.ParseError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps(res, ensure_ascii=False, indent=2))
+    except Exception as exc:
+        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    try:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    except BrokenPipeError:
+        return 0
     return 0 if res["ok"] else 1
 
 

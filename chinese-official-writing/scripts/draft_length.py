@@ -270,6 +270,19 @@ def main(argv: list[str] | None = None) -> int:
         help="Include DOCX hidden runs (w:vanish) in character counts; skipped by default.",
     )
     args = parser.parse_args(argv)
+    try:
+        return _run_cli(args, parser)
+    except BrokenPipeError:
+        return 0
+    except KeyboardInterrupt:
+        print("ERROR: interrupted by user", file=sys.stderr)
+        return 130
+    except Exception as exc:
+        print(printable(f"ERROR: {type(exc).__name__}: {exc}"), file=sys.stderr)
+        return 2
+
+
+def _run_cli(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if args.bundle_stdin:
         if args.files and args.files != ["-"]:
             parser.error("--bundle-stdin cannot be combined with positional file arguments")
@@ -277,6 +290,8 @@ def main(argv: list[str] | None = None) -> int:
             raw = sys.stdin.read().lstrip("\ufeff")
             payload = json.loads(raw)
             report = run_bundle_audit(payload, args)
+        except BrokenPipeError:
+            return 0
         except (ValueError, OSError) as exc:
             print(printable(f"ERROR: {exc}"), file=sys.stderr)
             return 2

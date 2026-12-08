@@ -107,6 +107,11 @@ CN_QTY_IDIOM_SKIP_AFTER = re.compile(
     r"^(?:领域|方面|问题|过程|台阶|层次|阶段|水平|整体|体系|机制|格局|系统|目标|方向|维度|环节|链条|抓手|重要|基本|突出|良好|长期|来|以来|之间|之内|之中|左右|上下|以上|以下|步|手|张皮|维护|确立|务必|代表|意识|自信|带头|坚持|一体|规定|不误|方百计)"
 )
 TITLE_PATTERN = re.compile(r"《([^《》\n]{2,48})》")
+DOCNO_PATTERN = re.compile(r"[\u4e00-\u9fff]{1,14}[〔\[【(（](?:19|20)\d{2}[〕\]】)）]第?\d+号")
+DOCNO_LEAD_WORD_RE = re.compile(
+    r"^(?:按照|依照|根据|依据|参照|对照|执行|落实|贯彻|转发|印发|下发|详见|参见|附件|关于|以及|结合|收到|并按|并依|现将|文号为|编号为)+"
+)
+DOCNO_LEAD_GLUE_RE = re.compile(r"^[和与及的按据见接]+")
 
 
 def _cn_int(raw: str) -> int | None:
@@ -280,6 +285,29 @@ def _extract_titles(text: str) -> list[str]:
     return seen
 
 
+def _extract_docnos(text: str) -> list[str]:
+    seen: list[str] = []
+    for m in DOCNO_PATTERN.finditer(text):
+        val = m.group(0).strip()
+        b_m = re.search(r"[〔\[【(（]", val)
+        if b_m:
+            prefix, tail = val[: b_m.start()], val[b_m.start() :]
+            prefix = DOCNO_LEAD_WORD_RE.sub("", prefix)
+            # Only strip single-char glue conjunctions ("和/与/及/的/按/据/见/接") when glued to preceding text or leaving >=2 chars
+            if m.start() > 0 and text[m.start() - 1] not in " \t\r\n，。；：、（）()《》“”\"'":
+                stripped = DOCNO_LEAD_GLUE_RE.sub("", prefix)
+                if len(stripped) >= 2:
+                    prefix = stripped
+            else:
+                stripped = re.sub(r"^[的按据见接]+", "", prefix)
+                if len(stripped) >= 2:
+                    prefix = stripped
+            val = prefix + tail
+        if val and val not in seen:
+            seen.append(val)
+    return seen
+
+
 def audit_material(source: str, draft: str) -> dict:
     """自动抽取素材与成稿中的日期、带单位数量与书名号专名进行双向对账。"""
 
@@ -313,6 +341,19 @@ def audit_material(source: str, draft: str) -> dict:
     drf_titles = _extract_titles(draft)
     src_title_set, drf_title_set = set(src_titles), set(drf_titles)
 
+    src_docnos = _extract_docnos(source)
+    drf_docnos = _extract_docnos(draft)
+    src_docno_set, drf_docno_set = set(src_docnos), set(drf_docnos)
+
+    # 检测素材为“X个百分点”而成稿误降格为“X%”的典型口径滑坡
+    pp_nums = {m.group(1) for m in re.finditer(r"(\d+(?:\.\d+)?)\s*个百分点", source)}
+    pp_downgraded = [
+        f"{n}个百分点→{n}%"
+        for n in sorted(pp_nums)
+        if re.search(rf"(?<!\d){re.escape(n)}\s*[%％]", draft)
+        and not re.search(rf"(?<!\d){re.escape(n)}\s*个百分点", draft)
+    ]
+
     return {
         "scope": "auto-fact-reconcile",
         "notice": "自动对账仅作机械线索（合理合计/换算值或成文当天日期可能出现在 draft_only，有意删略项可能出现在 source_only），请结合业务语境逐项确认。",
@@ -322,6 +363,9 @@ def audit_material(source: str, draft: str) -> dict:
         "source_only_quantities": source_only_qtys,
         "draft_only_titles": [t for t in drf_titles if t not in src_title_set],
         "source_only_titles": [t for t in src_titles if t not in drf_title_set],
+        "draft_only_docnos": [x for x in drf_docnos if x not in src_docno_set],
+        "source_only_docnos": [x for x in src_docnos if x not in drf_docno_set],
+        "pct_point_downgrades": pp_downgraded,
     }
 
 
@@ -389,10 +433,21 @@ def main(argv: list[str] | None = None) -> int:
                     ),
                 )
             source_label, draft_label = args.source, args.draft
+    except BrokenPipeError:
+        return 0
+    except KeyboardInterrupt:
+        print("ERROR: interrupted by user", file=sys.stderr)
+        return 130
     except (ValueError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps({"source": source_label, "draft": draft_label, **report}, ensure_ascii=False, indent=2))
+    except Exception as exc:
+        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    try:
+        print(json.dumps({"source": source_label, "draft": draft_label, **report}, ensure_ascii=False, indent=2))
+    except BrokenPipeError:
+        return 0
     return 0
 
 

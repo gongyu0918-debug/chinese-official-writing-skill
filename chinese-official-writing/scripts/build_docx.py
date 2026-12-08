@@ -50,7 +50,7 @@ FONT_PAGE = "宋体"
 FONT_ASCII = "Times New Roman"
 RED_HEX = "CC0000"
 
-DATE_LINE_RE = re.compile(r"^\d{4}年\d{1,2}月\d{1,2}日$")
+DATE_LINE_RE = re.compile(r"^\d{4}年\d{1,2}月\d{1,2}日(?:[\s　]*\d{1,2}时(?:\d{1,2}分)?)?$")
 ZERO_PAD_DATE_RE = re.compile(r"20\d{2}年0[1-9]月|月0[1-9]日")
 H1_RE = re.compile(r"^[一二三四五六七八九十]+、\S")
 CHAPTER_RE = re.compile(r"^第[一二三四五六七八九十百]+[章节](?:\s|　|$)")
@@ -58,17 +58,25 @@ H2_RE = re.compile(r"^（[一二三四五六七八九十]+）\S")
 H3_RE = re.compile(r"^\d+\.\s*\S")
 H4_RE = re.compile(r"^（\d+）\S")
 ARTICLE_RE = re.compile(r"^(第[一二三四五六七八九十百]+条)([\s　]+)(.+)$")
-ATTENDANCE_RE = re.compile(r"^(出席|请假|列席)[：:]\s*(.+)$")
+ATTENDANCE_RE = re.compile(r"^(出席|主持|请假|列席|记录|参会单位)[：:]\s*(.+)$")
 ATTACHMENT_START_RE = re.compile(r"^附件[：:]\s*(.*)$")
 ATTACHMENT_CONT_RE = re.compile(r"^\d+\.\s*\S")
 RECIPIENT_RE = re.compile(r"^[^。！？；\n]{1,42}[：:]$")
-NON_UNIT_PREFIX_RE = re.compile(r"^(?:附件|特此|妥否|当否|以上|此复|此致|请予|一、|（一）|第[一二三四五六七八九十百]+[条章]|文后提示|（?联系人)")
+DOCNO_LINE_RE = re.compile(
+    r"^[\u4e00-\u9fffA-Za-z0-9（）()]{1,18}[〔\[\(【（](?:19|20)\d{2}[〕\]\)】）]第?\d{1,5}号$"
+)
+NON_UNIT_PREFIX_RE = re.compile(r"^(?:附件|特此|妥否|当否|以上|此复|此致|请予|一、|（一）|第[一二三四五六七八九十百]+[条章]|文后提示|（?联系人|（?此件)")
 JOINT_ORG_SUFFIX_RE = re.compile(
-    r"(?:委员会|办公厅|办公室|人民政府|政府|管委会|指挥部|领导小组|党组|党委|党支部|支部|纪委|监委|人大|政协|法院|检察院|"
+    r"(?:委员会|办公厅|办公室|人民政府|政府|管委会|管理局|指挥部|指挥所|领导小组|联席会议|专班|工作组|"
+    r"党组|党委|党支部|支部|纪委|监委|人大|政协|法院|检察院|"
     r"公司|集团|厂|矿|银行|分行|支行|大学|学院|学校|中学|小学|医院|研究院|研究所|中心|协会|学会|联合会|工会|妇联|团委|"
     r"[委局厅部司处科股室院所站队馆校镇乡]|街道)$"
 )
 CONTACT_LINE_RE = re.compile(r"^[（(]?\s*联系人[：:].+[）)]?$")
+POSTSCRIPT_LINE_RE = re.compile(
+    r"^[（(]?\s*(?:联系人[：:].+|联系电话[：:].+|"
+    r"此件(?:公开|主动公开|依申请公开|不予公开|删减|部分公开|发至|仅发至)[^）)\n]{0,40})\s*[）)]?$"
+)
 MD_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$")
 
 
@@ -265,21 +273,35 @@ def parse_document(raw_text: str, explicit_title: str | None = None) -> dict:
 
     warnings: list[str] = []
     idx = 0
+    inline_doc_no: str | None = None
     if explicit_title:
         title = explicit_title.strip()
-        if non_empty and non_empty[0] == title:
-            idx = 1
+        if idx < len(non_empty) and DOCNO_LINE_RE.match(non_empty[idx]):
+            inline_doc_no = non_empty[idx]
+            idx += 1
+        if idx < len(non_empty) and non_empty[idx] == title:
+            idx += 1
     else:
-        title = non_empty[0]
-        idx = 1
+        if len(non_empty) >= 2 and DOCNO_LINE_RE.match(non_empty[0]):
+            inline_doc_no = non_empty[0]
+            title = non_empty[1]
+            idx = 2
+        else:
+            title = non_empty[0]
+            idx = 1
 
-    # Peel optional trailing contact / postscript line(s) so they never mask sign-off unit & date
+    # Peel optional trailing contact / public-release postscript line(s) so they never mask sign-off unit & date
     postscript: list[str] = []
     end = len(non_empty)
-    while end > idx and CONTACT_LINE_RE.match(non_empty[end - 1]):
+    while end > idx and (CONTACT_LINE_RE.match(non_empty[end - 1]) or POSTSCRIPT_LINE_RE.match(non_empty[end - 1])):
         postscript.append(non_empty[end - 1])
         end -= 1
     postscript.reverse()
+
+    # Peel optional inline发文字号 line immediately after title (before main recipient)
+    if inline_doc_no is None and idx < end and DOCNO_LINE_RE.match(non_empty[idx]):
+        inline_doc_no = non_empty[idx]
+        idx += 1
 
     # Detect optional trailing sign-off date + one or more joint signing units
     sign_date: str | None = None
@@ -383,6 +405,7 @@ def parse_document(raw_text: str, explicit_title: str | None = None) -> dict:
 
     return {
         "title": title,
+        "inline_doc_no": inline_doc_no,
         "recipient": recipient,
         "body_items": body_items,
         "attachments": attachments,
@@ -540,7 +563,8 @@ def _render_inline_heading_or_body(kind: str, payload: object) -> str:
         m = ATTENDANCE_RE.match(text)
         if m:
             runs = _run(f"{m.group(1)}：", FONT_H1, 32) + _run(m.group(2), FONT_BODY, 32)
-            return _p(runs, left_chars=500, hanging_chars=300)
+            label_chars = (len(m.group(1)) + 1) * 100
+            return _p(runs, left_chars=200 + label_chars, hanging_chars=label_chars)
     return _p(_run(text, FONT_BODY, 32), first_line_chars=200)
 
 
@@ -611,10 +635,11 @@ def build_docx(
 
     parsed = parse_document(raw_text, explicit_title=title)
     warnings: list[str] = list(parsed["warnings"])
+    effective_doc_no = (doc_no or parsed.get("inline_doc_no") or "").strip() or None
 
-    if doc_no and profile in {"formal-preprinted", "formal-digital"}:
-        if "〔" not in doc_no or "〕" not in doc_no:
-            warnings.append(f"发文字号“{doc_no}”未使用六角括号〔〕，建议按国标改用如“××发〔2026〕1号”")
+    if effective_doc_no and profile in {"formal-preprinted", "formal-digital"}:
+        if "〔" not in effective_doc_no or "〕" not in effective_doc_no:
+            warnings.append(f"发文字号“{effective_doc_no}”未使用六角括号〔〕，建议按国标改用如“××发〔2026〕1号”")
     if print_date and ZERO_PAD_DATE_RE.search(print_date):
         warnings.append(f"印发日期含补零（{print_date}），国标规范一般不补零")
 
@@ -630,11 +655,11 @@ def build_docx(
         extra_mm = max(letterhead_reserve_mm - 37.0, 0.0)
         if extra_mm > 0:
             blocks.append(_p("", jc="left", line_twips=mm_to_twips(extra_mm)))
-        if doc_no and signer:
+        if effective_doc_no and signer:
             # Upward doc: doc_no left-1-char, signer right-1-char on same line using borderless 2-col table
-            blocks.append(_doc_no_signer_table(doc_no, signer))
-        elif doc_no:
-            blocks.append(_p(_run(doc_no, FONT_BODY, 32), jc="center", after=120))
+            blocks.append(_doc_no_signer_table(effective_doc_no, signer))
+        elif effective_doc_no:
+            blocks.append(_p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=120))
         blocks.append(_blank_p())
         blocks.append(_blank_p())
     elif profile == "formal-digital":
@@ -643,12 +668,12 @@ def build_docx(
             blocks.append(
                 _p(_run(banner_text, FONT_TITLE, 72, color=RED_HEX), jc="center", line_twips=860, before=100, after=240)
             )
-        if doc_no and signer:
-            blocks.append(_doc_no_signer_table(doc_no, signer, red_rule=False))
+        if effective_doc_no and signer:
+            blocks.append(_doc_no_signer_table(effective_doc_no, signer, red_rule=False))
             blocks.append(_p("", jc="left", line_twips=60, after=80, bottom_border=("single", 18, RED_HEX)))
-        elif doc_no:
+        elif effective_doc_no:
             blocks.append(
-                _p(_run(doc_no, FONT_BODY, 32), jc="center", after=160, bottom_border=("single", 18, RED_HEX))
+                _p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=160, bottom_border=("single", 18, RED_HEX))
             )
         else:
             blocks.append(_p("", jc="left", line_twips=120, bottom_border=("single", 18, RED_HEX)))
@@ -657,8 +682,8 @@ def build_docx(
     elif profile == "minutes":
         if org:
             blocks.append(_p(_run(org, FONT_TITLE, 56, color=RED_HEX), jc="center", line_twips=720, after=120))
-        if doc_no:
-            blocks.append(_p(_run(doc_no, FONT_BODY, 32), jc="center", after=120, bottom_border=("single", 12, RED_HEX)))
+        if effective_doc_no:
+            blocks.append(_p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=120, bottom_border=("single", 12, RED_HEX)))
         elif org:
             blocks.append(_p("", jc="left", line_twips=80, bottom_border=("single", 12, RED_HEX)))
         blocks.append(_blank_p())
@@ -682,6 +707,8 @@ def build_docx(
                 keep_next=True,
             )
         )
+        if profile == "ordinary" and effective_doc_no:
+            blocks.append(_p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=80, keep_next=True))
         blocks.append(_blank_p())
 
     # 3. Main Recipient
@@ -765,10 +792,12 @@ def build_docx(
             elif sign_date:
                 blocks.append(_p(_run(sign_date, FONT_BODY, 32), jc="right", right_chars=200))
 
-    # Optional trailing contact / postscript line below sign-off
-    for ps_line in parsed.get("postscript") or []:
+    # Optional trailing contact / public-release postscript block below sign-off
+    postscript_lines = parsed.get("postscript") or []
+    if postscript_lines:
         blocks.append(_blank_p())
-        blocks.append(_p(_run(ps_line, FONT_BODY, 32), first_line_chars=200))
+        for ps_line in postscript_lines:
+            blocks.append(_p(_run(ps_line, FONT_BODY, 32), first_line_chars=200))
 
     # Section properties (A4, GB/T 9704 margins, footers)
     footer_refs = ""
@@ -941,8 +970,8 @@ def build_docx(
     est_pages, tail_lines = _estimate_pagination(
         profile=profile,
         letterhead_reserve_mm=letterhead_reserve_mm,
-        has_org=bool(org),
-        has_doc_no=bool(doc_no),
+        has_org=bool(org or (profile == "formal-digital" and parsed["sign_unit"])),
+        has_doc_no=bool(effective_doc_no),
         title_line_count=len(title_lines),
         parsed=parsed,
         has_colophon=bool(cc or print_org or print_date),
@@ -956,7 +985,8 @@ def build_docx(
     if not verify_report["zip_ok"]:
         raise OSError(f"DOCX ZIP CRC 校验失败: {verify_report.get('error')}")
 
-    extracted = read_docx(output_path, scope="main-document")
+    docx_fmt_findings: list = []
+    extracted = read_docx(output_path, scope="main-document", format_findings=docx_fmt_findings)
     lint_items = scan(
         str(output_path),
         extracted,
@@ -964,6 +994,7 @@ def build_docx(
         include_structure=True,
         delivery_mode="draft-body",
     )
+    lint_items.extend(docx_fmt_findings)
     lint_labels = [item.label for item in lint_items]
     blocking_lint_labels = [item.label for item in lint_items if item.severity == "high"]
     content_ok = len(blocking_lint_labels) == 0
@@ -1280,10 +1311,21 @@ def main(argv: list[str] | None = None) -> int:
             colophon_separate_page=args.colophon_separate_page,
             overwrite=args.overwrite,
         )
+    except BrokenPipeError:
+        return 0
+    except KeyboardInterrupt:
+        print("ERROR: interrupted by user", file=sys.stderr)
+        return 130
     except (ValueError, OSError, zipfile.BadZipFile, ET.ParseError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    except Exception as exc:
+        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    try:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    except BrokenPipeError:
+        return 0
     return 0 if result["ok"] else 1
 
 
