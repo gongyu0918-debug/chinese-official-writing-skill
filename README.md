@@ -14,8 +14,6 @@
 
 ![国标 GB/T 9704-2012 电子红头请示 Word 直出实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.5/demo-gbt9704-qingshi-preview.png)
 
-*一句自然语言输入，内置零依赖引擎一次完成单主送校验、百分点规范换算、电子红头、楷体签发人、经费明细表、版记抄送与双面奇偶页码排版。*
-
 ## 能帮你做什么
 
 | 高频场景 | 实际交付效果 |
