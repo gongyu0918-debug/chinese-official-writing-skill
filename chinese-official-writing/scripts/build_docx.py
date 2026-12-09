@@ -67,11 +67,17 @@ DOCNO_LINE_RE = re.compile(
 )
 NON_UNIT_PREFIX_RE = re.compile(r"^(?:附件|特此|妥否|当否|以上|此复|此致|请予|一、|（一）|第[一二三四五六七八九十百零〇]+[条章]|文后提示|（?联系人|（?此件)")
 JOINT_ORG_SUFFIX_RE = re.compile(
-    r"(?:委员会|办公厅|办公室|人民政府|政府|管委会|管理局|指挥部|指挥所|领导小组|联席会议|专班|工作组|"
+    r"(?:委员会|办公厅|办公室|人民政府|政府|管委会|管委|管理局|指挥部|指挥所|领导小组|联席会议|专班|工作组|"
     r"党组|党委|党支部|支部|纪委|监委|人大|政协|法院|检察院|"
-    r"公司|集团|厂|矿|银行|分行|支行|大学|学院|学校|中学|小学|医院|研究院|研究所|中心|协会|学会|联合会|工会|妇联|团委|"
-    r"[委局厅部司处科股室院所站队馆校镇乡]|街道)$"
+    r"海关|科协|残联|红十字会|气象台|联社|基金会|合作社|总社|总工会|"
+    r"公司|集团|厂|矿|银行|分行|支行|大学|学院|学校|中学|小学|医院|研究院|研究所|中心|协会|学会|研究会|联合会|工会|妇联|团委|"
+    r"[委局厅部司处科股室院所站队馆校镇乡署]|街道)$"
 )
+_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _sanitize_xml_text(text: str) -> str:
+    return _XML_ILLEGAL_CTRL_RE.sub("", text)
 CONTACT_LINE_RE = re.compile(r"^[（(]?\s*联系人[：:].+[）)]?$")
 POSTSCRIPT_LINE_RE = re.compile(
     r"^[（(]?\s*(?:联系人[：:].+|联系电话[：:].+|"
@@ -120,7 +126,7 @@ def _run(
     unbold: bool = False,
     color: str | None = None,
 ) -> str:
-    return f'<w:r>{_rpr(east_asia, sz_half_pt, bold=bold, unbold=unbold, color=color)}<w:t xml:space="preserve">{xml_escape(text)}</w:t></w:r>'
+    return f'<w:r>{_rpr(east_asia, sz_half_pt, bold=bold, unbold=unbold, color=color)}<w:t xml:space="preserve">{xml_escape(_sanitize_xml_text(text))}</w:t></w:r>'
 
 
 def _p(
@@ -368,14 +374,36 @@ def _parse_md_table_aligns(sep_line: str) -> list[str]:
     return aligns
 
 
-def parse_document(raw_text: str, explicit_title: str | None = None) -> dict:
-    """Parse plain-text Chinese official document into structured elements."""
-    raw_lines = [line.rstrip() for line in raw_text.replace("\r\n", "\n").replace("\r", "\n").splitlines()]
-    non_empty = [
-        l.strip() if ("|" in l and l.strip().startswith("|")) else _strip_md_noise(l)
-        for l in raw_lines
-        if l.strip()
-    ]
+def parse_document(
+    raw_text: str,
+    explicit_title: str | None = None,
+    *,
+    profile: str = "ordinary",
+    org: str | None = None,
+) -> dict:
+    """Parse plain-text Chinese official document into structured elements while preserving blank-line boundaries."""
+    normalized_text = (
+        raw_text.replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .replace("\x0b", "\n")
+        .replace("\x0c", "\n")
+    )
+    normalized_text = _sanitize_xml_text(normalized_text)
+    raw_lines = [line.rstrip() for line in normalized_text.splitlines()]
+    non_empty: list[str] = []
+    had_blank_before: list[bool] = []
+    saw_blank = False
+    for line in raw_lines:
+        if not line.strip():
+            saw_blank = True
+            continue
+        cleaned = line.strip() if ("|" in line and line.strip().startswith("|")) else _strip_md_noise(line)
+        if not cleaned:
+            saw_blank = True
+            continue
+        non_empty.append(cleaned)
+        had_blank_before.append(saw_blank)
+        saw_blank = False
     if not non_empty:
         raise ValueError("输入文本为空，无法生成 DOCX")
 
@@ -392,30 +420,47 @@ def parse_document(raw_text: str, explicit_title: str | None = None) -> dict:
     else:
         if len(non_empty) >= 2 and DOCNO_LINE_RE.match(non_empty[0]):
             inline_doc_no = non_empty[0]
-            title = non_empty[1]
-            idx = 2
+            first_cand = non_empty[1]
+            cand_idx = 2
         else:
-            title = non_empty[0]
-            idx = 1
-        # Heal accidental manual 2-line split of a single official document title
-        _title_genre_tail = re.compile(
-            r"(?:通知|请示|报告|意见|批复|通报|决定|决议|办法|方案|通告|公告|公示|纪要|函|说明|预案|细则|规程|规定|台账|清单|讲话|致辞|提醒|初报|续报|终报)(?:（[^）]{1,8}）)?$"
+            first_cand = non_empty[0]
+            cand_idx = 1
+        # Minutes with explicit --org banner and no subtitle: never promote a long narrative lead paragraph into a 22pt centered title
+        is_minutes_narrative_lead = (
+            profile == "minutes"
+            and bool(org and org.strip())
+            and first_cand.strip() != org.strip()
+            and (
+                len(first_cand) > 34
+                or first_cand.endswith(("。", "：", ":", "；"))
+                or bool(re.match(r"^\d{4}年\d{1,2}月", first_cand))
+            )
         )
-        if (
-            idx < len(non_empty)
-            and not _title_genre_tail.search(title)
-            and not title.endswith(("。", "！", "？", "：", ":", "；"))
-            and len(non_empty[idx]) <= 22
-            and not re.search(r"[。！？!?；;：:,，|]", non_empty[idx])
-            and not DOCNO_LINE_RE.match(non_empty[idx])
-            and not RECIPIENT_RE.match(non_empty[idx])
-            and not H1_RE.match(non_empty[idx])
-            and not CHAPTER_RE.match(non_empty[idx])
-            and not ARTICLE_RE.match(non_empty[idx])
-            and _title_genre_tail.search(non_empty[idx])
-        ):
-            title = title + non_empty[idx]
-            idx += 1
+        if is_minutes_narrative_lead:
+            title = ""
+            idx = cand_idx - 1
+        else:
+            title = first_cand
+            idx = cand_idx
+            # Heal accidental manual 2-line split of a single official document title
+            _title_genre_tail = re.compile(
+                r"(?:通知|请示|报告|意见|批复|通报|决定|决议|办法|方案|通告|公告|公示|纪要|函|说明|预案|细则|规程|规定|台账|清单|讲话|致辞|提醒|初报|续报|终报)(?:（[^）]{1,8}）)?$"
+            )
+            if (
+                idx < len(non_empty)
+                and not _title_genre_tail.search(title)
+                and not title.endswith(("。", "！", "？", "：", ":", "；"))
+                and len(non_empty[idx]) <= 22
+                and not re.search(r"[。！？!?；;：:,，|]", non_empty[idx])
+                and not DOCNO_LINE_RE.match(non_empty[idx])
+                and not RECIPIENT_RE.match(non_empty[idx])
+                and not H1_RE.match(non_empty[idx])
+                and not CHAPTER_RE.match(non_empty[idx])
+                and not ARTICLE_RE.match(non_empty[idx])
+                and _title_genre_tail.search(non_empty[idx])
+            ):
+                title = title + non_empty[idx]
+                idx += 1
 
     # Peel optional trailing trial / external note lines first so they never break sign-off parsing or print onto formal DOCX paper
     end = len(non_empty)
@@ -520,7 +565,9 @@ def parse_document(raw_text: str, explicit_title: str | None = None) -> dict:
                 2 <= len(prev_u) <= 32
                 and not re.search(r"[。！？!?；;：:,，|]", prev_u)
                 and not NON_UNIT_PREFIX_RE.match(prev_u)
-                and JOINT_ORG_SUFFIX_RE.search(prev_u)
+                and not ATTACHMENT_CONT_RE.match(prev_u)
+                and not prev_u.startswith("《")
+                and (JOINT_ORG_SUFFIX_RE.search(prev_u) or had_blank_before[pos - 1])
             ):
                 continue
             after_pos = pos + 1
@@ -594,13 +641,21 @@ def parse_document(raw_text: str, explicit_title: str | None = None) -> dict:
         if ZERO_PAD_DATE_RE.search(sign_date):
             warnings.append(f"成文日期含补零（{sign_date}），国标规范一般不补零")
         end -= 1
-        while end > idx and len(sign_units) < 4:
+        while end > idx and len(sign_units) < 12:
+            # Blank line immediately before an already-collected signing unit marks the upper boundary of the sign-off block
+            if sign_units and had_blank_before[end]:
+                break
             cand = non_empty[end - 1]
-            # For 2nd+ joint signing units, require an authentic organ/unit suffix and guard against numbered/document attachment continuations
-            if sign_units:
-                if not JOINT_ORG_SUFFIX_RE.search(cand):
+            # Never swallow a wrapped attachment title sitting right under a bare '附件：' line
+            if end - 2 >= idx:
+                m_prev_att = ATTACHMENT_START_RE.match(non_empty[end - 2])
+                if m_prev_att and not m_prev_att.group(1).strip() and not had_blank_before[end - 1]:
                     break
+            # For 2nd+ joint signing units, require an authentic organ/unit suffix (or standalone block above date) and guard against attachment continuations
+            if sign_units:
                 if ATTACHMENT_CONT_RE.match(cand) or cand.startswith("《") or JOINT_ATT_DOC_SUFFIX_RE.search(cand):
+                    break
+                if not JOINT_ORG_SUFFIX_RE.search(cand):
                     break
             if (
                 2 <= len(cand) <= 32
@@ -901,7 +956,15 @@ def _render_inline_heading_or_body(
         if m:
             runs = _run(f"{m.group(1)}：", FONT_H1, 32) + _run(m.group(2), FONT_BODY, 32)
             label_chars = (len(m.group(1)) + 1) * 100
-            return _p(runs, before=before, after=after, left_chars=200 + label_chars, hanging_chars=label_chars, keep_next=extra_keep_next)
+            return _p(
+                runs,
+                before=before,
+                after=after,
+                left_chars=200 + label_chars,
+                hanging_chars=label_chars,
+                emit_char_units=False,
+                keep_next=extra_keep_next,
+            )
     return _p(_run(text, FONT_BODY, 32), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
 
 
@@ -1032,7 +1095,7 @@ def build_docx(
     if output_path.exists() and not overwrite:
         raise FileExistsError(f"目标文件已存在（如需覆盖请显式传 --overwrite）: {output_path}")
 
-    parsed = parse_document(raw_text, explicit_title=title)
+    parsed = parse_document(raw_text, explicit_title=title, profile=profile, org=org)
     warnings: list[str] = list(parsed["warnings"])
     effective_doc_no = (doc_no or parsed.get("inline_doc_no") or "").strip() or None
 
@@ -1044,8 +1107,8 @@ def build_docx(
 
     effective_pn = page_numbers
     if effective_pn == "auto":
-        effective_pn = "standard" if profile in {"formal-preprinted", "formal-digital"} else "center"
-    is_formal = profile in {"formal-preprinted", "formal-digital"}
+        effective_pn = "standard" if profile in {"formal-preprinted", "formal-digital", "minutes"} else "center"
+    is_formal = profile in {"formal-preprinted", "formal-digital", "minutes"}
 
     blocks: list[str] = []
 
@@ -1059,6 +1122,16 @@ def build_docx(
             blocks.append(_doc_no_signer_table(effective_doc_no, signer))
         elif effective_doc_no:
             blocks.append(_p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=120))
+        elif signer:
+            blocks.append(
+                _p(
+                    _run("签发人：", FONT_BODY, 32) + _run(signer, FONT_H2, 32),
+                    jc="right",
+                    right_chars=100,
+                    after=120,
+                    emit_char_units=False,
+                )
+            )
         blocks.append(_blank_p())
         blocks.append(_blank_p())
     elif profile == "formal-digital":
@@ -1069,13 +1142,24 @@ def build_docx(
             )
         if effective_doc_no and signer:
             blocks.append(_doc_no_signer_table(effective_doc_no, signer, red_rule=False))
-            blocks.append(_p("", jc="left", line_twips=60, after=80, bottom_border=("single", 18, RED_HEX)))
+            blocks.append(_p(_run(" ", FONT_BODY, 8), jc="left", line_twips=60, after=80, bottom_border=("single", 18, RED_HEX)))
         elif effective_doc_no:
             blocks.append(
                 _p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=160, bottom_border=("single", 18, RED_HEX))
             )
+        elif signer:
+            blocks.append(
+                _p(
+                    _run("签发人：", FONT_BODY, 32) + _run(signer, FONT_H2, 32),
+                    jc="right",
+                    right_chars=100,
+                    after=160,
+                    emit_char_units=False,
+                    bottom_border=("single", 18, RED_HEX),
+                )
+            )
         else:
-            blocks.append(_p("", jc="left", line_twips=120, bottom_border=("single", 18, RED_HEX)))
+            blocks.append(_p(_run(" ", FONT_BODY, 8), jc="left", line_twips=120, bottom_border=("single", 18, RED_HEX)))
         blocks.append(_blank_p())
         blocks.append(_blank_p())
     elif profile == "minutes":
@@ -1088,8 +1172,8 @@ def build_docx(
         blocks.append(_blank_p())
 
     # 2. Main Title (独立样式，不入目录，二号方正小标宋简体，梯形/菱形智能断行，居中不加粗，固定行距31磅=620 twips)
-    title_lines = _wrap_trapezoid_title(parsed["title"])
-    if not (profile == "minutes" and org and org.strip() == parsed["title"].strip()):
+    title_lines = _wrap_trapezoid_title(parsed["title"]) if parsed["title"] else []
+    if parsed["title"] and not (profile == "minutes" and org and org.strip() == parsed["title"].strip()):
         title_runs_parts: list[str] = []
         for idx_t, t_seg in enumerate(title_lines):
             if idx_t > 0:
@@ -1127,6 +1211,9 @@ def build_docx(
             heading_count += 1
         prev_is_table = b_idx > 0 and body_items[b_idx - 1][0] == "table"
         next_is_table = b_idx + 1 < len(body_items) and body_items[b_idx + 1][0] == "table"
+        if kind == "attendance" and b_idx > 0 and body_items[b_idx - 1][0] != "attendance":
+            blocks.append(_blank_p(keep_next=True))
+        next_is_attendance = b_idx + 1 < len(body_items) and body_items[b_idx + 1][0] == "attendance"
         is_last_short_before_signoff = (
             b_idx == len(body_items) - 1
             and kind != "table"
@@ -1140,7 +1227,7 @@ def build_docx(
                 text,
                 before=160 if prev_is_table else 0,
                 after=140 if next_is_table else 0,
-                extra_keep_next=(next_is_table or is_last_short_before_signoff),
+                extra_keep_next=(next_is_table or is_last_short_before_signoff or (kind == "attendance" and next_is_attendance)),
                 in_article_doc=in_article_doc,
             )
         )
@@ -1587,7 +1674,7 @@ def _estimate_pagination(
         lines += (3 if has_org else 0) + (1 if has_doc_no else 0) + 2
     elif profile == "minutes":
         lines += (2 if has_org else 0) + (1 if has_doc_no else 0) + 1
-    lines += title_line_count + 1  # title + blank line
+    lines += (title_line_count + 1) if title_line_count else 0  # title + blank line
     if parsed["recipient"]:
         lines += max(1, math.ceil(_display_width_chars(parsed["recipient"]) / 28.0))
     for kind, item in parsed["body_items"]:
@@ -1710,7 +1797,7 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
     else:
         checks.append(("page-number-footer", "PAGE" in footer_all and "—" in footer_all, "一字线页码域"))
 
-    if profile in {"formal-preprinted", "formal-digital"}:
+    if profile in {"formal-preprinted", "formal-digital", "minutes"}:
         checks.append(("mirror-margins", "mirrorMargins" in set_xml, "镜像页边距"))
         if page_numbers != "none":
             checks.append(("even-odd-footers", "evenAndOddHeaders" in set_xml and len(footer_xmls) >= 2, "奇偶不同页脚"))

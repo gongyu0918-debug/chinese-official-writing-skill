@@ -200,12 +200,18 @@ def _normalize_quantity(raw: str) -> str:
 
 MD_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
 MD_HDR_UNIT_RE = re.compile(
-    r"[（(]\s*(亿元|万元|元|万千瓦时|千瓦时|万平方米|平方米|万立方米|立方米"
+    r"(?:[（(]\s*(?:单位\s*[：:]\s*)?|单位\s*[：:]\s*|/)"
+    r"(亿元|万元|元|万千瓦时|千瓦时|万平方米|平方米|万立方米|立方米"
     r"|万人次|万人|万家|万户|万件|万处|万项|万条|万套|万台|万亩|万公里|万吨"
     r"|个百分点|百分点|%|％|个工作日|工作日|人次|人|名|家|户|处|项|条|件|套|台|份|场|轮|次|个|天|小时|分钟|个月|年|座|辆|卡|张|亩|公里|米|吨|公斤"
-    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB)\s*(?:/[^）)]*)?[）)]"
+    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB)\s*(?:/[^）)\s]*)?[）)]?"
 )
-BARE_CELL_NUM_RE = re.compile(r"^\s*[+-]?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*$")
+CELL_LEADING_NUM_RE = re.compile(
+    r"^\s*(?:约|近|逾|超|超过|不足|达|共|计|合计)?\s*[+-]?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?=\s*(?:$|[（(]|/|以上|以下|左右))"
+)
+CELL_PAREN_NUM_RE = re.compile(
+    r"[（(][^）)]*?(?:含|其中|另含|包括|约|达)[^）)0-9]*?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?!\s*(?:亿元|万元|元|%|％|公里|米|人|个|项|户|家|套|台|吨))"
+)
 
 
 def _split_pipe_cells(line: str) -> list[str]:
@@ -219,36 +225,60 @@ def _split_pipe_cells(line: str) -> list[str]:
     return [cell.replace(placeholder, "|").strip() for cell in s.split("|")]
 
 
+def _collect_cell_quantities(cells: list[str], col_units: list[str], found: list[str]) -> None:
+    for col_i, unit in enumerate(col_units):
+        if not unit or col_i >= len(cells):
+            continue
+        cell_clean = re.sub(r"\*\*([^*\n]+?)\*\*", r"\1", cells[col_i]).strip()
+        if not cell_clean:
+            continue
+        m_n = CELL_LEADING_NUM_RE.match(cell_clean)
+        if m_n:
+            raw_num = m_n.group(1) + (f".{m_n.group(2)}" if m_n.group(2) else "")
+            norm = _normalize_quantity(f"{raw_num}{unit}")
+            if norm not in found:
+                found.append(norm)
+        for m_p in CELL_PAREN_NUM_RE.finditer(cell_clean):
+            raw_p = m_p.group(1) + (f".{m_p.group(2)}" if m_p.group(2) else "")
+            norm_p = _normalize_quantity(f"{raw_p}{unit}")
+            if norm_p not in found:
+                found.append(norm_p)
+
+
 def _extract_table_header_quantities(text: str) -> list[str]:
-    """Extract quantities from Markdown pipe-table cells by inheriting units declared in column headers (e.g. '预算（万元）')."""
+    """Extract quantities from Markdown pipe tables and DOCX tab-separated tables by inheriting units from column headers (e.g. '预算（单位：万元）')."""
     lines = text.splitlines()
     found: list[str] = []
     idx = 0
     total = len(lines)
-    while idx + 1 < total:
-        if "|" in lines[idx] and MD_TABLE_SEP_RE.match(lines[idx + 1]):
+    while idx < total:
+        # 1. Markdown pipe table
+        if idx + 1 < total and "|" in lines[idx] and MD_TABLE_SEP_RE.match(lines[idx + 1]):
             headers = _split_pipe_cells(lines[idx])
-            col_units: list[str] = []
-            for h in headers:
-                m_u = MD_HDR_UNIT_RE.search(h)
-                col_units.append(m_u.group(1) if m_u else "")
+            col_units = [(m.group(1) if (m := MD_HDR_UNIT_RE.search(h)) else "") for h in headers]
             cur = idx + 2
             while cur < total and "|" in lines[cur] and not MD_TABLE_SEP_RE.match(lines[cur]):
-                cells = _split_pipe_cells(lines[cur])
-                for col_i, unit in enumerate(col_units):
-                    if not unit or col_i >= len(cells):
-                        continue
-                    cell_clean = re.sub(r"\*\*([^*\n]+?)\*\*", r"\1", cells[col_i]).strip()
-                    m_n = BARE_CELL_NUM_RE.match(cell_clean)
-                    if not m_n:
-                        continue
-                    raw_num = m_n.group(1) + (f".{m_n.group(2)}" if m_n.group(2) else "")
-                    norm = _normalize_quantity(f"{raw_num}{unit}")
-                    if norm not in found:
-                        found.append(norm)
+                _collect_cell_quantities(_split_pipe_cells(lines[cur]), col_units, found)
                 cur += 1
             idx = cur
             continue
+        # 2. Tab-separated table extracted from DOCX (<w:tbl>)
+        if "\t" in lines[idx]:
+            hdr_cells = [c.strip() for c in lines[idx].split("\t")]
+            col_units = [(m.group(1) if (m := MD_HDR_UNIT_RE.search(h)) else "") for h in hdr_cells]
+            if any(col_units):
+                cur = idx + 1
+                while cur < total and "\t" in lines[cur]:
+                    row_cells = [c.strip() for c in lines[cur].split("\t")]
+                    # Stop if a brand-new header row with units appears
+                    if any(MD_HDR_UNIT_RE.search(c) for c in row_cells) and not any(
+                        CELL_LEADING_NUM_RE.match(c) for c in row_cells
+                    ):
+                        break
+                    _collect_cell_quantities(row_cells, col_units, found)
+                    cur += 1
+                idx = cur
+                continue
         idx += 1
     return found
 

@@ -849,65 +849,160 @@ def read_docx(
     return "".join(pieces)
 
 
-def scan_docx_public_aux_parts(path: Path) -> list[Finding]:
-    """对外公开模式（--public）单独扫描 DOCX 批注、页眉页脚与文档属性中的未脱敏隐私/密级信息，不污染正文文风与字数。"""
+def scan_docx_public_aux_parts(
+    path: Path,
+    *,
+    include_headers_footers: bool = True,
+    include_notes: bool = True,
+    include_hidden_main: bool = True,
+) -> list[Finding]:
+    """对外公开模式（--public）单独扫描 DOCX 批注、修订删除(<w:delText>)、隐藏文字(<w:vanish>)、脚注尾注、页眉页脚与文档属性(core/app/custom)中的未脱敏隐私/密级信息，不污染正文文风与字数。"""
 
     findings: list[Finding] = []
+    seen_aux: set[tuple[str, str]] = set()
+
+    def _scan_labeled_text(raw_text: str, tag_label: str, part_basename: str) -> None:
+        cleaned = raw_text.strip()
+        if not cleaned:
+            return
+        part_source = prepare_scan_source(cleaned, "generic")
+        for hit in public_release_leak_findings(str(path), part_source):
+            dedup_key = (hit.label, hit.match)
+            if dedup_key in seen_aux:
+                continue
+            seen_aux.add(dedup_key)
+            findings.append(
+                Finding(
+                    path=hit.path,
+                    line=hit.line,
+                    severity=hit.severity,
+                    label=hit.label,
+                    match=hit.match,
+                    excerpt=f"[{tag_label} {part_basename}] {hit.excerpt}",
+                )
+            )
+
+    def _extract_del_and_hidden(root: ElementTree.Element, *, want_hidden: bool) -> tuple[str, str]:
+        del_lines: list[str] = []
+        hidden_lines: list[str] = []
+        for elem in docx_content_elements(root):
+            tag = elem.tag.rsplit("}", 1)[-1]
+            if tag == "p":
+                has_del = False
+                pre_del_chunks: list[str] = []
+                del_only_chunks: list[str] = []
+                for sub in elem.iter():
+                    st = sub.tag.rsplit("}", 1)[-1]
+                    if st == "del":
+                        has_del = True
+                        for d_el in sub.iter():
+                            if d_el.tag.rsplit("}", 1)[-1] == "delText" and d_el.text:
+                                del_only_chunks.append(d_el.text)
+                if has_del:
+                    if del_only_chunks:
+                        del_lines.append("".join(del_only_chunks))
+                    # Reconstruct pre-revision paragraph (non-<w:ins> <w:t> + <w:delText>) to catch partial tracked edits of phones/IDs
+                    ins_desc: set[ElementTree.Element] = set()
+                    for sub in elem.iter():
+                        if sub.tag.rsplit("}", 1)[-1] == "ins":
+                            ins_desc.update(sub.iter())
+                    for sub in elem.iter():
+                        st = sub.tag.rsplit("}", 1)[-1]
+                        if st == "delText" and sub.text:
+                            pre_del_chunks.append(sub.text)
+                        elif st == "t" and sub.text and sub not in ins_desc:
+                            pre_del_chunks.append(sub.text)
+                    if pre_del_chunks:
+                        del_lines.append("".join(pre_del_chunks))
+                if want_hidden:
+                    p_hid: list[str] = []
+                    for r_el in elem.iter():
+                        if r_el.tag.rsplit("}", 1)[-1] == "r" and run_is_hidden(r_el):
+                            for child in r_el:
+                                ct = child.tag.rsplit("}", 1)[-1]
+                                if ct in ("t", "delText") and child.text:
+                                    p_hid.append(child.text)
+                    if p_hid:
+                        hidden_lines.append("".join(p_hid))
+        return "\n".join(del_lines), "\n".join(hidden_lines)
+
     try:
         with zipfile.ZipFile(path) as zf:
             part_names = set(zf.namelist())
             aux_parts: list[tuple[str, str]] = []
             if "word/comments.xml" in part_names:
                 aux_parts.append(("word/comments.xml", "批注"))
-            for name in sorted(part_names):
-                if name.startswith("word/header") and name.endswith(".xml"):
-                    aux_parts.append((name, "页眉"))
-                elif name.startswith("word/footer") and name.endswith(".xml"):
-                    aux_parts.append((name, "页脚"))
-            if "docProps/core.xml" in part_names:
-                aux_parts.append(("docProps/core.xml", "文档属性"))
+            if include_notes:
+                if "word/footnotes.xml" in part_names:
+                    aux_parts.append(("word/footnotes.xml", "脚注"))
+                if "word/endnotes.xml" in part_names:
+                    aux_parts.append(("word/endnotes.xml", "尾注"))
+            if include_headers_footers:
+                for name in sorted(part_names):
+                    if name.startswith("word/header") and name.endswith(".xml"):
+                        aux_parts.append((name, "页眉"))
+                    elif name.startswith("word/footer") and name.endswith(".xml"):
+                        aux_parts.append((name, "页脚"))
+            for prop_name, prop_zh in (
+                ("docProps/core.xml", "文档属性"),
+                ("docProps/app.xml", "文档扩展属性"),
+                ("docProps/custom.xml", "文档自定义属性"),
+            ):
+                if prop_name in part_names:
+                    aux_parts.append((prop_name, prop_zh))
 
-            for name, label_zh in aux_parts:
-                info = zf.getinfo(name)
+            def _read_xml_part(part_name: str) -> ElementTree.Element | None:
+                info = zf.getinfo(part_name)
                 if info.file_size > DOCX_MAX_PART_BYTES or (
                     info.compress_size and info.file_size / info.compress_size > DOCX_MAX_COMPRESSION_RATIO
                 ):
-                    continue
-                data = zf.read(name)
+                    return None
+                data = zf.read(part_name)
                 if dtd_payload_present(data):
-                    continue
+                    return None
                 try:
-                    root = ElementTree.fromstring(data)
+                    return ElementTree.fromstring(data)
                 except ElementTree.ParseError:
+                    return None
+
+            # 1. Scan auxiliary XML parts (comments / notes / headers / footers / docProps)
+            for name, label_zh in aux_parts:
+                root = _read_xml_part(name)
+                if root is None:
                     continue
                 part_pieces: list[str] = []
-                if name == "docProps/core.xml":
+                if name.startswith("docProps/"):
                     for elem in root.iter():
                         if elem.text and elem.text.strip():
                             part_pieces.append(elem.text.strip() + "\n")
                 else:
                     for elem in docx_content_elements(root):
                         tag = elem.tag.rsplit("}", 1)[-1]
-                        if tag == "t" and elem.text:
+                        if tag in ("t", "delText") and elem.text:
                             part_pieces.append(elem.text)
                         elif tag in ("p", "br"):
                             if part_pieces and not part_pieces[-1].endswith("\n"):
                                 part_pieces.append("\n")
-                part_text = "".join(part_pieces).strip()
-                if not part_text:
+                _scan_labeled_text("".join(part_pieces), label_zh, Path(name).name)
+
+            # 2. Scan tracked deletions (<w:delText>) across all Word story parts, and hidden text (<w:vanish>) where caller skipped it
+            story_parts: list[str] = []
+            for cand in ("word/document.xml", "word/comments.xml", "word/footnotes.xml", "word/endnotes.xml"):
+                if cand in part_names:
+                    story_parts.append(cand)
+            for name in sorted(part_names):
+                if (name.startswith("word/header") or name.startswith("word/footer")) and name.endswith(".xml"):
+                    story_parts.append(name)
+            for name in story_parts:
+                root = _read_xml_part(name)
+                if root is None:
                     continue
-                part_source = prepare_scan_source(part_text, "generic")
-                for hit in public_release_leak_findings(str(path), part_source):
-                    findings.append(
-                        Finding(
-                            path=hit.path,
-                            line=hit.line,
-                            severity=hit.severity,
-                            label=hit.label,
-                            match=hit.match,
-                            excerpt=f"[{label_zh} {Path(name).name}] {hit.excerpt}",
-                        )
-                    )
+                want_hidden = include_hidden_main if name == "word/document.xml" else True
+                del_text, hid_text = _extract_del_and_hidden(root, want_hidden=want_hidden)
+                if del_text:
+                    _scan_labeled_text(del_text, "修订删除文本", Path(name).name)
+                if hid_text:
+                    _scan_labeled_text(hid_text, "隐藏文字", Path(name).name)
     except (zipfile.BadZipFile, OSError):
         return findings
     return findings
@@ -1258,8 +1353,12 @@ def external_note_heading(line: str) -> re.Match[str] | None:
     heading_end = r"(?=\s*(?:[：:]|[）)】\]]?\s*$))"
     explicit_note_start = re.compile(
         heading_prefix
-        + r"(?:文后提示|影响正式报送的待确认事项|待用户确认事项|补充以下信息后(?:，文章会更完整)?|正文外待确认|正文外提示)"
+        + r"(?:文后提示|待核提示|核对提示|影响正式报送的待确认事项|待用户确认事项|补充以下信息后(?:，文章会更完整)?|正文外待确认|正文外提示)"
         + heading_end
+    )
+    bare_trailing_tip = re.compile(
+        heading_prefix
+        + r"提示(?=\s*[：:])"
     )
     marked_legacy_note_start = re.compile(
         heading_prefix
@@ -1272,11 +1371,20 @@ def external_note_heading(line: str) -> re.Match[str] | None:
         + r"(?P<emphasis>\*{1,3}|_{1,3})文后提示(?P=emphasis)"
         r"(?:\s*[）)】\]])?\s*[：:]?\s*$"
     )
-    return (
+    hit = (
         explicit_note_start.search(line)
         or marked_legacy_note_start.search(line)
         or wrapped_standard_note_start.search(line)
     )
+    if hit is not None:
+        return hit
+    tip_hit = bare_trailing_tip.search(line)
+    if tip_hit is not None and re.search(
+        r"待补|待核|拟生成|核对|补充|确认|参考样稿|落款|成文日期|主送|单位|文号|缺项|补齐",
+        line,
+    ):
+        return tip_hit
+    return None
 
 
 def fence_marker_length(line: str) -> int:
@@ -1301,10 +1409,15 @@ def fence_marker_transition(current_marker: str | None, line: str) -> tuple[bool
 
 
 def body_lines(lines: list[str]) -> list[str]:
-    """返回文末明确文后提示区之前的正文行；仅允许在文末尾部（剩余非空行 ≤ 7 且其后无正文大节/条文）截断，杜绝正文前部夹带绕过检查。"""
+    """返回文末明确文后提示区之前的正文行；仅允许在文末尾部（剩余非空行 ≤ 7 且其后无正文大节/条文/结语/落款日期）截断，杜绝正文前部夹带绕过检查。"""
     result: list[str] = []
     fence_marker: str | None = None
     seen_nonempty = 0
+    _later_body_re = re.compile(
+        r"^(?:[一二三四五六七八九十]+、|第[一二三四五六七八九十百零〇0-9]+[章节条]|"
+        r"\d{4}年\d{1,2}月\d{1,2}日$|"
+        r"(?:妥否，请批示|特此通知|特此报告|特此函告|特此复函|此复|请予批复)[。]?$)"
+    )
     for idx, line in enumerate(lines):
         is_marker, fence_marker = fence_marker_transition(fence_marker, line)
         if is_marker:
@@ -1312,11 +1425,8 @@ def body_lines(lines: list[str]) -> list[str]:
             continue
         if fence_marker is None and external_note_heading(line) and seen_nonempty >= 1:
             tail = [ln.strip() for ln in lines[idx + 1 :] if ln.strip()]
-            has_later_body_sec = any(
-                re.match(r"^(?:[一二三四五六七八九十]+、|第[一二三四五六七八九十百零〇0-9]+[章节条])", ln)
-                for ln in tail
-            )
-            if len(tail) <= 7 and not has_later_body_sec:
+            has_later_body = any(_later_body_re.match(ln) for ln in tail)
+            if len(tail) <= 7 and not has_later_body:
                 break
         if line.strip():
             seen_nonempty += 1
@@ -2265,25 +2375,51 @@ def plain_line_findings(
                 if re.search(r"(?:严禁|禁止|不得|杜绝|防范|规范|治理|审核|核实|识别|治理|监管|报送)", pre_ctx):
                     continue
             if label in {"markdown-bold", "markdown-emphasis"} and match.group(0).startswith("*"):
-                # 豁免“张*、李*”“张*明、李*华”“王*同志、赵*同志”“江城**公司、临江**公司”等脱敏星号跨分隔符误连
+                # 豁免“张*、李*”“张*明、李*华”“张*明同志、李*华同志”“江城**公司、临江**集团”等脱敏星号跨分隔符误连
                 m_txt = match.group(0)
                 inner = m_txt.strip("*")
                 prev_is_cn = match.start() > 0 and "\u4e00" <= line[match.start() - 1] <= "\u9fff"
                 next_tail = line[match.end() :]
                 next_ch = next_tail[0] if next_tail else ""
                 next_is_cn_or_sep = (not next_ch) or ("\u4e00" <= next_ch <= "\u9fff") or (next_ch in "、，,。；;：: \t等及与和）)]】")
+                _org_tail_re = re.compile(
+                    r"^(?:公司|集团|有限|企业|银行|医院|学校|中学|小学|大学|学院|社区|街道|单位|中心|分局|支队|大队|处|室|科|所|站|厂|矿|场|店|行|社|局|委|厅|部)"
+                )
                 if prev_is_cn and next_is_cn_or_sep and inner:
                     if inner[0] in "、，,。；;：: \t等及与和）)]】":
                         continue
-                    if re.search(r"[、，,和与及]", inner) and len(inner) <= 16:
+                    if re.search(r"[、，,和与及]", inner) and len(inner) <= 18:
                         parts_m = re.split(r"[、，,和与及]", inner, maxsplit=1)
                         if len(parts_m) == 2 and parts_m[0] and parts_m[1]:
                             if m_txt.startswith("**"):
-                                if len(parts_m[0]) <= 4 and len(parts_m[1]) <= 4 and next_tail.startswith(parts_m[0]):
+                                if (
+                                    len(parts_m[0]) <= 4
+                                    and len(parts_m[1]) <= 4
+                                    and (
+                                        next_tail.startswith(parts_m[0])
+                                        or (bool(_org_tail_re.match(parts_m[0])) and bool(_org_tail_re.match(next_tail)))
+                                    )
+                                ):
                                     continue
                             else:
-                                if len(parts_m[0]) <= 2 and len(parts_m[1]) <= 2:
+                                if (
+                                    len(parts_m[0]) <= 4
+                                    and len(parts_m[1]) <= 3
+                                    and re.fullmatch(r"[\u4e00-\u9fff]+", parts_m[0])
+                                    and re.fullmatch(r"[\u4e00-\u9fff]+", parts_m[1])
+                                ):
                                     continue
+            if label == "unfinished-placeholder" and match.group(0) == "XX":
+                # 豁免突发事件应急预案中的法定模板占位（如“应对XX事件应急工作领导小组”）
+                head_sample = "\n".join(source.lines[:20])
+                local_ctx = line[max(0, match.start() - 6) : match.end() + 8]
+                if "应急预案" in head_sample and re.search(r"(?:应对|处置)XX事件|XX突发事件", local_ctx):
+                    continue
+            if label == "inflated-elevation-tail":
+                # 豁免人民代表大会年度《政府工作报告》法定报告语体
+                head_15 = "\n".join(source.lines[:15])
+                if "政府工作报告" in head_15 and "各位代表" in head_15:
+                    continue
             if label == "unfinished-entity-placeholder":
                 context = "\n".join(source.lines[max(0, line_index - 1):line_index + 1])
                 if inside_sorted_spans(quoted_spans, quoted_starts, match.start(), match.end()):
@@ -3517,11 +3653,30 @@ def arithmetic_deadline_and_authority_findings(path_label: str, source: ScanSour
                         )
                     )
 
-        # 2. 截止/反馈日早于成文日期（豁免已明确标注“已完成/已办结/已报送/已销号”的历史台账行）
-        if signoff_date is not None and not re.search(r"已完成|已办结|已报送|已销号|已通过|已验收|已竣工|已落实|已归档|已按期", masked):
+        # 2. 截止/反馈日早于成文日期（仅对表格行或当前截止日所在分句的“已完成/已办结”历史记录豁免，不致盲同段后续新限期）
+        if signoff_date is not None:
+            _completed_task_re = re.compile(r"已完成|已办结|已报送|已销号|已通过|已验收|已竣工|已落实|已归档|已按期")
+            is_table_row = masked.lstrip().startswith("|") or ("\t" in masked)
             for m in future_deadline_re.finditer(masked):
                 if past_tense_guard_re.search(m.group(0)):
                     continue
+                if is_table_row:
+                    if _completed_task_re.search(masked):
+                        continue
+                else:
+                    c_start = max((masked.rfind(ch, 0, m.start()) for ch in "。；;！？!，,\n"), default=-1) + 1
+                    c_end_candidates = [masked.find(ch, m.end()) for ch in "。；;！？!，,\n"]
+                    c_end_valid = [pos for pos in c_end_candidates if pos != -1]
+                    c_end = min(c_end_valid) if c_end_valid else len(masked)
+                    local_clause = masked[c_start:c_end]
+                    if _completed_task_re.search(local_clause):
+                        continue
+                    # Also handle "于11月1日前报送的清单，已按期办结" (immediate post-comma status in same sentence without new mandate)
+                    sent_end_valid = [masked.find(ch, m.end()) for ch in "。；;！？!\n" if masked.find(ch, m.end()) != -1]
+                    sent_end = min(sent_end_valid) if sent_end_valid else len(masked)
+                    after_seg = masked[m.end() : min(sent_end, m.end() + 20)]
+                    if _completed_task_re.search(after_seg) and not re.search(r"请|须|应|务必|于\s*\d", after_seg):
+                        continue
                 dl = _safe_date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
                 if dl is not None and dl < signoff_date:
                     findings.append(
@@ -5041,7 +5196,14 @@ def scan_input_files(
         all_findings.extend(findings)
         all_findings.extend(docx_format_findings)
         if public_release and file_arg != "-" and Path(file_arg).suffix.lower() == ".docx":
-            all_findings.extend(scan_docx_public_aux_parts(Path(file_arg)))
+            all_findings.extend(
+                scan_docx_public_aux_parts(
+                    Path(file_arg),
+                    include_headers_footers=False,
+                    include_notes=False,
+                    include_hidden_main=False,
+                )
+            )
     return unique_findings(all_findings), had_read_error
 
 

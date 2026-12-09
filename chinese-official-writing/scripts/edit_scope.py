@@ -120,13 +120,13 @@ def write_candidate(original: str, plan: dict, output: str) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8", newline="")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--original", help="最新版原稿，UTF-8 TXT/MD。")
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument("--candidate", help="比较改后稿件，UTF-8 TXT/MD。")
     destination.add_argument("--output", help="按计划生成新的 UTF-8 TXT/MD（不覆盖已有文件），或传 '-' 经标准输出返回纯文本。")
-    parser.add_argument("--plan", help="依本轮修改要求预先确定的 JSON 替换计划。")
+    parser.add_argument("--plan", help="依本轮修改要求预先确定的 JSON 替换计划文件路径，或传 '-' 从标准输入读取。")
     parser.add_argument(
         "--stdin",
         action="store_true",
@@ -162,7 +162,10 @@ def main(argv: list[str] | None = None) -> int:
 
         if not args.original or not args.plan or (args.output is None and args.candidate is None):
             raise ValueError("非 --stdin 模式必须提供 --original、--plan 以及 --output 或 --candidate")
-        plan = json.loads(Path(args.plan).read_bytes().decode("utf-8-sig"))
+        if args.plan == "-":
+            plan = json.loads(sys.stdin.read().lstrip("\ufeff"))
+        else:
+            plan = json.loads(Path(args.plan).read_bytes().decode("utf-8-sig"))
         original = read_plain(args.original)
         if args.output == "-":
             sys.stdout.write(expected_text(original, plan))

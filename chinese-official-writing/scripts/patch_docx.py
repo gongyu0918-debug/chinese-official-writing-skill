@@ -402,13 +402,20 @@ def _clone_rpr(run_el: ET.Element) -> ET.Element | None:
     return copy.deepcopy(rpr) if rpr is not None else None
 
 
+_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _sanitize_xml_text(text: str) -> str:
+    return _XML_ILLEGAL_CTRL_RE.sub("", text.replace("\x0b", " ").replace("\x0c", ""))
+
+
 def _make_text_run(text: str, rpr: ET.Element | None, *, deleted: bool = False) -> ET.Element:
     r = ET.Element(_w("r"))
     if rpr is not None:
         r.append(copy.deepcopy(rpr))
     t = ET.SubElement(r, _w("delText" if deleted else "t"))
     t.set(f"{{{XML_NS}}}space", "preserve")
-    t.text = text
+    t.text = _sanitize_xml_text(text)
     return r
 
 
@@ -1148,71 +1155,112 @@ def patch_docx(
 
         candidates = [paragraphs[p_index]] if p_index is not None else paragraphs
         existing_ins_ids = {id(ins_el) for _, _, _, p in candidates for ins_el in p.findall(_w("ins"))}
-        n_dir = sum(_count_contiguous_occurrences(p, old_txt) for _, _, _, p in candidates)
-        n_sdt = sum(
-            _count_contiguous_occurrences(sc, old_txt)
-            for _, _, _, p in candidates
-            for sc in _iter_inline_sdt_contents(p)
-        )
-        n_lnk = sum(
-            _count_contiguous_occurrences(lk, old_txt)
-            for _, _, _, p in candidates
-            for lk in _iter_inline_link_containers(p)
-        )
-        n_ins = sum(
-            _count_contiguous_occurrences(ins_el, old_txt)
-            for _, _, _, p in candidates
-            for ins_el in p.findall(_w("ins"))
-            if id(ins_el) in existing_ins_ids
-        )
-        total_matches = n_dir + n_sdt + n_lnk + n_ins
+
+        def _collect_unified_matches(needle: str) -> list[tuple[str, str, ET.Element, ET.Element, int, int]]:
+            """Collect all occurrences in strict document order across direct/sdt/link/ins/GongwenTitle-<w:br/> layers."""
+            hits: list[tuple[str, str, ET.Element, ET.Element, int, int]] = []
+            for _, part_name, _, p in candidates:
+                # 1. Direct contiguous text chunks inside <w:p>
+                direct_spans: list[tuple[int, int]] = []
+                for c_start, c_txt in _collect_direct_text_chunks(p):
+                    pos = 0
+                    while True:
+                        h = c_txt.find(needle, pos)
+                        if h == -1:
+                            break
+                        s_i, e_i = c_start + h, c_start + h + len(needle)
+                        direct_spans.append((s_i, e_i))
+                        hits.append(("direct", part_name, p, p, s_i, e_i))
+                        pos = h + len(needle)
+                # 2. Inline <w:sdt>/<w:sdtContent>
+                for sc in _iter_inline_sdt_contents(p):
+                    for c_start, c_txt in _collect_direct_text_chunks(sc):
+                        pos = 0
+                        while True:
+                            h = c_txt.find(needle, pos)
+                            if h == -1:
+                                break
+                            hits.append(("sdt", part_name, p, sc, c_start + h, c_start + h + len(needle)))
+                            pos = h + len(needle)
+                # 3. Inline <w:hyperlink> / <w:fldSimple>
+                for lk in _iter_inline_link_containers(p):
+                    for c_start, c_txt in _collect_direct_text_chunks(lk):
+                        pos = 0
+                        while True:
+                            h = c_txt.find(needle, pos)
+                            if h == -1:
+                                break
+                            hits.append(("link", part_name, p, lk, c_start + h, c_start + h + len(needle)))
+                            pos = h + len(needle)
+                # 4. Existing <w:ins> blocks
+                for ins_el in p.findall(_w("ins")):
+                    if id(ins_el) not in existing_ins_ids:
+                        continue
+                    for c_start, c_txt in _collect_direct_text_chunks(ins_el):
+                        pos = 0
+                        while True:
+                            h = c_txt.find(needle, pos)
+                            if h == -1:
+                                break
+                            hits.append(("ins", part_name, p, ins_el, c_start + h, c_start + h + len(needle)))
+                            pos = h + len(needle)
+                # 5. Soft trapezoid <w:br/>-split GongwenTitle matches not already covered by direct contiguous chunks
+                if _is_gongwen_title_para(p) and any(r.find(_w("br")) is not None for r in p.findall(_w("r"))):
+                    full_txt = "".join(r[4] for r in _collect_direct_text_runs(p))
+                    pos = 0
+                    while True:
+                        h = full_txt.find(needle, pos)
+                        if h == -1:
+                            break
+                        s_i, e_i = h, h + len(needle)
+                        if not any(ds <= s_i and e_i <= de for ds, de in direct_spans):
+                            hits.append(("title_br", part_name, p, p, s_i, e_i))
+                        pos = h + len(needle)
+            return hits
+
+        def _apply_match_entry(entry: tuple[str, str, ET.Element, ET.Element, int, int]) -> bool:
+            kind_m, part_m, p_m, cont_m, s_m, e_m = entry
+            if kind_m == "direct":
+                loc_occ = _local_occurrence_at(p_m, old_txt, s_m)
+                if not _apply_container_span(p_m, s_m, e_m, old_txt, new_txt, tracked=tracked, author=author):
+                    return False
+                _sync_mc_fallback(p_m, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
+                mutated_parts.add(part_m)
+                return True
+            if kind_m in ("sdt", "link"):
+                if not _apply_container_span(cont_m, s_m, e_m, old_txt, new_txt, tracked=tracked, author=author):
+                    return False
+                mutated_parts.add(part_m)
+                return True
+            if kind_m == "ins":
+                loc_occ = _local_occurrence_at(cont_m, old_txt, s_m)
+                for prev_ins in p_m.findall(_w("ins")):
+                    if prev_ins is cont_m:
+                        break
+                    loc_occ += _count_contiguous_occurrences(prev_ins, old_txt)
+                if not _apply_ins_span(p_m, cont_m, s_m, e_m, old_txt, new_txt, tracked=tracked, author=author):
+                    return False
+                _sync_mc_fallback(p_m, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
+                mutated_parts.add(part_m)
+                return True
+            if kind_m == "title_br":
+                if not _apply_container_span(
+                    p_m, s_m, e_m, old_txt, new_txt, tracked=tracked, author=author, remove_intervening_br=True
+                ):
+                    return False
+                mutated_parts.add(part_m)
+                return True
+            return False
+
+        all_matches = _collect_unified_matches(old_txt)
+        total_matches = len(all_matches)
 
         if replace_all:
             hit_any = False
-            # Apply in reverse occurrence order per tier so new_txt containing old_txt never re-triggers or shifts offsets
-            for occ in range(n_dir, 0, -1):
-                part_name, p, start, end = _find_target_para(old_txt, p_index, occ)
-                if p is not None and part_name is not None:
-                    loc_occ = _local_occurrence_at(p, old_txt, start)
-                    if _apply_container_span(p, start, end, old_txt, new_txt, tracked=tracked, author=author):
-                        _sync_mc_fallback(p, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
-                        mutated_parts.add(part_name)
-                        hit_any = True
-            for occ in range(n_sdt, 0, -1):
-                sdt_part, sdt_p, sdt_content, sdt_start, sdt_end = _find_inline_sdt_target(old_txt, p_index, occ)
-                if sdt_p is not None and sdt_content is not None and sdt_part is not None:
-                    if _apply_container_span(sdt_content, sdt_start, sdt_end, old_txt, new_txt, tracked=tracked, author=author):
-                        mutated_parts.add(sdt_part)
-                        hit_any = True
-            for occ in range(n_lnk, 0, -1):
-                lnk_part, lnk_p, link_el, lnk_start, lnk_end = _find_inline_link_target(old_txt, p_index, occ)
-                if lnk_p is not None and link_el is not None and lnk_part is not None:
-                    if _apply_container_span(link_el, lnk_start, lnk_end, old_txt, new_txt, tracked=tracked, author=author):
-                        mutated_parts.add(lnk_part)
-                        hit_any = True
-            for occ in range(n_ins, 0, -1):
-                ins_part, ins_p, ins_el, ins_start, ins_end = _find_ins_target(
-                    old_txt, p_index, occ, allowed_ins_ids=existing_ins_ids
-                )
-                if ins_p is not None and ins_el is not None and ins_part is not None:
-                    # Compute 1-based occurrence index across ins_p's existing <w:ins> elements
-                    loc_occ = _local_occurrence_at(ins_el, old_txt, ins_start)
-                    for prev_ins in ins_p.findall(_w("ins")):
-                        if prev_ins is ins_el:
-                            break
-                        loc_occ += _count_contiguous_occurrences(prev_ins, old_txt)
-                    if _apply_ins_span(ins_p, ins_el, ins_start, ins_end, old_txt, new_txt, tracked=tracked, author=author):
-                        _sync_mc_fallback(ins_p, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
-                        mutated_parts.add(ins_part)
-                        hit_any = True
-            if not hit_any:
-                t_part, t_p, t_start, t_end = _find_gongwen_title_br_target(old_txt, p_index, 1)
-                if t_p is not None and t_part is not None:
-                    if _apply_container_span(
-                        t_p, t_start, t_end, old_txt, new_txt, tracked=tracked, author=author, remove_intervening_br=True
-                    ):
-                        mutated_parts.add(t_part)
-                        hit_any = True
+            # Apply in strict reverse document/offset order so replacements (even when new_txt contains old_txt) never shift earlier offsets
+            for entry in reversed(all_matches):
+                if _apply_match_entry(entry):
+                    hit_any = True
             if not hit_any:
                 reason = (
                     "目标文本跨软换行(<w:br/>)，未执行跨换行替换；请分段替换或拆为单行片段"
@@ -1227,58 +1275,10 @@ def patch_docx(
                 f"目标文本“{old_txt[:30]}”在目标范围中共出现 {total_matches} 处，默认仅替换第 1 处；如需全部替换请设 replace_all: true 或指定 p_index / occurrence"
             )
 
-        part_name, p, start, end = _find_target_para(old_txt, p_index, occurrence)
-        if p is not None and part_name is not None:
-            loc_occ = _local_occurrence_at(p, old_txt, start)
-            if not _apply_container_span(p, start, end, old_txt, new_txt, tracked=tracked, author=author):
+        want_idx = (occurrence - 1) if occurrence is not None else 0
+        if 0 <= want_idx < total_matches:
+            if not _apply_match_entry(all_matches[want_idx]):
                 missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "run 拆分失败"})
-                continue
-            _sync_mc_fallback(p, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
-            mutated_parts.add(part_name)
-            continue
-
-        # Fallback A1: target text resides inside an inline content control (<w:p>/<w:sdt>/<w:sdtContent>)
-        sdt_part, sdt_p, sdt_content, sdt_start, sdt_end = _find_inline_sdt_target(old_txt, p_index, occurrence)
-        if sdt_p is not None and sdt_content is not None and sdt_part is not None:
-            if not _apply_container_span(sdt_content, sdt_start, sdt_end, old_txt, new_txt, tracked=tracked, author=author):
-                missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "行内内容控件 run 拆分失败"})
-                continue
-            mutated_parts.add(sdt_part)
-            continue
-
-        # Fallback A2: target text resides inside <w:hyperlink> or <w:fldSimple>
-        lnk_part, lnk_p, link_el, lnk_start, lnk_end = _find_inline_link_target(old_txt, p_index, occurrence)
-        if lnk_p is not None and link_el is not None and lnk_part is not None:
-            if not _apply_container_span(link_el, lnk_start, lnk_end, old_txt, new_txt, tracked=tracked, author=author):
-                missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "超链接/域 run 拆分失败"})
-                continue
-            mutated_parts.add(lnk_part)
-            continue
-
-        # Fallback B: target text resides inside an existing <w:ins> element
-        ins_part, ins_p, ins_el, ins_start, ins_end = _find_ins_target(old_txt, p_index, occurrence)
-        if ins_p is not None and ins_el is not None and ins_part is not None:
-            loc_occ = _local_occurrence_at(ins_el, old_txt, ins_start)
-            for prev_ins in ins_p.findall(_w("ins")):
-                if prev_ins is ins_el:
-                    break
-                loc_occ += _count_contiguous_occurrences(prev_ins, old_txt)
-            if not _apply_ins_span(ins_p, ins_el, ins_start, ins_end, old_txt, new_txt, tracked=tracked, author=author):
-                missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "修订块 run 拆分失败"})
-                continue
-            _sync_mc_fallback(ins_p, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
-            mutated_parts.add(ins_part)
-            continue
-
-        # Fallback C: soft-wrapped GongwenTitle containing build_docx.py trapezoid <w:br/>
-        t_part, t_p, t_start, t_end = _find_gongwen_title_br_target(old_txt, p_index, occurrence)
-        if t_p is not None and t_part is not None:
-            if not _apply_container_span(
-                t_p, t_start, t_end, old_txt, new_txt, tracked=tracked, author=author, remove_intervening_br=True
-            ):
-                missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "标题 run 拆分失败"})
-                continue
-            mutated_parts.add(t_part)
             continue
 
         reason = (
@@ -1307,7 +1307,7 @@ def patch_docx(
         if "author" in item and item["author"] is not None and not isinstance(item["author"], str):
             raise ValueError("每条 comment 的字段 author 必须为字符串")
         anchor = item.get("anchor")
-        comment_text = item["text"].strip()
+        comment_text = _sanitize_xml_text(item["text"].strip())
         author = str(item.get("author") or default_author)
         p_index = _validate_optional_int(item.get("p_index"), "p_index", min_value=0, max_value=max_p_idx) if paragraphs else None
         occurrence = _validate_optional_int(item.get("occurrence"), "occurrence", min_value=1)

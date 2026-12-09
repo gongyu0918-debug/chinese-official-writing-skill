@@ -379,7 +379,14 @@ def _run_cli(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 )
                 findings.extend(docx_format_findings)
                 if args.public and file_arg != "-" and Path(file_arg).suffix.lower() == ".docx":
-                    findings.extend(scan_docx_public_aux_parts(Path(file_arg)))
+                    findings.extend(
+                        scan_docx_public_aux_parts(
+                            Path(file_arg),
+                            include_headers_footers=True,
+                            include_notes=True,
+                            include_hidden_main=not args.include_hidden,
+                        )
+                    )
                 findings = unique_findings(findings)
                 report["review_candidates"] = [asdict(finding) for finding in findings]
                 report["review_scope"] = (
