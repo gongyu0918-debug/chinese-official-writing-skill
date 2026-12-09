@@ -113,7 +113,7 @@ def _iter_paragraphs(body: ET.Element, *, part_prefix: str = "body") -> list[tup
             if child.tag == mc_alt:
                 choice = child.find(mc_choice)
                 fallback = child.find(mc_fallback)
-                branch = choice if (choice is not None and any(choice.iter(_w("txbxContent")))) else fallback
+                branch = choice if (choice is not None and any(True for _ in choice.iter(_w("txbxContent")))) else fallback
                 if branch is not None:
                     collect_textboxes(branch, prefix)
                 continue
@@ -217,8 +217,23 @@ NON_BREAKING_PARA_META_TAGS = frozenset({
 })
 
 ALLOWED_PLAN_KEYS = frozenset({"author", "replacements", "comments"})
-ALLOWED_REPLACEMENT_KEYS = frozenset({"old", "new", "track_changes", "author", "p_index", "occurrence"})
+ALLOWED_REPLACEMENT_KEYS = frozenset({"old", "new", "track_changes", "author", "p_index", "occurrence", "replace_all"})
 ALLOWED_COMMENT_KEYS = frozenset({"anchor", "text", "author", "p_index", "occurrence"})
+ALL_DOC_ID_TAGS = (
+    "ins",
+    "del",
+    "bookmarkStart",
+    "bookmarkEnd",
+    "rPrChange",
+    "pPrChange",
+    "tblPrChange",
+    "trPrChange",
+    "tcPrChange",
+    "sectPrChange",
+    "commentRangeStart",
+    "commentRangeEnd",
+    "comment",
+)
 
 
 def _collect_direct_text_chunks(container: ET.Element) -> list[tuple[int, str]]:
@@ -317,8 +332,29 @@ def _iter_inline_sdt_contents(container: ET.Element) -> list[ET.Element]:
     return contents
 
 
+def _iter_inline_link_containers(container: ET.Element) -> list[ET.Element]:
+    """Collect direct <w:hyperlink> / <w:fldSimple> containers (including those nested inside inline <w:sdt>)."""
+    links: list[ET.Element] = []
+    for child in list(container):
+        if child.tag in {_w("hyperlink"), _w("fldSimple")}:
+            links.append(child)
+        elif child.tag == _w("sdt"):
+            sdt_content = child.find(_w("sdtContent"))
+            if sdt_content is not None:
+                links.extend(_iter_inline_link_containers(sdt_content))
+    return links
+
+
+def _is_gongwen_title_para(p: ET.Element) -> bool:
+    ppr = p.find(_w("pPr"))
+    if ppr is None:
+        return False
+    pstyle = ppr.find(_w("pStyle"))
+    return pstyle is not None and (pstyle.get(_w("val")) or "") == "GongwenTitle"
+
+
 def _collect_visible_segments(p: ET.Element) -> list[tuple[int, ET.Element, str, int, int, str]]:
-    """Collect visible text segments across direct <w:r>, <w:ins>, and inline <w:sdt> elements (excluding <w:del>)."""
+    """Collect visible text segments across direct <w:r>, <w:ins>, inline <w:sdt>, <w:hyperlink>, and <w:fldSimple> (excluding <w:del>)."""
     segs: list[tuple[int, ET.Element, str, int, int, str]] = []
     offset = 0
     for child_idx, child in enumerate(list(p)):
@@ -345,6 +381,13 @@ def _collect_visible_segments(p: ET.Element) -> list[tuple[int, ET.Element, str,
             if not text:
                 continue
             segs.append((child_idx, child, "sdt", offset, offset + len(text), text))
+            offset += len(text)
+        elif child.tag in {_w("hyperlink"), _w("fldSimple")}:
+            text = _para_visible_text(child)
+            if not text:
+                continue
+            kind = "hyperlink" if child.tag == _w("hyperlink") else "fldSimple"
+            segs.append((child_idx, child, kind, offset, offset + len(text), text))
             offset += len(text)
     return segs
 
@@ -681,19 +724,42 @@ def patch_docx(
         for _, loc, p in _iter_paragraphs(hf_root, part_prefix=short_name):
             paragraphs.append((len(paragraphs), hf_name, loc, p))
 
-    rev_id = max(_max_existing_id(pm[0], ("ins", "del")) for pm in part_meta.values())
-    comment_id = _max_existing_id(root, ("commentRangeStart", "commentRangeEnd"))
-    if "word/comments.xml" in entries:
-        c_root = ET.fromstring(entries["word/comments.xml"])
-        comment_id = max(comment_id, _max_existing_id(c_root, ("comment",)))
+    # Unified monotonic w:id allocator across all revisions, bookmarks, footnotes, endnotes, and comments (ECMA-376 §17.13.5)
+    next_id = max(_max_existing_id(pm[0], ALL_DOC_ID_TAGS) for pm in part_meta.values())
+    for aux_part, aux_tags in (
+        ("word/comments.xml", ALL_DOC_ID_TAGS),
+        ("word/footnotes.xml", ALL_DOC_ID_TAGS + ("footnote",)),
+        ("word/endnotes.xml", ALL_DOC_ID_TAGS + ("endnote",)),
+    ):
+        if aux_part in entries:
+            aux_root = ET.fromstring(entries[aux_part])
+            next_id = max(next_id, _max_existing_id(aux_root, aux_tags))
+
+    def _alloc_id() -> int:
+        nonlocal next_id
+        next_id += 1
+        return next_id
 
     applied_plain = 0
     applied_tracked = 0
     applied_comments = 0
     applied_details: list[dict] = []
     missed: list[dict] = []
+    warnings: list[str] = []
     comments_to_write: list[tuple[int, str, str, str]] = []
     mutated_parts: set[str] = set()
+
+    def _count_contiguous_occurrences(container: ET.Element, needle: str) -> int:
+        count = 0
+        for _, chunk_txt in _collect_direct_text_chunks(container):
+            pos = 0
+            while True:
+                hit = chunk_txt.find(needle, pos)
+                if hit == -1:
+                    break
+                count += 1
+                pos = hit + len(needle)
+        return count
 
     def _find_target_para(needle: str, p_index: int | None, occurrence: int | None) -> tuple[str | None, ET.Element | None, int, int]:
         candidates = [paragraphs[p_index]] if p_index is not None else paragraphs
@@ -717,24 +783,90 @@ def patch_docx(
                     return part_name, p, sdt_content, start, end
         return None, None, None, -1, -1
 
-    def _find_ins_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[str | None, ET.Element | None, ET.Element | None, int, int]:
+    def _find_inline_link_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[str | None, ET.Element | None, ET.Element | None, int, int]:
+        """Fallback for edits targeting text inside <w:hyperlink> or <w:fldSimple>."""
+        candidates = [paragraphs[p_index]] if p_index is not None else paragraphs
+        seen_occ = 0
+        want_occ = occurrence if occurrence is not None else 1
+        for _, part_name, _, p in candidates:
+            for link_el in _iter_inline_link_containers(p):
+                start, end, seen_occ = _find_contiguous_span(link_el, needle, want_occ, seen_occ)
+                if start != -1:
+                    return part_name, p, link_el, start, end
+        return None, None, None, -1, -1
+
+    def _find_ins_target(
+        needle: str,
+        p_index: int | None,
+        occurrence: int | None,
+        *,
+        allowed_ins_ids: set[int] | None = None,
+    ) -> tuple[str | None, ET.Element | None, ET.Element | None, int, int]:
         """Fallback for second-pass edits targeting text inside an existing <w:ins> revision block."""
         candidates = [paragraphs[p_index]] if p_index is not None else paragraphs
         seen_occ = 0
         want_occ = occurrence if occurrence is not None else 1
         for _, part_name, _, p in candidates:
             for ins_el in p.findall(_w("ins")):
+                if allowed_ins_ids is not None and id(ins_el) not in allowed_ins_ids:
+                    continue
                 start, end, seen_occ = _find_contiguous_span(ins_el, needle, want_occ, seen_occ)
                 if start != -1:
                     return part_name, p, ins_el, start, end
         return None, None, None, -1, -1
 
-    def _find_comment_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[ET.Element | None, int, int]:
-        doc_paras = [item for item in paragraphs if item[1] == "word/document.xml"]
+    def _find_gongwen_title_br_target(
+        needle: str,
+        p_index: int | None,
+        occurrence: int | None,
+    ) -> tuple[str | None, ET.Element | None, int, int]:
+        """Fallback ONLY for GongwenTitle paragraphs whose soft trapezoid <w:br/> splits a title string."""
+        candidates = [paragraphs[p_index]] if p_index is not None else paragraphs
+        seen_occ = 0
+        want_occ = occurrence if occurrence is not None else 1
+        for _, part_name, _, p in candidates:
+            if not _is_gongwen_title_para(p):
+                continue
+            direct_runs = _collect_direct_text_runs(p)
+            full_txt = "".join(r[4] for r in direct_runs)
+            search_from = 0
+            while True:
+                pos = full_txt.find(needle, search_from)
+                if pos == -1:
+                    break
+                seen_occ += 1
+                if seen_occ == want_occ:
+                    return part_name, p, pos, pos + len(needle)
+                search_from = pos + len(needle)
+        return None, None, -1, -1
+
+    def _matches_across_br_in_body(needle: str, p_index: int | None) -> bool:
+        candidates = [paragraphs[p_index]] if p_index is not None else paragraphs
+        for _, _, _, p in candidates:
+            if _is_gongwen_title_para(p):
+                continue
+            has_br = any(r.find(_w("br")) is not None for r in p.findall(_w("r")))
+            if not has_br:
+                continue
+            joined = "".join(r[4] for r in _collect_direct_text_runs(p))
+            if needle in joined:
+                return True
+        return False
+
+    def _find_comment_target(needle: str, p_index: int | None, occurrence: int | None) -> tuple[ET.Element | None, int, int, str | None]:
+        # ECMA-376 §17.3.3.31: comments are only valid in document.xml main/table body, NEVER inside <w:txbxContent>
         if p_index is not None:
-            candidates = [paragraphs[p_index]] if paragraphs[p_index][1] == "word/document.xml" else []
+            _, p_part, p_loc, _ = paragraphs[p_index]
+            if p_part != "word/document.xml":
+                return None, -1, -1, "页眉/页脚段落不支持直接挂载批注"
+            if ".textbox[" in p_loc:
+                return None, -1, -1, "文本框内段落不支持直接挂载批注（ECMA-376 限制）"
+            candidates = [paragraphs[p_index]]
         else:
-            candidates = doc_paras
+            candidates = [
+                item for item in paragraphs
+                if item[1] == "word/document.xml" and ".textbox[" not in item[2]
+            ]
         seen_occ = 0
         want_occ = occurrence if occurrence is not None else 1
         for _, _, _, p in candidates:
@@ -747,18 +879,40 @@ def patch_docx(
                     break
                 seen_occ += 1
                 if seen_occ == want_occ:
-                    return p, pos, pos + len(needle)
+                    return p, pos, pos + len(needle), None
                 search_from = pos + len(needle)
-        return None, -1, -1
+        return None, -1, -1, None
 
-    def _sync_mc_fallback(choice_p: ET.Element, old_txt: str, new_txt: str, *, tracked: bool, author: str) -> None:
-        """Mirror a <mc:Choice> textbox replacement into its sibling <mc:Fallback> VML textbox."""
-        nonlocal rev_id
+    def _local_occurrence_at(container: ET.Element, needle: str, target_start: int) -> int:
+        """Return 1-based contiguous occurrence index of needle at target_start within container."""
+        occ_idx = 0
+        for chunk_start, chunk_txt in _collect_direct_text_chunks(container):
+            pos = 0
+            while True:
+                hit = chunk_txt.find(needle, pos)
+                if hit == -1:
+                    break
+                occ_idx += 1
+                if chunk_start + hit == target_start:
+                    return occ_idx
+                pos = hit + len(needle)
+        return 1
+
+    def _sync_mc_fallback(
+        choice_p: ET.Element,
+        old_txt: str,
+        new_txt: str,
+        *,
+        tracked: bool,
+        author: str,
+        local_occ: int = 1,
+    ) -> None:
+        """Mirror a <mc:Choice> textbox replacement into its sibling <mc:Fallback> VML textbox at matching local_occ."""
         mirrors = fallback_mirrors.get(id(choice_p))
         if not mirrors:
             return
         for fb_p in mirrors:
-            fb_start, fb_end, _ = _find_contiguous_span(fb_p, old_txt, 1, 0)
+            fb_start, fb_end, _ = _find_contiguous_span(fb_p, old_txt, local_occ, 0)
             if fb_start != -1:
                 m_runs, f_rpr = _split_runs_at_span(fb_p, fb_start, fb_end)
                 if not m_runs:
@@ -770,17 +924,15 @@ def patch_docx(
                 if tracked:
                     nodes: list[ET.Element] = []
                     if old_txt:
-                        rev_id += 1
                         d_el = ET.Element(_w("del"))
-                        d_el.set(_w("id"), str(rev_id))
+                        d_el.set(_w("id"), str(_alloc_id()))
                         d_el.set(_w("author"), author)
                         d_el.set(_w("date"), iso_now)
                         d_el.append(_make_text_run(old_txt, f_rpr, deleted=True))
                         nodes.append(d_el)
                     if new_txt:
-                        rev_id += 1
                         i_el = ET.Element(_w("ins"))
-                        i_el.set(_w("id"), str(rev_id))
+                        i_el.set(_w("id"), str(_alloc_id()))
                         i_el.set(_w("author"), author)
                         i_el.set(_w("date"), iso_now)
                         i_el.append(_make_text_run(new_txt, f_rpr, deleted=False))
@@ -792,8 +944,9 @@ def patch_docx(
                         fb_p.insert(ins_idx, _make_text_run(new_txt, f_rpr, deleted=False))
                 return
             # Second-pass fallback inside existing <w:ins> of <mc:Fallback>
+            seen_fb_ins = 0
             for fb_ins in fb_p.findall(_w("ins")):
-                ins_start_ch, ins_end_ch, _ = _find_contiguous_span(fb_ins, old_txt, 1, 0)
+                ins_start_ch, ins_end_ch, seen_fb_ins = _find_contiguous_span(fb_ins, old_txt, local_occ, seen_fb_ins)
                 if ins_start_ch != -1:
                     m_runs, f_rpr = _split_runs_at_span(fb_ins, ins_start_ch, ins_end_ch)
                     if not m_runs:
@@ -810,25 +963,22 @@ def patch_docx(
                             fb_ins.remove(tc)
                         sibs: list[ET.Element] = []
                         if old_txt:
-                            rev_id += 1
                             d_el = ET.Element(_w("del"))
-                            d_el.set(_w("id"), str(rev_id))
+                            d_el.set(_w("id"), str(_alloc_id()))
                             d_el.set(_w("author"), author)
                             d_el.set(_w("date"), iso_now)
                             d_el.append(_make_text_run(old_txt, f_rpr, deleted=True))
                             sibs.append(d_el)
                         if new_txt:
-                            rev_id += 1
                             ni_el = ET.Element(_w("ins"))
-                            ni_el.set(_w("id"), str(rev_id))
+                            ni_el.set(_w("id"), str(_alloc_id()))
                             ni_el.set(_w("author"), author)
                             ni_el.set(_w("date"), iso_now)
                             ni_el.append(_make_text_run(new_txt, f_rpr, deleted=False))
                             sibs.append(ni_el)
                         if trailing:
-                            rev_id += 1
                             ti_el = ET.Element(_w("ins"))
-                            ti_el.set(_w("id"), str(rev_id))
+                            ti_el.set(_w("id"), str(_alloc_id()))
                             ti_el.set(_w("author"), orig_a)
                             ti_el.set(_w("date"), orig_d)
                             for tc in trailing:
@@ -847,7 +997,126 @@ def patch_docx(
                             fb_p.remove(fb_ins)
                     return
 
-    # 1. Apply replacements (silent high-fidelity OR native Word Track Changes, including textboxes/headers/inline sdt/existing <w:ins>)
+    def _apply_container_span(
+        container: ET.Element,
+        start: int,
+        end: int,
+        old_txt: str,
+        new_txt: str,
+        *,
+        tracked: bool,
+        author: str,
+        remove_intervening_br: bool = False,
+    ) -> bool:
+        nonlocal applied_plain, applied_tracked
+        matched_runs, first_rpr = _split_runs_at_span(container, start, end)
+        if not matched_runs:
+            return False
+        _strip_proof_errors(container)
+        insert_pos = list(container).index(matched_runs[0])
+        if remove_intervening_br and len(matched_runs) >= 2:
+            last_pos = list(container).index(matched_runs[-1])
+            nodes_to_remove = [
+                el for el in list(container)[insert_pos : last_pos + 1]
+                if el in matched_runs or (el.tag == _w("r") and el.find(_w("br")) is not None and el.find(_w("t")) is None)
+            ]
+        else:
+            nodes_to_remove = matched_runs
+        for r_el in nodes_to_remove:
+            container.remove(r_el)
+        if tracked:
+            nodes_to_insert: list[ET.Element] = []
+            if old_txt:
+                del_el = ET.Element(_w("del"))
+                del_el.set(_w("id"), str(_alloc_id()))
+                del_el.set(_w("author"), author)
+                del_el.set(_w("date"), iso_now)
+                del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
+                nodes_to_insert.append(del_el)
+            if new_txt:
+                ins_el = ET.Element(_w("ins"))
+                ins_el.set(_w("id"), str(_alloc_id()))
+                ins_el.set(_w("author"), author)
+                ins_el.set(_w("date"), iso_now)
+                ins_el.append(_make_text_run(new_txt, first_rpr, deleted=False))
+                nodes_to_insert.append(ins_el)
+            for offset_i, node in enumerate(nodes_to_insert):
+                container.insert(insert_pos + offset_i, node)
+            applied_tracked += 1
+            applied_details.append({"kind": "track_change", "old": old_txt, "new": new_txt})
+        else:
+            if new_txt:
+                container.insert(insert_pos, _make_text_run(new_txt, first_rpr, deleted=False))
+            applied_plain += 1
+            applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
+        return True
+
+    def _apply_ins_span(
+        ins_p: ET.Element,
+        ins_el: ET.Element,
+        ins_start: int,
+        ins_end: int,
+        old_txt: str,
+        new_txt: str,
+        *,
+        tracked: bool,
+        author: str,
+    ) -> bool:
+        nonlocal applied_plain, applied_tracked
+        matched_ins_runs, first_rpr = _split_runs_at_span(ins_el, ins_start, ins_end)
+        if not matched_ins_runs:
+            return False
+        ins_pos = list(ins_el).index(matched_ins_runs[0])
+        for r_el in matched_ins_runs:
+            ins_el.remove(r_el)
+        if tracked:
+            parent_pos = list(ins_p).index(ins_el)
+            orig_author = ins_el.get(_w("author")) or author
+            orig_date = ins_el.get(_w("date")) or iso_now
+            trailing_children = list(ins_el)[ins_pos:]
+            for tc in trailing_children:
+                ins_el.remove(tc)
+            new_siblings: list[ET.Element] = []
+            if old_txt:
+                del_el = ET.Element(_w("del"))
+                del_el.set(_w("id"), str(_alloc_id()))
+                del_el.set(_w("author"), author)
+                del_el.set(_w("date"), iso_now)
+                del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
+                new_siblings.append(del_el)
+            if new_txt:
+                new_ins = ET.Element(_w("ins"))
+                new_ins.set(_w("id"), str(_alloc_id()))
+                new_ins.set(_w("author"), author)
+                new_ins.set(_w("date"), iso_now)
+                new_ins.append(_make_text_run(new_txt, first_rpr, deleted=False))
+                new_siblings.append(new_ins)
+            if trailing_children:
+                tail_ins = ET.Element(_w("ins"))
+                tail_ins.set(_w("id"), str(_alloc_id()))
+                tail_ins.set(_w("author"), orig_author)
+                tail_ins.set(_w("date"), orig_date)
+                for tc in trailing_children:
+                    tail_ins.append(tc)
+                new_siblings.append(tail_ins)
+            insert_at = parent_pos + 1
+            if len(list(ins_el)) == 0:
+                ins_p.remove(ins_el)
+                insert_at = parent_pos
+            for offset_i, node in enumerate(new_siblings):
+                ins_p.insert(insert_at + offset_i, node)
+            applied_tracked += 1
+            applied_details.append({"kind": "track_change", "old": old_txt, "new": new_txt})
+        else:
+            if new_txt:
+                ins_el.insert(ins_pos, _make_text_run(new_txt, first_rpr, deleted=False))
+            if len(list(ins_el)) == 0:
+                ins_p.remove(ins_el)
+            applied_plain += 1
+            applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
+        return True
+
+    # 1. Apply replacements (silent high-fidelity OR native Word Track Changes, including textboxes/headers/inline sdt/hyperlink/existing <w:ins>)
     max_p_idx = len(paragraphs) - 1 if paragraphs else 0
     for item in replacements:
         if not isinstance(item, dict):
@@ -855,7 +1124,7 @@ def patch_docx(
         unknown_rep = sorted(set(item.keys()) - ALLOWED_REPLACEMENT_KEYS)
         if unknown_rep:
             raise ValueError(
-                f"replacement 含未识别字段: {', '.join(unknown_rep)}（仅支持 old / new / track_changes / author / p_index / occurrence）"
+                f"replacement 含未识别字段: {', '.join(unknown_rep)}（仅支持 old / new / track_changes / author / p_index / occurrence / replace_all）"
             )
         if not isinstance(item.get("old"), str) or not item["old"]:
             raise ValueError("每条 replacement 必须包含非空字符串字段 old")
@@ -863,168 +1132,164 @@ def patch_docx(
             raise ValueError("每条 replacement 的字段 new 必须为字符串（如需删除请传空字符串 \"\" 或省略）")
         if "track_changes" in item and not isinstance(item["track_changes"], bool):
             raise ValueError("每条 replacement 的字段 track_changes 必须为布尔值（true/false）")
+        if "replace_all" in item and not isinstance(item["replace_all"], bool):
+            raise ValueError("每条 replacement 的字段 replace_all 必须为布尔值（true/false）")
         if "author" in item and item["author"] is not None and not isinstance(item["author"], str):
             raise ValueError("每条 replacement 的字段 author 必须为字符串")
         old_txt = item["old"]
         new_txt = item.get("new", "")
         tracked = item.get("track_changes", False)
+        replace_all = item.get("replace_all", False)
         author = str(item.get("author") or default_author)
         p_index = _validate_optional_int(item.get("p_index"), "p_index", min_value=0, max_value=max_p_idx) if paragraphs else None
         occurrence = _validate_optional_int(item.get("occurrence"), "occurrence", min_value=1)
+        if replace_all and occurrence is not None:
+            raise ValueError("replacement 不可同时指定 replace_all=true 与 occurrence")
+
+        candidates = [paragraphs[p_index]] if p_index is not None else paragraphs
+        existing_ins_ids = {id(ins_el) for _, _, _, p in candidates for ins_el in p.findall(_w("ins"))}
+        n_dir = sum(_count_contiguous_occurrences(p, old_txt) for _, _, _, p in candidates)
+        n_sdt = sum(
+            _count_contiguous_occurrences(sc, old_txt)
+            for _, _, _, p in candidates
+            for sc in _iter_inline_sdt_contents(p)
+        )
+        n_lnk = sum(
+            _count_contiguous_occurrences(lk, old_txt)
+            for _, _, _, p in candidates
+            for lk in _iter_inline_link_containers(p)
+        )
+        n_ins = sum(
+            _count_contiguous_occurrences(ins_el, old_txt)
+            for _, _, _, p in candidates
+            for ins_el in p.findall(_w("ins"))
+            if id(ins_el) in existing_ins_ids
+        )
+        total_matches = n_dir + n_sdt + n_lnk + n_ins
+
+        if replace_all:
+            hit_any = False
+            # Apply in reverse occurrence order per tier so new_txt containing old_txt never re-triggers or shifts offsets
+            for occ in range(n_dir, 0, -1):
+                part_name, p, start, end = _find_target_para(old_txt, p_index, occ)
+                if p is not None and part_name is not None:
+                    loc_occ = _local_occurrence_at(p, old_txt, start)
+                    if _apply_container_span(p, start, end, old_txt, new_txt, tracked=tracked, author=author):
+                        _sync_mc_fallback(p, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
+                        mutated_parts.add(part_name)
+                        hit_any = True
+            for occ in range(n_sdt, 0, -1):
+                sdt_part, sdt_p, sdt_content, sdt_start, sdt_end = _find_inline_sdt_target(old_txt, p_index, occ)
+                if sdt_p is not None and sdt_content is not None and sdt_part is not None:
+                    if _apply_container_span(sdt_content, sdt_start, sdt_end, old_txt, new_txt, tracked=tracked, author=author):
+                        mutated_parts.add(sdt_part)
+                        hit_any = True
+            for occ in range(n_lnk, 0, -1):
+                lnk_part, lnk_p, link_el, lnk_start, lnk_end = _find_inline_link_target(old_txt, p_index, occ)
+                if lnk_p is not None and link_el is not None and lnk_part is not None:
+                    if _apply_container_span(link_el, lnk_start, lnk_end, old_txt, new_txt, tracked=tracked, author=author):
+                        mutated_parts.add(lnk_part)
+                        hit_any = True
+            for occ in range(n_ins, 0, -1):
+                ins_part, ins_p, ins_el, ins_start, ins_end = _find_ins_target(
+                    old_txt, p_index, occ, allowed_ins_ids=existing_ins_ids
+                )
+                if ins_p is not None and ins_el is not None and ins_part is not None:
+                    # Compute 1-based occurrence index across ins_p's existing <w:ins> elements
+                    loc_occ = _local_occurrence_at(ins_el, old_txt, ins_start)
+                    for prev_ins in ins_p.findall(_w("ins")):
+                        if prev_ins is ins_el:
+                            break
+                        loc_occ += _count_contiguous_occurrences(prev_ins, old_txt)
+                    if _apply_ins_span(ins_p, ins_el, ins_start, ins_end, old_txt, new_txt, tracked=tracked, author=author):
+                        _sync_mc_fallback(ins_p, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
+                        mutated_parts.add(ins_part)
+                        hit_any = True
+            if not hit_any:
+                t_part, t_p, t_start, t_end = _find_gongwen_title_br_target(old_txt, p_index, 1)
+                if t_p is not None and t_part is not None:
+                    if _apply_container_span(
+                        t_p, t_start, t_end, old_txt, new_txt, tracked=tracked, author=author, remove_intervening_br=True
+                    ):
+                        mutated_parts.add(t_part)
+                        hit_any = True
+            if not hit_any:
+                reason = (
+                    "目标文本跨软换行(<w:br/>)，未执行跨换行替换；请分段替换或拆为单行片段"
+                    if _matches_across_br_in_body(old_txt, p_index)
+                    else "未在目标段落正文、文本框、超链接或页眉页脚中找到精确匹配"
+                )
+                missed.append({"kind": "replacement", "old": old_txt[:60], "reason": reason})
+            continue
+
+        if occurrence is None and total_matches > 1:
+            warnings.append(
+                f"目标文本“{old_txt[:30]}”在目标范围中共出现 {total_matches} 处，默认仅替换第 1 处；如需全部替换请设 replace_all: true 或指定 p_index / occurrence"
+            )
 
         part_name, p, start, end = _find_target_para(old_txt, p_index, occurrence)
         if p is not None and part_name is not None:
-            matched_runs, first_rpr = _split_runs_at_span(p, start, end)
-            if not matched_runs:
+            loc_occ = _local_occurrence_at(p, old_txt, start)
+            if not _apply_container_span(p, start, end, old_txt, new_txt, tracked=tracked, author=author):
                 missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "run 拆分失败"})
                 continue
-
-            _strip_proof_errors(p)
-            insert_pos = list(p).index(matched_runs[0])
-            for r_el in matched_runs:
-                p.remove(r_el)
-
-            if tracked:
-                nodes_to_insert: list[ET.Element] = []
-                if old_txt:
-                    rev_id += 1
-                    del_el = ET.Element(_w("del"))
-                    del_el.set(_w("id"), str(rev_id))
-                    del_el.set(_w("author"), author)
-                    del_el.set(_w("date"), iso_now)
-                    del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
-                    nodes_to_insert.append(del_el)
-                if new_txt:
-                    rev_id += 1
-                    ins_el = ET.Element(_w("ins"))
-                    ins_el.set(_w("id"), str(rev_id))
-                    ins_el.set(_w("author"), author)
-                    ins_el.set(_w("date"), iso_now)
-                    ins_el.append(_make_text_run(new_txt, first_rpr, deleted=False))
-                    nodes_to_insert.append(ins_el)
-                for offset_i, node in enumerate(nodes_to_insert):
-                    p.insert(insert_pos + offset_i, node)
-                applied_tracked += 1
-                applied_details.append({"kind": "track_change", "old": old_txt, "new": new_txt})
-            else:
-                if new_txt:
-                    p.insert(insert_pos, _make_text_run(new_txt, first_rpr, deleted=False))
-                applied_plain += 1
-                applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
-            _sync_mc_fallback(p, old_txt, new_txt, tracked=tracked, author=author)
+            _sync_mc_fallback(p, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
             mutated_parts.add(part_name)
             continue
 
-        # Fallback A: target text resides inside an inline content control (<w:p>/<w:sdt>/<w:sdtContent>)
+        # Fallback A1: target text resides inside an inline content control (<w:p>/<w:sdt>/<w:sdtContent>)
         sdt_part, sdt_p, sdt_content, sdt_start, sdt_end = _find_inline_sdt_target(old_txt, p_index, occurrence)
         if sdt_p is not None and sdt_content is not None and sdt_part is not None:
-            matched_sdt_runs, first_rpr = _split_runs_at_span(sdt_content, sdt_start, sdt_end)
-            if not matched_sdt_runs:
+            if not _apply_container_span(sdt_content, sdt_start, sdt_end, old_txt, new_txt, tracked=tracked, author=author):
                 missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "行内内容控件 run 拆分失败"})
                 continue
-            _strip_proof_errors(sdt_content)
-            sdt_insert_pos = list(sdt_content).index(matched_sdt_runs[0])
-            for r_el in matched_sdt_runs:
-                sdt_content.remove(r_el)
-            if tracked:
-                nodes_to_insert = []
-                if old_txt:
-                    rev_id += 1
-                    del_el = ET.Element(_w("del"))
-                    del_el.set(_w("id"), str(rev_id))
-                    del_el.set(_w("author"), author)
-                    del_el.set(_w("date"), iso_now)
-                    del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
-                    nodes_to_insert.append(del_el)
-                if new_txt:
-                    rev_id += 1
-                    ins_el = ET.Element(_w("ins"))
-                    ins_el.set(_w("id"), str(rev_id))
-                    ins_el.set(_w("author"), author)
-                    ins_el.set(_w("date"), iso_now)
-                    ins_el.append(_make_text_run(new_txt, first_rpr, deleted=False))
-                    nodes_to_insert.append(ins_el)
-                for offset_i, node in enumerate(nodes_to_insert):
-                    sdt_content.insert(sdt_insert_pos + offset_i, node)
-                applied_tracked += 1
-                applied_details.append({"kind": "track_change", "old": old_txt, "new": new_txt})
-            else:
-                if new_txt:
-                    sdt_content.insert(sdt_insert_pos, _make_text_run(new_txt, first_rpr, deleted=False))
-                applied_plain += 1
-                applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
             mutated_parts.add(sdt_part)
+            continue
+
+        # Fallback A2: target text resides inside <w:hyperlink> or <w:fldSimple>
+        lnk_part, lnk_p, link_el, lnk_start, lnk_end = _find_inline_link_target(old_txt, p_index, occurrence)
+        if lnk_p is not None and link_el is not None and lnk_part is not None:
+            if not _apply_container_span(link_el, lnk_start, lnk_end, old_txt, new_txt, tracked=tracked, author=author):
+                missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "超链接/域 run 拆分失败"})
+                continue
+            mutated_parts.add(lnk_part)
             continue
 
         # Fallback B: target text resides inside an existing <w:ins> element
         ins_part, ins_p, ins_el, ins_start, ins_end = _find_ins_target(old_txt, p_index, occurrence)
         if ins_p is not None and ins_el is not None and ins_part is not None:
-            matched_ins_runs, first_rpr = _split_runs_at_span(ins_el, ins_start, ins_end)
-            if not matched_ins_runs:
+            loc_occ = _local_occurrence_at(ins_el, old_txt, ins_start)
+            for prev_ins in ins_p.findall(_w("ins")):
+                if prev_ins is ins_el:
+                    break
+                loc_occ += _count_contiguous_occurrences(prev_ins, old_txt)
+            if not _apply_ins_span(ins_p, ins_el, ins_start, ins_end, old_txt, new_txt, tracked=tracked, author=author):
                 missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "修订块 run 拆分失败"})
                 continue
-            ins_pos = list(ins_el).index(matched_ins_runs[0])
-            for r_el in matched_ins_runs:
-                ins_el.remove(r_el)
-            if tracked:
-                # Split <w:ins> cleanly around the changed span so <w:del> + new <w:ins> sit as siblings in <w:p>
-                parent_pos = list(ins_p).index(ins_el)
-                orig_author = ins_el.get(_w("author")) or author
-                orig_date = ins_el.get(_w("date")) or iso_now
-                trailing_children = list(ins_el)[ins_pos:]
-                for tc in trailing_children:
-                    ins_el.remove(tc)
-                new_siblings: list[ET.Element] = []
-                if old_txt:
-                    rev_id += 1
-                    del_el = ET.Element(_w("del"))
-                    del_el.set(_w("id"), str(rev_id))
-                    del_el.set(_w("author"), author)
-                    del_el.set(_w("date"), iso_now)
-                    del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
-                    new_siblings.append(del_el)
-                if new_txt:
-                    rev_id += 1
-                    new_ins = ET.Element(_w("ins"))
-                    new_ins.set(_w("id"), str(rev_id))
-                    new_ins.set(_w("author"), author)
-                    new_ins.set(_w("date"), iso_now)
-                    new_ins.append(_make_text_run(new_txt, first_rpr, deleted=False))
-                    new_siblings.append(new_ins)
-                if trailing_children:
-                    rev_id += 1
-                    tail_ins = ET.Element(_w("ins"))
-                    tail_ins.set(_w("id"), str(rev_id))
-                    tail_ins.set(_w("author"), orig_author)
-                    tail_ins.set(_w("date"), orig_date)
-                    for tc in trailing_children:
-                        tail_ins.append(tc)
-                    new_siblings.append(tail_ins)
-                insert_at = parent_pos + 1
-                if len(list(ins_el)) == 0:
-                    ins_p.remove(ins_el)
-                    insert_at = parent_pos
-                for offset_i, node in enumerate(new_siblings):
-                    ins_p.insert(insert_at + offset_i, node)
-                applied_tracked += 1
-                applied_details.append({"kind": "track_change", "old": old_txt, "new": new_txt})
-            else:
-                if new_txt:
-                    ins_el.insert(ins_pos, _make_text_run(new_txt, first_rpr, deleted=False))
-                if len(list(ins_el)) == 0:
-                    ins_p.remove(ins_el)
-                applied_plain += 1
-                applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
-            _sync_mc_fallback(ins_p, old_txt, new_txt, tracked=tracked, author=author)
+            _sync_mc_fallback(ins_p, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
             mutated_parts.add(ins_part)
             continue
 
-        missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "未在目标段落正文、文本框或页眉页脚中找到精确匹配"})
+        # Fallback C: soft-wrapped GongwenTitle containing build_docx.py trapezoid <w:br/>
+        t_part, t_p, t_start, t_end = _find_gongwen_title_br_target(old_txt, p_index, occurrence)
+        if t_p is not None and t_part is not None:
+            if not _apply_container_span(
+                t_p, t_start, t_end, old_txt, new_txt, tracked=tracked, author=author, remove_intervening_br=True
+            ):
+                missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "标题 run 拆分失败"})
+                continue
+            mutated_parts.add(t_part)
+            continue
+
+        reason = (
+            "目标文本跨软换行(<w:br/>)，未执行跨换行替换；请分段替换或拆为单行片段"
+            if _matches_across_br_in_body(old_txt, p_index)
+            else "未在目标段落正文、文本框、超链接或页眉页脚中找到精确匹配"
+        )
+        missed.append({"kind": "replacement", "old": old_txt[:60], "reason": reason})
 
     def _next_rev_id() -> str:
-        nonlocal rev_id
-        rev_id += 1
-        return str(rev_id)
+        return str(_alloc_id())
 
     # 2. Inject Word Native Comments anchored to exact visible substrings (including <w:ins>) or paragraphs in document.xml
     for item in comments:
@@ -1051,21 +1316,30 @@ def patch_docx(
 
         target_p: ET.Element | None = None
         matched_nodes: list[ET.Element] = []
+        miss_reason = "未定位到可锚定文本"
         if isinstance(anchor, str) and anchor:
-            target_p, start, end = _find_comment_target(anchor, p_index, occurrence)
+            target_p, start, end, err_msg = _find_comment_target(anchor, p_index, occurrence)
+            if err_msg:
+                miss_reason = err_msg
             if target_p is not None:
                 matched_nodes = _split_visible_at_span(target_p, start, end, alloc_rev_id=_next_rev_id)
-        elif isinstance(p_index, int) and 0 <= p_index < len(paragraphs) and paragraphs[p_index][1] == "word/document.xml":
-            target_p = paragraphs[p_index][3]
-            segs = _collect_visible_segments(target_p)
-            matched_nodes = [seg[1] for seg in segs]
+        elif isinstance(p_index, int) and 0 <= p_index < len(paragraphs):
+            _, p_part, p_loc, cand_p = paragraphs[p_index]
+            if p_part != "word/document.xml":
+                miss_reason = "页眉/页脚段落不支持直接挂载批注"
+            elif ".textbox[" in p_loc:
+                miss_reason = "文本框内段落不支持直接挂载批注（ECMA-376 限制）"
+            else:
+                target_p = cand_p
+                segs = _collect_visible_segments(target_p)
+                matched_nodes = [seg[1] for seg in segs]
 
         if target_p is None or not matched_nodes:
-            missed.append({"kind": "comment", "anchor": str(anchor or f"p_index={p_index}")[:60], "reason": "未定位到可锚定文本"})
+            missed.append({"kind": "comment", "anchor": str(anchor or f"p_index={p_index}")[:60], "reason": miss_reason})
             continue
 
-        comment_id += 1
-        cid_str = str(comment_id)
+        cid = _alloc_id()
+        cid_str = str(cid)
         crs = ET.Element(_w("commentRangeStart"))
         crs.set(_w("id"), cid_str)
         cre = ET.Element(_w("commentRangeEnd"))
@@ -1083,12 +1357,12 @@ def patch_docx(
         target_p.insert(end_idx + 1, cre)
         target_p.insert(end_idx + 2, ref_run)
 
-        comments_to_write.append((comment_id, author, iso_now, comment_text))
+        comments_to_write.append((cid, author, iso_now, comment_text))
         applied_comments += 1
         mutated_parts.add("word/document.xml")
         applied_details.append({
             "kind": "comment",
-            "id": comment_id,
+            "id": cid,
             "anchor": str(anchor or f"p_index={p_index}"),
             "text": comment_text,
         })
@@ -1142,6 +1416,7 @@ def patch_docx(
         "applied_comments": applied_comments,
         "applied_details": applied_details,
         "missed_items": missed,
+        "warnings": warnings,
     }
 
 

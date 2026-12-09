@@ -19,7 +19,7 @@
 ```text
 python3 -B -X utf8 "<Skill目录>/scripts/draft_length.py" --bundle-stdin
 ```
-stdin 传 JSON：`{"draft": "成稿", "source": "有效材料(可选)", "min_chars": 310, "max_chars": 440, "public": false}`（单侧限字只传对应上下限；单稿无对照材料可用 `draft_length.py --scan --delivery-mode draft-body --min-chars <下限> --max-chars <上限> --fail-on-violation -`，加 `--outline` 看各段字数占比；超界退出码 1、读取失败退出码 2，均须读取计数结果）。
+stdin 传 JSON：`{"draft": "成稿", "source": "有效材料(可选)", "min_chars": 310, "max_chars": 440, "public": false}`（单侧限字只传对应上下限；含参考样稿 `文后提示` 或缺项尾注时加 `"delivery_mode": "gap-note-allowed"` 或 `"trial": true`；单稿无对照材料可用 `draft_length.py --scan --delivery-mode draft-body --min-chars <下限> --max-chars <上限> --fail-on-violation -`，加 `--outline` 看各段字数占比；超界退出码 1、读取失败退出码 2，均须读取计数结果）。
 
 ## 二、机械风险与公开脱敏扫描（`scripts/prose_lint.py`）
 

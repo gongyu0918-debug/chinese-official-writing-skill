@@ -91,12 +91,13 @@ DATE_PATTERN = re.compile(
     r"|(?<!年)\d{1,2}\s*月\s*\d{1,2}\s*日)(?!\d)"
 )
 QUANTITY_PATTERN = re.compile(
-    r"(?<!\d)\d+(?:\.\d+)?\s*"
+    r"(?<!\d)(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*"
     r"(?:亿元|万元|元|万千瓦时|千瓦时|万平方米|平方米|万立方米|立方米/秒|立方米"
     r"|万人次|万人|万家次|万家|万户|万件|万处|万项|万条|万套|万台|万份|万名|万场|万次|万个|万亩|万公里|万吨|万公斤"
     r"|亿人次|亿人|亿件|亿户|亿吨|亿千瓦时|亿立方米"
     r"|个百分点|百分点|%|％|个工作日|工作日|人次|人|家次|家|户|处|项|条|件|套|台|份|名|场|轮|次|个|天|日|小时|分钟|个月|年|月"
-    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB|卡|张|P(?![A-Za-z])|亩|公里|吨|公斤)"
+    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB|卡|张|P(?![A-Za-z])|亩|公里|吨|公斤"
+    r"|万(?![\u4e00-\u9fffA-Za-z])|亿(?![\u4e00-\u9fffA-Za-z]))"
 )
 CN_QTY_PATTERN = re.compile(
     r"(?<![一二三四五六七八九十百千万两零〇\d])([一二三四五六七八九十百千两零〇]{1,8})"
@@ -185,7 +186,7 @@ def _date_covered(target: str, pool: set[str]) -> bool:
 
 
 def _normalize_quantity(raw: str) -> str:
-    s = re.sub(r"\s+", "", raw).replace("％", "%")
+    s = re.sub(r"[\s,]+", "", raw).replace("％", "%")
     m = re.match(r"^(\d+(?:\.\d+)?)(\D.*)$", s)
     if m:
         num, unit = m.group(1), m.group(2)
@@ -197,12 +198,70 @@ def _normalize_quantity(raw: str) -> str:
     return s
 
 
+MD_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
+MD_HDR_UNIT_RE = re.compile(
+    r"[（(]\s*(亿元|万元|元|万千瓦时|千瓦时|万平方米|平方米|万立方米|立方米"
+    r"|万人次|万人|万家|万户|万件|万处|万项|万条|万套|万台|万亩|万公里|万吨"
+    r"|个百分点|百分点|%|％|个工作日|工作日|人次|人|名|家|户|处|项|条|件|套|台|份|场|轮|次|个|天|小时|分钟|个月|年|座|辆|卡|张|亩|公里|米|吨|公斤"
+    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB)\s*(?:/[^）)]*)?[）)]"
+)
+BARE_CELL_NUM_RE = re.compile(r"^\s*[+-]?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*$")
+
+
+def _split_pipe_cells(line: str) -> list[str]:
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    placeholder = "\x00PIPE\x00"
+    s = s.replace("\\|", placeholder)
+    return [cell.replace(placeholder, "|").strip() for cell in s.split("|")]
+
+
+def _extract_table_header_quantities(text: str) -> list[str]:
+    """Extract quantities from Markdown pipe-table cells by inheriting units declared in column headers (e.g. '预算（万元）')."""
+    lines = text.splitlines()
+    found: list[str] = []
+    idx = 0
+    total = len(lines)
+    while idx + 1 < total:
+        if "|" in lines[idx] and MD_TABLE_SEP_RE.match(lines[idx + 1]):
+            headers = _split_pipe_cells(lines[idx])
+            col_units: list[str] = []
+            for h in headers:
+                m_u = MD_HDR_UNIT_RE.search(h)
+                col_units.append(m_u.group(1) if m_u else "")
+            cur = idx + 2
+            while cur < total and "|" in lines[cur] and not MD_TABLE_SEP_RE.match(lines[cur]):
+                cells = _split_pipe_cells(lines[cur])
+                for col_i, unit in enumerate(col_units):
+                    if not unit or col_i >= len(cells):
+                        continue
+                    cell_clean = re.sub(r"\*\*([^*\n]+?)\*\*", r"\1", cells[col_i]).strip()
+                    m_n = BARE_CELL_NUM_RE.match(cell_clean)
+                    if not m_n:
+                        continue
+                    raw_num = m_n.group(1) + (f".{m_n.group(2)}" if m_n.group(2) else "")
+                    norm = _normalize_quantity(f"{raw_num}{unit}")
+                    if norm not in found:
+                        found.append(norm)
+                cur += 1
+            idx = cur
+            continue
+        idx += 1
+    return found
+
+
 def _extract_quantities(text: str) -> list[str]:
     # Strip dates (including YYYY年MM月) first so year/month numbers don't pollute quantity counts
     scrubbed = DATE_PATTERN.sub(" ", text)
     seen: list[str] = []
     for m in QUANTITY_PATTERN.finditer(scrubbed):
         norm = _normalize_quantity(m.group(0))
+        if norm not in seen:
+            seen.append(norm)
+    for norm in _extract_table_header_quantities(text):
         if norm not in seen:
             seen.append(norm)
     return seen
@@ -246,9 +305,9 @@ def _qty_canonical_value(q: str) -> tuple[float, str] | None:
         return None
     val = float(m.group(1))
     unit = m.group(2)
-    if unit == "亿元":
+    if unit in ("亿元", "亿"):
         return val * 1e8, "元"
-    if unit == "万元":
+    if unit in ("万元", "万"):
         return val * 1e4, "元"
     if unit == "元":
         return val, "元"
@@ -308,6 +367,13 @@ def _extract_docnos(text: str) -> list[str]:
     return seen
 
 
+def _normalize_docno_key(docno: str) -> str:
+    """将文号年份括号归一化为六角括号并去除“第”和序号前导零，避免规范化修正反报差异。"""
+    s = re.sub(r"[〔\[【(（]((?:19|20)\d{2})[〕\]】)）]", r"〔\1〕", docno)
+    s = re.sub(r"〔((?:19|20)\d{2})〕第?0*(\d+)号$", r"〔\1〕\2号", s)
+    return s
+
+
 def audit_material(source: str, draft: str) -> dict:
     """自动抽取素材与成稿中的日期、带单位数量与书名号专名进行双向对账。"""
 
@@ -343,15 +409,16 @@ def audit_material(source: str, draft: str) -> dict:
 
     src_docnos = _extract_docnos(source)
     drf_docnos = _extract_docnos(draft)
-    src_docno_set, drf_docno_set = set(src_docnos), set(drf_docnos)
+    src_docno_keys = {_normalize_docno_key(x) for x in src_docnos}
+    drf_docno_keys = {_normalize_docno_key(x) for x in drf_docnos}
 
-    # 检测素材为“X个百分点”而成稿误降格为“X%”的典型口径滑坡
-    pp_nums = {m.group(1) for m in re.finditer(r"(\d+(?:\.\d+)?)\s*个百分点", source)}
+    # 检测素材为“X个百分点”而成稿误降格为“X%”的典型口径滑坡（排除 92.5% 等小数尾数误匹配）
+    pp_nums = {m.group(1) for m in re.finditer(r"(?<![\d.])(\d+(?:\.\d+)?)\s*个百分点", source)}
     pp_downgraded = [
         f"{n}个百分点→{n}%"
         for n in sorted(pp_nums)
-        if re.search(rf"(?<!\d){re.escape(n)}\s*[%％]", draft)
-        and not re.search(rf"(?<!\d){re.escape(n)}\s*个百分点", draft)
+        if re.search(rf"(?<![\d.]){re.escape(n)}\s*[%％]", draft)
+        and not re.search(rf"(?<![\d.]){re.escape(n)}\s*个百分点", draft)
     ]
 
     return {
@@ -363,8 +430,8 @@ def audit_material(source: str, draft: str) -> dict:
         "source_only_quantities": source_only_qtys,
         "draft_only_titles": [t for t in drf_titles if t not in src_title_set],
         "source_only_titles": [t for t in src_titles if t not in drf_title_set],
-        "draft_only_docnos": [x for x in drf_docnos if x not in src_docno_set],
-        "source_only_docnos": [x for x in src_docnos if x not in drf_docno_set],
+        "draft_only_docnos": [x for x in drf_docnos if _normalize_docno_key(x) not in src_docno_keys],
+        "source_only_docnos": [x for x in src_docnos if _normalize_docno_key(x) not in drf_docno_keys],
         "pct_point_downgrades": pp_downgraded,
     }
 

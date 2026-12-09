@@ -18,7 +18,7 @@
 
 ### 审稿关键边界
 - **严控误报、保护合理内容**：保留与材料和常识相称的分析、条件性判断、授权内建议与相容简称；不把通行异形词、规范缩写、合理修辞或口语对话强判为硬错，替换建议放回原句复核确保不改出新错；不借审核展开后续手续清单。
-- **先机检、再人工定性（脚本线索非结论）**：审校含数字/算账、表格、日期、公开脱敏或长条文稿件时，优先经 stdin 一次跑 `python3 -B -X utf8 "<Skill目录>/scripts/prose_lint.py" --format --structure [--public] -`（素材对账跑 `scripts/material_diff.py --stdin --audit`，见 `references/prose-lint-usage.md`），先锁算账、跨段口径与硬规范线索，再结合上下文人工定性。
+- **先机检、再人工定性（脚本线索非结论）**：审校含数字/算账、表格、日期、脱敏或长条文时，经 stdin 跑 `python3 -B -X utf8 "<Skill目录>/scripts/prose_lint.py" --format --structure --delivery-mode draft-body [--public] -`（对账跑 `scripts/material_diff.py --stdin --audit`，见 `references/prose-lint-usage.md`），锁住硬线索后再人工定性。
 
 ### 审稿交付形态（“主任批注体”，忌长篇说教）
 - 仅审核时默认逐条输出（同类问题合并为一条；每条用 2–3 句直指核心，常规单稿意见一般不超过 **1,400 字**，短稿从简、无硬伤直接说明可用不凑字，长稿错误较多时以不漏硬错为准，不展开教科书原理说教，也不重复整段贴原文）：
