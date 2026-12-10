@@ -53,6 +53,10 @@ def _w(tag: str) -> str:
     return f"{{{W_NS}}}{tag}"
 
 
+def _local_tag(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
 def _extract_root_xmlns(xml_bytes: bytes) -> list[tuple[str, str]]:
     """Extract all xmlns:prefix declarations from the document root opening tag."""
     m = re.search(rb"<[^?>!\s][^>]*>", xml_bytes[:16384])
@@ -559,6 +563,7 @@ def inspect_docx(docx_path: Path) -> dict:
             doc_xml = zf.read("word/document.xml")
             hf_xmls = [(n, zf.read(n)) for n in _header_footer_part_names(names)]
             has_comments = "word/comments.xml" in names
+            comments_xml = zf.read("word/comments.xml") if has_comments else None
             parts_count = len(names)
 
         root = ET.fromstring(doc_xml)
@@ -567,6 +572,21 @@ def inspect_docx(docx_path: Path) -> dict:
     body = root.find(_w("body"))
     if body is None:
         raise ValueError("DOCX 缺少 <w:body>")
+
+    comments_info: list[dict] = []
+    if comments_xml is not None:
+        try:
+            c_root = ET.fromstring(comments_xml)
+            for c_el in c_root.findall(_w("comment")):
+                c_txt = "".join(t.text or "" for t in c_el.iter(_w("t"))).strip()
+                comments_info.append({
+                    "id": c_el.get(_w("id")) or "",
+                    "author": c_el.get(_w("author")) or "",
+                    "date": c_el.get(_w("date")) or "",
+                    "text": c_txt,
+                })
+        except ET.ParseError:
+            pass
 
     items = []
     next_idx = 0
@@ -605,6 +625,8 @@ def inspect_docx(docx_path: Path) -> dict:
         "file": str(docx_path.resolve()),
         "parts_count": parts_count,
         "has_comments_part": has_comments,
+        "comments_count": len(comments_info),
+        "comments": comments_info,
         "non_empty_paragraphs": len(items),
         "paragraphs": items,
     }
@@ -730,6 +752,7 @@ def patch_docx(
         short_name = Path(hf_name).name
         for _, loc, p in _iter_paragraphs(hf_root, part_prefix=short_name):
             paragraphs.append((len(paragraphs), hf_name, loc, p))
+    p_meta: dict[int, tuple[int, str]] = {id(p): (idx, loc) for idx, _, loc, p in paragraphs}
 
     # Unified monotonic w:id allocator across all revisions, bookmarks, footnotes, endnotes, and comments (ECMA-376 §17.13.5)
     next_id = max(_max_existing_id(pm[0], ALL_DOC_ID_TAGS) for pm in part_meta.values())
@@ -1157,66 +1180,150 @@ def patch_docx(
         existing_ins_ids = {id(ins_el) for _, _, _, p in candidates for ins_el in p.findall(_w("ins"))}
 
         def _collect_unified_matches(needle: str) -> list[tuple[str, str, ET.Element, ET.Element, int, int]]:
-            """Collect all occurrences in strict document order across direct/sdt/link/ins/GongwenTitle-<w:br/> layers."""
+            """Collect all occurrences in true XML document order across direct/sdt/link/ins/GongwenTitle-<w:br/> layers."""
             hits: list[tuple[str, str, ET.Element, ET.Element, int, int]] = []
-            for _, part_name, _, p in candidates:
-                # 1. Direct contiguous text chunks inside <w:p>
-                direct_spans: list[tuple[int, int]] = []
-                for c_start, c_txt in _collect_direct_text_chunks(p):
+
+            def _scan_inline_container(
+                kind_c: str,
+                part_c: str,
+                p_c: ET.Element,
+                container: ET.Element,
+                out_list: list[tuple[str, str, ET.Element, ET.Element, int, int]],
+            ) -> None:
+                # Walk children of <w:sdtContent> / <w:hyperlink> / <w:fldSimple> / <w:ins> in XML order
+                dir_offset = 0
+                cur_start = 0
+                cur_parts: list[str] = []
+
+                def _flush_sub() -> None:
+                    nonlocal cur_parts
+                    if not cur_parts:
+                        return
+                    chunk_txt = "".join(cur_parts)
                     pos = 0
                     while True:
-                        h = c_txt.find(needle, pos)
+                        h = chunk_txt.find(needle, pos)
                         if h == -1:
                             break
-                        s_i, e_i = c_start + h, c_start + h + len(needle)
-                        direct_spans.append((s_i, e_i))
-                        hits.append(("direct", part_name, p, p, s_i, e_i))
+                        out_list.append((kind_c, part_c, p_c, container, cur_start + h, cur_start + h + len(needle)))
                         pos = h + len(needle)
-                # 2. Inline <w:sdt>/<w:sdtContent>
-                for sc in _iter_inline_sdt_contents(p):
-                    for c_start, c_txt in _collect_direct_text_chunks(sc):
-                        pos = 0
-                        while True:
-                            h = c_txt.find(needle, pos)
-                            if h == -1:
-                                break
-                            hits.append(("sdt", part_name, p, sc, c_start + h, c_start + h + len(needle)))
-                            pos = h + len(needle)
-                # 3. Inline <w:hyperlink> / <w:fldSimple>
-                for lk in _iter_inline_link_containers(p):
-                    for c_start, c_txt in _collect_direct_text_chunks(lk):
-                        pos = 0
-                        while True:
-                            h = c_txt.find(needle, pos)
-                            if h == -1:
-                                break
-                            hits.append(("link", part_name, p, lk, c_start + h, c_start + h + len(needle)))
-                            pos = h + len(needle)
-                # 4. Existing <w:ins> blocks
-                for ins_el in p.findall(_w("ins")):
-                    if id(ins_el) not in existing_ins_ids:
+                    cur_parts = []
+
+                for sub in list(container):
+                    local = _local_tag(sub.tag)
+                    if sub.tag == _w("r"):
+                        payload = [rc for rc in list(sub) if rc.tag != _w("rPr")]
+                        if not payload:
+                            continue
+                        for rc in payload:
+                            if rc.tag == _w("t"):
+                                txt = rc.text or ""
+                                if txt:
+                                    if not cur_parts:
+                                        cur_start = dir_offset
+                                    cur_parts.append(txt)
+                                    dir_offset += len(txt)
+                            else:
+                                _flush_sub()
+                    elif local in NON_BREAKING_PARA_META_TAGS:
                         continue
-                    for c_start, c_txt in _collect_direct_text_chunks(ins_el):
-                        pos = 0
-                        while True:
-                            h = c_txt.find(needle, pos)
-                            if h == -1:
-                                break
-                            hits.append(("ins", part_name, p, ins_el, c_start + h, c_start + h + len(needle)))
-                            pos = h + len(needle)
-                # 5. Soft trapezoid <w:br/>-split GongwenTitle matches not already covered by direct contiguous chunks
+                    elif kind_c == "sdt" and sub.tag == _w("sdt"):
+                        _flush_sub()
+                        nested_sc = sub.find(_w("sdtContent"))
+                        if nested_sc is not None:
+                            _scan_inline_container("sdt", part_c, p_c, nested_sc, out_list)
+                    elif kind_c == "sdt" and sub.tag in {_w("hyperlink"), _w("fldSimple")}:
+                        _flush_sub()
+                        _scan_inline_container("link", part_c, p_c, sub, out_list)
+                    else:
+                        _flush_sub()
+                _flush_sub()
+
+            for _, part_name, _, p in candidates:
+                para_hits: list[tuple[str, str, ET.Element, ET.Element, int, int]] = []
+                direct_spans: list[tuple[int, int]] = []
+                dir_offset = 0
+                cur_start = 0
+                cur_parts: list[str] = []
+
+                def _flush_p_direct() -> None:
+                    nonlocal cur_parts
+                    if not cur_parts:
+                        return
+                    chunk_txt = "".join(cur_parts)
+                    pos = 0
+                    while True:
+                        h = chunk_txt.find(needle, pos)
+                        if h == -1:
+                            break
+                        s_i, e_i = cur_start + h, cur_start + h + len(needle)
+                        direct_spans.append((s_i, e_i))
+                        para_hits.append(("direct", part_name, p, p, s_i, e_i))
+                        pos = h + len(needle)
+                    cur_parts = []
+
+                for child in list(p):
+                    local = _local_tag(child.tag)
+                    if child.tag == _w("r"):
+                        payload = [rc for rc in list(child) if rc.tag != _w("rPr")]
+                        if not payload:
+                            continue
+                        for rc in payload:
+                            if rc.tag == _w("t"):
+                                txt = rc.text or ""
+                                if txt:
+                                    if not cur_parts:
+                                        cur_start = dir_offset
+                                    cur_parts.append(txt)
+                                    dir_offset += len(txt)
+                            else:
+                                _flush_p_direct()
+                    elif local in NON_BREAKING_PARA_META_TAGS:
+                        continue
+                    elif child.tag == _w("sdt"):
+                        _flush_p_direct()
+                        sc = child.find(_w("sdtContent"))
+                        if sc is not None:
+                            _scan_inline_container("sdt", part_name, p, sc, para_hits)
+                    elif child.tag in {_w("hyperlink"), _w("fldSimple")}:
+                        _flush_p_direct()
+                        _scan_inline_container("link", part_name, p, child, para_hits)
+                    elif child.tag == _w("ins"):
+                        _flush_p_direct()
+                        if id(child) in existing_ins_ids:
+                            _scan_inline_container("ins", part_name, p, child, para_hits)
+                    else:
+                        _flush_p_direct()
+                _flush_p_direct()
+
+                # Soft trapezoid <w:br/>-split GongwenTitle matches: merge with direct hits in strict (s_i, e_i) document order!
                 if _is_gongwen_title_para(p) and any(r.find(_w("br")) is not None for r in p.findall(_w("r"))):
                     full_txt = "".join(r[4] for r in _collect_direct_text_runs(p))
+                    br_extra: list[tuple[str, str, ET.Element, ET.Element, int, int]] = []
                     pos = 0
                     while True:
                         h = full_txt.find(needle, pos)
                         if h == -1:
                             break
                         s_i, e_i = h, h + len(needle)
-                        if not any(ds <= s_i and e_i <= de for ds, de in direct_spans):
-                            hits.append(("title_br", part_name, p, p, s_i, e_i))
+                        # Skip if already covered by or overlapping an existing direct-run match
+                        if not any(not (e_i <= ds or s_i >= de) for ds, de in direct_spans):
+                            br_extra.append(("title_br", part_name, p, p, s_i, e_i))
                         pos = h + len(needle)
+                    if br_extra:
+                        direct_and_br = [m for m in para_hits if m[0] == "direct"] + br_extra
+                        direct_and_br.sort(key=lambda item: (item[4], item[5]))
+                        non_direct = [m for m in para_hits if m[0] != "direct"]
+                        para_hits = direct_and_br + non_direct
+
+                hits.extend(para_hits)
             return hits
+
+        def _tag_last_detail(p_m: ET.Element) -> None:
+            meta = p_meta.get(id(p_m))
+            if meta is not None and applied_details:
+                applied_details[-1]["p_index"] = meta[0]
+                applied_details[-1]["location"] = meta[1]
 
         def _apply_match_entry(entry: tuple[str, str, ET.Element, ET.Element, int, int]) -> bool:
             kind_m, part_m, p_m, cont_m, s_m, e_m = entry
@@ -1224,12 +1331,14 @@ def patch_docx(
                 loc_occ = _local_occurrence_at(p_m, old_txt, s_m)
                 if not _apply_container_span(p_m, s_m, e_m, old_txt, new_txt, tracked=tracked, author=author):
                     return False
+                _tag_last_detail(p_m)
                 _sync_mc_fallback(p_m, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
                 mutated_parts.add(part_m)
                 return True
             if kind_m in ("sdt", "link"):
                 if not _apply_container_span(cont_m, s_m, e_m, old_txt, new_txt, tracked=tracked, author=author):
                     return False
+                _tag_last_detail(p_m)
                 mutated_parts.add(part_m)
                 return True
             if kind_m == "ins":
@@ -1240,6 +1349,7 @@ def patch_docx(
                     loc_occ += _count_contiguous_occurrences(prev_ins, old_txt)
                 if not _apply_ins_span(p_m, cont_m, s_m, e_m, old_txt, new_txt, tracked=tracked, author=author):
                     return False
+                _tag_last_detail(p_m)
                 _sync_mc_fallback(p_m, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
                 mutated_parts.add(part_m)
                 return True
@@ -1248,6 +1358,7 @@ def patch_docx(
                     p_m, s_m, e_m, old_txt, new_txt, tracked=tracked, author=author, remove_intervening_br=True
                 ):
                     return False
+                _tag_last_detail(p_m)
                 mutated_parts.add(part_m)
                 return True
             return False
@@ -1360,12 +1471,17 @@ def patch_docx(
         comments_to_write.append((cid, author, iso_now, comment_text))
         applied_comments += 1
         mutated_parts.add("word/document.xml")
-        applied_details.append({
+        c_detail = {
             "kind": "comment",
             "id": cid,
             "anchor": str(anchor or f"p_index={p_index}"),
             "text": comment_text,
-        })
+        }
+        c_meta = p_meta.get(id(target_p))
+        if c_meta is not None:
+            c_detail["p_index"] = c_meta[0]
+            c_detail["location"] = c_meta[1]
+        applied_details.append(c_detail)
 
     # 3. Serialize ONLY modified XML parts while keeping every untouched part byte-identical
     mutated = set(mutated_parts) | (

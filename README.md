@@ -1,9 +1,9 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.2.7-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.7)
-[![ClawHub downloads: 13,563](https://img.shields.io/badge/ClawHub%20downloads-13%2C563-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 555,306](https://img.shields.io/badge/SkillHub%20downloads-555%2C306-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
-[![WorkBuddy installs: 8.1w](https://img.shields.io/badge/WorkBuddy%20installs-8.1w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
+[![Version](https://img.shields.io/badge/version-2.2.8-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.8)
+[![ClawHub downloads: 13,636](https://img.shields.io/badge/ClawHub%20downloads-13%2C636-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 559,022](https://img.shields.io/badge/SkillHub%20downloads-559%2C022-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![WorkBuddy installs: 8.27w](https://img.shields.io/badge/WorkBuddy%20installs-8.27w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **把零散材料直接交给它，纯净直出地道公文、工作材料、新闻稿与 GB/T 9704 国标公文 Word——不编造数据、不套空话黑话、纯本地零外联。**
@@ -25,26 +25,26 @@
 
 ## 试试这样用
 
-- **会议通知直出**：“以青岚市人民政府办公室名义写一份下周三9:30在青岚市行政中心3号会议室召开数字政务推进会的通知，主送青岚市各区县政府和有关部门，要求分管负责人参会、本周五17时前经OA报送回执。”
-- **经费请示 + 国标 Word**：“以青岚市数据管理局名义向青岚市人民政府写一份申请政务云容灾扩容经费的请示，总预算180万元（存储扩容120万元、链路加固60万元），签发人周明远，导出带电子红头的国标公文Word。”
-- **进展报告去套话**：“以青岚市住房城乡建设局名义向青岚市人民政府起草老旧小区改造前三季度进展报告：年度计划60个，已开工54个、完工28个，突出难点是管线迁改协调慢，要求平实精炼、不要AI套话。”
+- **会议通知直出**：“以青岚市人民政府办公室名义写一份2026年10月21日9:30在青岚市行政中心3号会议室召开数字政务推进会的通知（10月14日印发），主送青岚市各区县政府和有关部门，要求分管负责人参会、10月16日17时前经OA报送回执。”
+- **经费请示 + 国标 Word**：“以青岚市数据管理局名义向青岚市人民政府写一份申请政务云容灾扩容经费的请示，总预算180万元（存储扩容120万元、链路加固60万元），文号青数请〔2026〕12号，签发人周明远，成文日期2026年10月15日，导出带电子红头的国标公文Word。”
+- **进展报告去套话**：“以青岚市住房城乡建设局名义向青岚市人民政府起草老旧小区改造前三季度进展报告：年度计划60个，已开工54个、完工28个，突出难点是管线迁改协调慢，按2026年10月15日报送落款，要求平实精炼、不要AI套话。”
 
 > 还没有具体数据、只想先搭框架？直接说 **“先出个冬季消防检查通知的参考样稿”**；只审不改直接说 **“帮我把把关，别改正文”**。
 
 ## 极速安装
 
-- **WorkBuddy / SkillHub / ClawHub**：点击顶部对应平台徽章，打开商店页一键添加（WorkBuddy 亦可从发布页获取 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.7/chinese-official-writing-2.2.7-workbuddy.zip)）。
-- **GitHub 本地安装**：从 [2.2.7 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.7) 下载并将 `chinese-official-writing` 文件夹放入客户端 Skill 目录（纯文本写审零依赖；装有 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力）。
+- **WorkBuddy / SkillHub / ClawHub**：点击顶部对应平台徽章，打开商店页一键添加（WorkBuddy 亦可从发布页获取 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.8/chinese-official-writing-2.2.8-workbuddy.zip)）。
+- **GitHub 本地安装**：从 [2.2.8 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.8) 下载并将 `chinese-official-writing` 文件夹放入客户端 Skill 目录（纯文本写审零依赖；装有 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力）。
 
 ## 进阶需求：WorkBuddy 专业版
 
 日常起草、去 AI 味、发前把关与基础国标 Word 导出，本开源免费版已经完整覆盖；如果你在 WorkBuddy 中高频处理复杂正式公文，可按需选用同作者的 **[「中文公文写作专业版」](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)**（`chinese-official-writing-pro-workbuddy`，一次性买断，无订阅）：
 
-- **同料一次出多稿**：一份材料同步产出不同受众文稿（如“领导决策请示 + 科室执行通知”）。
-- **12 套精校国标模板与分页闭环**：按墨迹上缘精校红头距、28 字/行微缩版心，支持既有复杂 Word 无损修复与视觉分页核验。
-- **万字长文深度把关**：写前缺口清单引导 + 上万字材料多轮审校返修。
+- **12 套精校国标与机关表单模板**：WorkBuddy 默认直出成品 Word，覆盖联合红头、党政红星、信函、命令、抄告单、签报呈批单与工作简报，按墨迹上缘精校红头距与 28 字/行微缩版心，宽表自动另面 A4 横排。
+- **既有复杂 Word 双路径精修**：支持原壳无损修复图片行距截断与复合页码域，或整件提取图文与合并单元格重排进国标模板。
+- **写前补缺拟设与万字长文六维深审**：写前逐题引导补缺并做字段级拟设披露，长文自动建立事实台账，深度复核跨章矛盾、统计逻辑、现行法规、权威引文与涉政安全。
 
-![开源免费版与专业版同稿单页排版对比](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.7/demo-free-vs-pro-page1-compare.png)
+![开源免费版与专业版同稿单页排版对比](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.8/demo-free-vs-pro-page1-compare.png)
 
 <details>
 <summary><b>隐私安全与常见问题（点击展开）</b></summary>
@@ -59,4 +59,4 @@
 
 ---
 
-**使用须知与许可**：本工具仅供文稿起草与核稿辅助，正式报送或公开前须由使用方完成事实、合规与保密审查并承担文稿责任。当前版本 **2.2.7**（1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x)）· [MIT License](LICENSE) · 反馈交流：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)（请先脱敏）。
+**使用须知与许可**：本工具仅供文稿起草与核稿辅助，正式报送或公开前须由使用方完成事实、合规与保密审查并承担文稿责任。当前版本 **2.2.8**（1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x)）· [MIT License](LICENSE) · 反馈交流：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)（请先脱敏）。

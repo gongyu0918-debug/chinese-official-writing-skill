@@ -51,6 +51,7 @@ FONT_ASCII = "Times New Roman"
 RED_HEX = "CC0000"
 
 DATE_LINE_RE = re.compile(r"^\d{4}年\d{1,2}月\d{1,2}日(?:[\s　]*\d{1,2}时(?:\d{1,2}分)?)?$")
+PLACEHOLDER_DATE_LINE_RE = re.compile(r"^【待(?:补|核|定)[：:][^】]{0,16}(?:日期|时间|年月日)[^】]{0,8}】$")
 ZERO_PAD_DATE_RE = re.compile(r"20\d{2}年0[1-9]月|月0[1-9]日")
 H1_RE = re.compile(r"^[一二三四五六七八九十]+、\S")
 CHAPTER_RE = re.compile(r"^第[一二三四五六七八九十百]+[章节](?:\s|　|$)")
@@ -65,7 +66,7 @@ RECIPIENT_RE = re.compile(r"^[^。！？；\n]{1,42}[：:]$")
 DOCNO_LINE_RE = re.compile(
     r"^[\u4e00-\u9fffA-Za-z0-9（）()]{1,18}[〔\[\(【（](?:19|20)\d{2}[〕\]\)】）]第?\d{1,5}号$"
 )
-NON_UNIT_PREFIX_RE = re.compile(r"^(?:附件|特此|妥否|当否|以上|此复|此致|请予|一、|（一）|第[一二三四五六七八九十百零〇]+[条章]|文后提示|（?联系人|（?此件)")
+NON_UNIT_PREFIX_RE = re.compile(r"^(?:附件|特此|妥否|当否|以上|此复|此致|请予|请[将各于把按]|现[将就]|一、|（一）|第[一二三四五六七八九十百零〇]+[条章]|文后提示|（?联系人|（?此件)")
 JOINT_ORG_SUFFIX_RE = re.compile(
     r"(?:委员会|办公厅|办公室|人民政府|政府|管委会|管委|管理局|指挥部|指挥所|领导小组|联席会议|专班|工作组|"
     r"党组|党委|党支部|支部|纪委|监委|人大|政协|法院|检察院|"
@@ -636,10 +637,12 @@ def parse_document(
     sign_date: str | None = None
     sign_units: list[str] = []
 
-    if end > idx and DATE_LINE_RE.match(non_empty[end - 1]):
+    if end > idx and (DATE_LINE_RE.match(non_empty[end - 1]) or PLACEHOLDER_DATE_LINE_RE.match(non_empty[end - 1])):
         sign_date = non_empty[end - 1]
         if ZERO_PAD_DATE_RE.search(sign_date):
             warnings.append(f"成文日期含补零（{sign_date}），国标规范一般不补零")
+        elif PLACEHOLDER_DATE_LINE_RE.match(sign_date):
+            warnings.append(f"成文日期为待补占位（{sign_date}），已按国标落款位置右对齐排布，正式印发前请补齐实际日期")
         end -= 1
         while end > idx and len(sign_units) < 12:
             # Blank line immediately before an already-collected signing unit marks the upper boundary of the sign-off block

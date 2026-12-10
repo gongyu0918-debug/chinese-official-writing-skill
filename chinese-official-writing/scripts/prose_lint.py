@@ -2375,9 +2375,21 @@ def plain_line_findings(
                 if re.search(r"(?:严禁|禁止|不得|杜绝|防范|规范|治理|审核|核实|识别|治理|监管|报送)", pre_ctx):
                     continue
             if label in {"markdown-bold", "markdown-emphasis"} and match.group(0).startswith("*"):
-                # 豁免“张*、李*”“张*明、李*华”“张*明同志、李*华同志”“江城**公司、临江**集团”等脱敏星号跨分隔符误连
+                # 豁免“张*、李*”“张*明同志、李*华同志”“江城**公司、临江**集团”及同行多处脱敏手机号/身份证/住址（如 138****2198、110101********7758）跨分隔符误连
                 m_txt = match.group(0)
                 inner = m_txt.strip("*")
+                # 1. Pre-check numeric/address redaction masks (e.g. 138****2198, 110101********7758, 翠竹花园****)
+                _redaction_star_re = re.compile(
+                    r"(?:\d{2,6}\*{2,12}[\dXx]{2,4}|[\u4e00-\u9fff0-9]\*{3,12}(?=[、，,。；;：:\s\t）)\]|]|$))"
+                )
+                redaction_spans = [rm.span() for rm in _redaction_star_re.finditer(line)]
+                if redaction_spans:
+                    m_open = match.start()
+                    m_close = match.end() - 1
+                    open_in_mask = any(rs <= m_open < re_ for rs, re_ in redaction_spans)
+                    close_in_mask = any(rs <= m_close < re_ for rs, re_ in redaction_spans)
+                    if open_in_mask or close_in_mask:
+                        continue
                 prev_is_cn = match.start() > 0 and "\u4e00" <= line[match.start() - 1] <= "\u9fff"
                 next_tail = line[match.end() :]
                 next_ch = next_tail[0] if next_tail else ""
@@ -3468,7 +3480,7 @@ def arithmetic_deadline_and_authority_findings(path_label: str, source: ScanSour
     future_deadline_re = re.compile(
         r"(?:请|须|务必|务于|须于|应于|请于|请务于|请在)[^。！？；;\n]{0,14}?"
         r"(20\d{2})年(\d{1,2})月(\d{1,2})日[^。！？；;\n]{0,16}?"
-        r"(?:前|之前|以前)[^。！？；;\n]{0,18}?(?:反馈|报送|提交|上报|回复|送达|报名|完成|汇总|寄出|交回|上传|发至|报我)"
+        r"(?:前|之前|以前)[^。！？；;\n]{0,26}?(?:反馈|报送|提交|上报|回复|送达|报名|完成|汇总|寄出|交回|上传|发至|报我|反映|提出|申辩)"
     )
     past_tense_guard_re = re.compile(r"(?:已于|已完成|此前|原定|截至|补报|已报)")
 
@@ -3671,11 +3683,15 @@ def arithmetic_deadline_and_authority_findings(path_label: str, source: ScanSour
                     local_clause = masked[c_start:c_end]
                     if _completed_task_re.search(local_clause):
                         continue
-                    # Also handle "于11月1日前报送的清单，已按期办结" (immediate post-comma status in same sentence without new mandate)
+                    # Also handle "于11月1日前报送的清单，已按期办结" (only when local_clause itself is NOT an imperative mandate like "请…于…前报送")
                     sent_end_valid = [masked.find(ch, m.end()) for ch in "。；;！？!\n" if masked.find(ch, m.end()) != -1]
                     sent_end = min(sent_end_valid) if sent_end_valid else len(masked)
                     after_seg = masked[m.end() : min(sent_end, m.end() + 20)]
-                    if _completed_task_re.search(after_seg) and not re.search(r"请|须|应|务必|于\s*\d", after_seg):
+                    if (
+                        not re.search(r"请|须|应|务必", local_clause)
+                        and _completed_task_re.search(after_seg)
+                        and not re.search(r"请|须|应|务必|于\s*\d", after_seg)
+                    ):
                         continue
                 dl = _safe_date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
                 if dl is not None and dl < signoff_date:
