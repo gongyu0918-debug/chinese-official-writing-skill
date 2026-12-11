@@ -13,7 +13,7 @@ metadata:
 
 - **指定替换（其余逐字保留）**：
   - 读 `references/prose-lint-usage.md` 的精确替换节；目标有歧义先澄清，范围外逐字保留。
-  - 本地已有文件或短段多处易混替换用 `scripts/edit_scope.py` 校验生成（纯聊天数千字长文局部改几字直接精细核对，不强行整篇转录进 `--stdin` JSON）。
+  - 本地已有文件或短段多处易混替换用 `scripts/edit_scope.py` 校验生成（纯聊天长文局部微调直接精细核对，不整篇转录进 `--stdin` JSON）。
   - 同轮另要审核时，再按 `references/review-checklist.md` 独立审核改后稿。
 - **仅排版、整理或修改/审校既有 `.docx` 模板**：
   - 保留授权范围外文字、样式与版头，Word/国标及 `.docx` 局部修订批注读 `references/format-gbt9704.md`。
@@ -29,7 +29,7 @@ metadata:
   - 硬限字时经 stdin 实测一次：`python3 -B -X utf8 "<Skill目录>/scripts/draft_length.py" --max-chars <上限> -`。
 - **完整写稿 / 改写 / 润色 / 统稿**：
   - 按下节读 `references/writing-rules.md` + 主文种页（单文体选 1 页；“印发通知+办法”等复合件按各文体合读）+ 实际命中的正交专项页。
-  - **仅润色/压缩无首尾要素的普通片段时只读 `references/writing-rules.md`**（规章条文/评论/算力采购片段仍加读对应页）；未命中不读，**不浏览无关参考页或脚本源码**。
+  - **仅润色/压缩无首尾要素的普通片段时只读 `references/writing-rules.md`**（规章/评论/算力片段仍加读对应页）；未命中不读，**禁浏览无关页或脚本源码**。
 
 ## 2. 完整路径：先定前提，再两步选页
 
@@ -43,7 +43,7 @@ metadata:
    - 凡带有旧稿、真实材料、具体事项或要求据实使用的，一律据实起草；用户提及“这些安排/我提供的/本阶段记录”却未贴出文本或附件时，先请对方补发材料，绝不自行编造。
    - 仅当对方明确要参考样稿/搭框架，或只给文种与宽泛主题且未指向外部材料时，才按参考样稿起草；多份独立稿件逐件定用途。
 
-**第一步：必读 `references/writing-rules.md`，再从下表选主文种页（单文体选 1 页，复合件按各文体合读）：**
+**第一步：必读 `references/writing-rules.md`，再选主文种页（单文体 1 页，复合件合读）：**
 
 | 用途 / 场景 | 主文种页 |
 | --- | --- |
@@ -55,7 +55,8 @@ metadata:
 | 情况说明（含受调研单位专项说明、规范性文件起草/修订说明、政策解读）、合作性意见建议与建议信、投诉反映、调查核实与群众诉求答复 | `references/genre-explanation-feedback.md` |
 | 活动/实施/建设方案、巡视督察整改方案、制度/规定/办法/细则/操作规程、应急预案 | `references/genre-plan-rules.md` |
 | 党委（党组）会/办公会议题单、会议纪要、抄告单、会议记录、会务筹备与参会手册、调研提纲、调研报告、可研、独立审查评审意见 | `references/genre-meetings-research.md` |
-| 讲话、表态发言、致辞、演讲、党课、现场经验交流发言、主持词、讲解解说、宣传手册、新闻消息、单位内部动态简报（来访考察/领导会见/活动报道）、编者按、新闻评论 | `references/genre-speech-publicity-news.md` |
+| 讲话、表态发言、致辞、演讲、党课、现场经验交流发言、主持词、讲解解说 | `references/genre-speech-hosting.md` |
+| 新闻消息、单位内部动态简报（来访考察/领导会见/活动报道）、编者按、新闻评论、宣传手册 | `references/genre-news-commentary.md` |
 | 干部人事任免通知、先进事迹、组织鉴定与干部考察、证明与介绍信、授权委托书、承诺书、责任书、工作交接、民主/组织生活会对照检查与党务材料 | `references/genre-personnel-certificates.md` |
 | 独立技术需求书、软件/接口需求说明 | `references/domain-tech-procurement.md` |
 
@@ -63,20 +64,20 @@ metadata:
 
 | 命中主题 / 任务特征 | 按需同步加读 |
 | --- | --- |
-| **软件正版化、招投标与大宗技术采购核对、项目验收、AI 算力、信息化建设与运维方案**（第一步已选本页时勿重读；普通内部制度/操作规程及日常零星办公物资采购申请不加载） | `references/domain-tech-procurement.md` |
+| **软件正版化、招投标与大宗技术采购核对、项目验收、AI 算力、信息化建设与运维方案**（第一步已选勿重读；普通制度与零星办公采购不加载） | `references/domain-tech-procurement.md` |
 | **突发事件初报、续报、阶段终报** | `references/domain-incident-reporting.md` |
 | **字段表单编辑、结构重排、多材料归并与连续统稿** | `references/editing-and-multisource.md` |
-| **多维数据转表、表格/台账整理、`.xlsx`/`.csv` 报表体检汇总或三线表/宽表分流** | `references/table-and-data.md` |
+| **多维数据转表、表格/台账整理、`.xlsx`/`.csv` 报表核验汇总或三线表/宽表分流** | `references/table-and-data.md` |
 | **审后改稿，或给定固定标题/模板与实际用途、行文关系冲突** | `references/review-checklist.md` |
 | **Word / docx / 红头 / GB/T 9704 正式版式** | `references/format-gbt9704.md` |
 | **开场多人物礼宾排序、越级/双重领导上行文（14/15条）或古旧商函用语核查** | `references/addressing-and-style.md` |
 | **陌生文种写法核查，或用户要求联网检索/核验时效事实** | `references/external-research.md` |
-| **特殊计数口径（cjk / 文后提示分界 / DOCX）、本地文件精确替换或原文坐标定位** | `references/prose-lint-usage.md` |
+| **特殊计数标准（cjk / 文后提示分界 / DOCX）、本地文件精确替换或原文坐标定位** | `references/prose-lint-usage.md` |
 
 ## 3. 正文形态与交付底线
 
 - **直接出纯净成稿**：
-  - **未明确要求保存文件或生成 `.docx` 时，不得创建本地草稿文件，完整公文必须直接输出在对话中（末轮直出全文，严禁只留摘要或写“成稿见上”）**。
+  - **未要求保存或生成 `.docx` 时不建本地草稿，完整成稿直接输出在对话中（禁只留摘要或写“成稿见上”）**。
   - 常规起草默认**直出纯净成稿（主标题起至结语或落款日期止，不加 `---`、字数说明、删项清单或客套问句）**；仅遇实质缺项、硬矛盾、样稿，或极简要点写正式中长件时，按 `references/prompt-guidance.md` 末行空一行简列 1 句提示且不复述干扰项。
 - **纯文本规范**：
   - 普通文字稿用纯文本，标题与正文均不加 Markdown `**` 或 `#`（明确要 Markdown/模板或符合转表条件的简洁管道表除外，用表边界查 `references/table-and-data.md`）；脱敏星号不加反斜杠。

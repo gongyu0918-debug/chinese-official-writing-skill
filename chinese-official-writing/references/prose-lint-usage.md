@@ -4,17 +4,17 @@
 
 ---
 
-## 一、字数统计与合并体检（`scripts/draft_length.py`）
+## 一、字数统计与合并核验（`scripts/draft_length.py`）
 
 用于明确硬限字，或一次完成计数 + 风险扫描 + 素材对账。优先用 `-` 经 UTF-8 stdin 传入全文（零落盘）；已有 TXT/MD/DOCX 可传路径。
 
-- **计数口径**：默认计全部非空白字符（含标点、数字、字母及标题/主送/落款）；只计汉字加 `--count-mode cjk`。DOCX 仅计主文档正文与表格，默认跳过显式 `w:vanish` 隐藏运行（需计入加 `--include-hidden`）。
+- **计数标准**：默认计全部非空白字符（含标点、数字、字母及标题/主送/落款）；只计汉字加 `--count-mode cjk`。DOCX 仅计主文档正文与表格，默认跳过显式 `w:vanish` 隐藏运行（需计入加 `--include-hidden`）。
 - **交付模式**：
   - `--delivery-mode draft-body`（默认）：只交付稿件，计全文并检查正文外提示残留；
   - `--delivery-mode gap-note-allowed`：允许文后提示，`auto` 自动排除 `文后提示` 后内容（限定整条回复总字数加 `--count-scope full`）；
   - `--delivery-mode review-only`：仅审稿意见，豁免引文内规则；
   - `--trial`：核对试写尾行 `文后提示：本稿为拟生成稿件。`（仅含该标识时使用）。
-- **首选一次零落盘全项体检（`--bundle-stdin`）**：合并返回字数、风险扫描、公开脱敏与素材对账（禁止手写 `len()`/`re.sub` 替代计数；达标即定稿，实质修改后最多复扫 1 次）：
+- **首选一次零落盘全项核验（`--bundle-stdin`）**：合并返回字数、风险扫描、公开脱敏与素材对账（禁止手写 `len()`/`re.sub` 替代计数；达标即定稿，实质修改后最多复扫 1 次）：
 
 ```text
 python3 -B -X utf8 "<Skill目录>/scripts/draft_length.py" --bundle-stdin
