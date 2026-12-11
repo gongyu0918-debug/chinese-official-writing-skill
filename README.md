@@ -1,14 +1,14 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.2.8-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.8)
-[![ClawHub downloads: 13,636](https://img.shields.io/badge/ClawHub%20downloads-13%2C636-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 559,022](https://img.shields.io/badge/SkillHub%20downloads-559%2C022-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![Version](https://img.shields.io/badge/version-2.2.9-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.9)
+[![ClawHub downloads: 13,725](https://img.shields.io/badge/ClawHub%20downloads-13%2C725-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 563,223](https://img.shields.io/badge/SkillHub%20downloads-563%2C223-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 [![WorkBuddy installs: 8.27w](https://img.shields.io/badge/WorkBuddy%20installs-8.27w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **把零散材料直接交给它，纯净直出地道公文、工作材料、新闻稿与 GB/T 9704 国标公文 Word——不编造数据、不套空话黑话、纯本地零外联。**
 
-**示例提示词**：帮我向市政府办公厅打一份政务云灾备预算调整请示，原预算320万、拟追加151万（存储82万、链路41万、安全28万），覆盖率从20%提到35%，还在走财政评审、上线时间未定，签发人周明远，抄送市财政局和市审计局，直接出带红头和版记的国标 Word。
+**示例提示词**：我想写份政务云灾备预算调整请示，报市政府办公厅，导出带红头和版记的国标 Word。需求是原预算320万、拟追加151万（存储82万、链路41万、安全28万），覆盖率从20%提到35%，签发人周明远，抄送市财政局和市审计局。注意还在走财政评审、上线时间未定，别写成已获批。
 
 **成品效果**：
 
@@ -20,21 +20,21 @@
 | --- | --- |
 | **正式公文与日常材料起草** | 覆盖请示、报告（含突发初/续/终报）、通知、通报、函、批复、纪要及总结、方案、制度、签报、讲话、新闻评论；默认直出干净成稿，无客套废话。 |
 | **散料整稿、压字数与去 AI 味** | 微信流水账/会议记录一键成文；精准剥离空帽套话、互联网黑话与多余免责尾巴，支持严格限字与“只改指定字句、其余逐字不动”。 |
-| **发前把关与表格口径核查** | 自动复算表格合计、百分比/百分点、跨段数字与日期倒挂、文种行文关系、易混词及外发稿手机号/身份证号/修订痕迹脱敏；无硬伤直说可用。 |
-| **国标 Word 直出与原位改稿** | 零第三方依赖直出 GB/T 9704-2012 `.docx`（普通稿/套打/电子红头/纪要），并支持在既有 Word 模板中保真替换、加原生修订与批注。 |
+| **发前把关与表格报表核查** | 内置纯标准库报表体检脚本（直读 `.xlsx`/`.csv`/粘贴脏表自动算账汇总转表）；自动复算表格合计、百分比/百分点、跨段数字与日期倒挂、文种行文关系、易混词及外发稿脱敏；无硬伤直说可用。 |
+| **国标 Word 直出与原位改稿** | 零第三方依赖直出 GB/T 9704-2012 `.docx`（普通稿/套打/电子红头/纪要，支持网格表与学术/调研三线表、表题单位表注防拆页），并支持在既有 Word 模板中保真替换、加原生修订与批注。 |
 
 ## 试试这样用
 
-- **会议通知直出**：“以青岚市人民政府办公室名义写一份2026年10月21日9:30在青岚市行政中心3号会议室召开数字政务推进会的通知（10月14日印发），主送青岚市各区县政府和有关部门，要求分管负责人参会、10月16日17时前经OA报送回执。”
-- **经费请示 + 国标 Word**：“以青岚市数据管理局名义向青岚市人民政府写一份申请政务云容灾扩容经费的请示，总预算180万元（存储扩容120万元、链路加固60万元），文号青数请〔2026〕12号，签发人周明远，成文日期2026年10月15日，导出带电子红头的国标公文Word。”
-- **进展报告去套话**：“以青岚市住房城乡建设局名义向青岚市人民政府起草老旧小区改造前三季度进展报告：年度计划60个，已开工54个、完工28个，突出难点是管线迁改协调慢，按2026年10月15日报送落款，要求平实精炼、不要AI套话。”
+- **经费请示 + 国标 Word**：“我想写份政务云扩容经费请示，青岚市数据局报青岚市人民政府，2026年10月15日落款，导出带红头的国标 Word。需求是申请180万（存储120万、链路60万），签发人周明远。注意别编没提的依据。”
+- **进展报告（直面难点）**：“我想写份老旧小区改造前三季度进展报告，青岚市住房城乡建设局报青岚市人民政府，2026年10月15日落款。需求是计划60个、开工54个、完工28个，难点是管线迁改慢。注意难点放前面，没给的原因别瞎猜。”
+- **会议通知直出**：“帮我写份数字政务推进会通知，青岚市办2026年10月14日发给各区县和有关部门。需求是10月21日上午9:30在行政中心3号会议室开会，分管负责人参会，16日17点前 OA 报回执。注意简明利落，别加考核要求。”
 
-> 还没有具体数据、只想先搭框架？直接说 **“先出个冬季消防检查通知的参考样稿”**；只审不改直接说 **“帮我把把关，别改正文”**。
+> 不知道怎么开始？直接问一句 **“我想写份请示/通报，该怎么说？”**，我会发你一句极简示例照着说就行（不用传文件）；只想先搭框架说 **“先出参考样稿”**，只审不改说 **“帮我把把关，别改正文”**。
 
 ## 极速安装
 
-- **WorkBuddy / SkillHub / ClawHub**：点击顶部对应平台徽章，打开商店页一键添加（WorkBuddy 亦可从发布页获取 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.8/chinese-official-writing-2.2.8-workbuddy.zip)）。
-- **GitHub 本地安装**：从 [2.2.8 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.8) 下载并将 `chinese-official-writing` 文件夹放入客户端 Skill 目录（纯文本写审零依赖；装有 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力）。
+- **WorkBuddy / SkillHub / ClawHub**：点击顶部对应平台徽章，打开商店页一键添加（WorkBuddy 亦可从发布页获取 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.9/chinese-official-writing-2.2.9-workbuddy.zip)）。
+- **GitHub 本地安装**：从 [2.2.9 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.2.9) 下载并将 `chinese-official-writing` 文件夹放入客户端 Skill 目录（纯文本写审零依赖；装有 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力）。
 
 ## 进阶需求：WorkBuddy 专业版
 
@@ -44,7 +44,7 @@
 - **既有复杂 Word 双路径精修**：支持原壳无损修复图片行距截断与复合页码域，或整件提取图文与合并单元格重排进国标模板。
 - **写前补缺拟设与万字长文六维深审**：写前逐题引导补缺并做字段级拟设披露，长文自动建立事实台账，深度复核跨章矛盾、统计逻辑、现行法规、权威引文与涉政安全。
 
-![开源免费版与专业版同稿单页排版对比](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.8/demo-free-vs-pro-page1-compare.png)
+![开源免费版与专业版同稿单页排版对比](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.2.9/demo-free-vs-pro-page1-compare.png)
 
 <details>
 <summary><b>隐私安全与常见问题（点击展开）</b></summary>
@@ -59,4 +59,4 @@
 
 ---
 
-**使用须知与许可**：本工具仅供文稿起草与核稿辅助，正式报送或公开前须由使用方完成事实、合规与保密审查并承担文稿责任。当前版本 **2.2.8**（1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x)）· [MIT License](LICENSE) · 反馈交流：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)（请先脱敏）。
+**使用须知与许可**：本工具仅供文稿起草与核稿辅助，正式报送或公开前须由使用方完成事实、合规与保密审查并承担文稿责任。当前版本 **2.2.9**（1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x)）· [MIT License](LICENSE) · 反馈交流：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)（请先脱敏）。

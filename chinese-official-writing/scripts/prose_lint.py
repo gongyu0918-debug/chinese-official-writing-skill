@@ -1353,7 +1353,7 @@ def external_note_heading(line: str) -> re.Match[str] | None:
     heading_end = r"(?=\s*(?:[：:]|[）)】\]]?\s*$))"
     explicit_note_start = re.compile(
         heading_prefix
-        + r"(?:文后提示|待核提示|核对提示|影响正式报送的待确认事项|待用户确认事项|补充以下信息后(?:，文章会更完整)?|正文外待确认|正文外提示)"
+        + r"(?:文后提示|补充提醒|待核提示|核对提示|影响正式报送的待确认事项|待用户确认事项|补充以下信息后(?:，文章会更完整)?|正文外待确认|正文外提示)"
         + heading_end
     )
     bare_trailing_tip = re.compile(
@@ -1857,6 +1857,76 @@ def state_paragraph_blocks(lines: list[str]) -> list[tuple[int, str]]:
         current.append(line.strip())
     flush()
     return blocks
+
+
+OVERUSED_SAFE_WORD_RULES: tuple[tuple[str, int, float], ...] = (
+    ("逐项", 4, 3.5),
+    ("环节", 4, 3.5),
+    ("同步", 4, 3.5),
+    ("到位", 4, 3.5),
+    ("及时", 4, 3.5),
+    ("进一步", 5, 6.0),
+)
+OVERUSED_SAFE_WORD_MIN_CHARS = 400
+OVERUSED_SAFE_WORD_CLUSTER_MIN_COUNT = 7
+OVERUSED_SAFE_WORD_CLUSTER_MIN_RATE = 8.0
+
+
+def overused_safe_word_findings(path_label: str, source: ScanSource) -> list[Finding]:
+    """稳妥型高频模型词超频检测（仅 low，单次/常规使用零误报）。"""
+
+    full_body = "\n".join(source.lines_to_scan)
+    nonws_len = len(re.sub(r"\s+", "", full_body))
+    if nonws_len < OVERUSED_SAFE_WORD_MIN_CHARS:
+        return []
+    findings: list[Finding] = []
+    counts: dict[str, int] = {}
+    first_lines: dict[str, int] = {}
+    for word, min_cnt, min_rate in OVERUSED_SAFE_WORD_RULES:
+        cnt = full_body.count(word)
+        counts[word] = cnt
+        if cnt == 0:
+            continue
+        for line_no, line in enumerate(source.lines_to_scan, start=1):
+            if word in line:
+                first_lines[word] = line_no
+                break
+        rate = cnt * 1000.0 / nonws_len
+        if cnt >= min_cnt and rate >= min_rate:
+            advice = (
+                f"“{word}”全篇高频出现 {cnt} 次（{rate:.1f} 次/千字），建议改用具体业务动词或直接写明结果，避免稳妥型安全词连段刷屏。"
+            )
+            findings.append(
+                Finding(
+                    path=path_label,
+                    line=first_lines.get(word, 1),
+                    severity="low",
+                    label="overused-safe-word",
+                    match=f"{word}×{cnt}",
+                    excerpt=advice,
+                )
+            )
+    if not findings:
+        total_cnt = sum(counts.values())
+        cluster_rate = total_cnt * 1000.0 / nonws_len
+        if total_cnt >= OVERUSED_SAFE_WORD_CLUSTER_MIN_COUNT and cluster_rate >= OVERUSED_SAFE_WORD_CLUSTER_MIN_RATE:
+            top_items = sorted(((c, w) for w, c in counts.items() if c > 0), reverse=True)[:4]
+            detail = "、".join(f"{w}×{c}" for c, w in top_items)
+            first_line = min(first_lines.values()) if first_lines else 1
+            findings.append(
+                Finding(
+                    path=path_label,
+                    line=first_line,
+                    severity="low",
+                    label="overused-safe-word",
+                    match=detail,
+                    excerpt=(
+                        f"稳妥型安全词集群偏密（合计 {total_cnt} 次，{cluster_rate:.1f} 次/千字：{detail}），"
+                        "建议改用具体实动词或落定结果表述。"
+                    ),
+                )
+            )
+    return findings
 
 
 def protective_state_findings(path_label: str, source: ScanSource) -> list[Finding]:
@@ -5122,6 +5192,7 @@ def scan(
     if delivery_mode in {"draft-body", "gap-note-allowed"}:
         findings.extend(protective_state_findings(path_label, source))
         findings.extend(cross_line_stacked_hedging_findings(path_label, source))
+        findings.extend(overused_safe_word_findings(path_label, source))
     findings.extend(
         aggregate_findings(
             path_label,

@@ -26,6 +26,7 @@ from prose_lint import read_docx, scan  # noqa: E402
 PROFILES = ("ordinary", "formal-preprinted", "formal-digital", "minutes")
 SEAL_MODES = ("stamped", "unstamped")
 PAGE_NUMBER_MODES = ("auto", "standard", "center", "none")
+TABLE_STYLES = ("grid", "three-line")
 
 # Exact GB/T 9704-2012 dimensions in twips (1 mm = 1440 / 25.4 twips)
 def mm_to_twips(mm: float) -> int:
@@ -90,6 +91,28 @@ COMPOSITE_NOTICE_TITLE_RE = re.compile(r"(?:印发|转发|批转).{1,80}(?:的�
 APPENDED_LABEL_RE = re.compile(r"^附件(?:\s*\d+)?$")
 JOINT_ATT_DOC_SUFFIX_RE = re.compile(r"(?:清单|台账|明细|汇总表|方案|办法|规定|细则|目录|模板|指南|指引|说明|报告|通知)$")
 MD_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{1,}:?\s*\|)+\s*:?-{1,}:?\s*\|?\s*$")
+MD_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+TABLE_CAPTION_RE = re.compile(r"^(?:附?表\s*[\d一二三四五六七八九十]+|表[：:])")
+TABLE_UNIT_LINE_RE = re.compile(r"^单位[：:]\s*\S.{0,24}$")
+TABLE_FOOTNOTE_RE = re.compile(r"^(?:注(?:\d+)?|备注)[：:]")
+_TBL_SEQ_HDR_RE = re.compile(r"^(?:序号|编号|项次|代码|年份|年度|期号|组别|批次)$")
+_TBL_SUMMARY_RE = re.compile(
+    r"^(?:(?:全[省市区县镇]|项目|年度|总)?(?:合\s*计|总\s*计|小\s*计|分\s*计|汇\s*总)|平均|均值)"
+    r"(?:[（(][^）)]{1,12}[）)])?[：:]?$"
+)
+_TBL_PLACEHOLDER_RE = re.compile(r"^(?:[—\-–/]+|无|略|空)$")
+_TBL_NUMERIC_RE = re.compile(
+    r"^(?:(?:约|不低于|不超过|不少于|不高于|高于|低于|大于|小于)?[≤≥<>±~≈+\-−–]?"
+    r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?[%％]?"
+    r"(?:\s*[—\-–~～]\s*[+\-−–]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)?"
+    r"(?:\s*(?:%|％|万元|亿元|千元|元|个百分点|百分点|万人次|万人|万户|万家|万件|万平方米|平方米|㎡|"
+    r"万千瓦时|千瓦时|kWh|MWh|GWh|MW|kW|TB|GB|PB|℃|MPa|台|套|个|处|项|条|件|家|户|人|人次|天|日|小时|分钟|部|座|辆|张|亩|公里|吨|公斤))?"
+    r"|[—\-–/]+)$"
+)
+_TBL_DATE_RE = re.compile(r"^\d{4}年\d{1,2}月\d{1,2}日前?$")
+_TBL_DOCNO_RE = re.compile(r"^[\u4e00-\u9fff]{1,10}〔\d{4}〕\d+号$")
+_TBL_HDR_PAREN_RE = re.compile(r"\(([^()]{1,12})\)")
+_TBL_HDR_UNIT_SPLIT_RE = re.compile(r"^(.{1,12}?)(（[^（）]{1,8}）)$")
 
 
 def _rpr(
@@ -141,6 +164,7 @@ def _p(
     first_line_chars: int = 0,
     left_chars: int = 0,
     right_chars: int = 0,
+    right_twips: int = 0,
     hanging_chars: int = 0,
     char_twips: float = 3.2,
     emit_char_units: bool = True,
@@ -174,6 +198,8 @@ def _p(
     if right_chars:
         tw = round(right_chars * char_twips)
         ind_attrs.append(f'w:rightChars="{right_chars}" w:right="{tw}"' if use_char_units else f'w:right="{tw}"')
+    elif right_twips:
+        ind_attrs.append(f'w:right="{right_twips}"')
     if first_line_chars:
         tw = round(first_line_chars * char_twips)
         ind_attrs.append(f'w:firstLineChars="{first_line_chars}" w:firstLine="{tw}"' if use_char_units else f'w:firstLine="{tw}"')
@@ -352,26 +378,28 @@ def _split_md_table_row(line: str) -> list[str]:
             cur.append("|")
             i += 2
         elif s[i] == "|":
-            cells.append("".join(cur).strip())
+            cells.append(MD_BR_RE.sub("\n", "".join(cur).strip()))
             cur = []
             i += 1
         else:
             cur.append(s[i])
             i += 1
-    cells.append("".join(cur).strip())
+    cells.append(MD_BR_RE.sub("\n", "".join(cur).strip()))
     return cells
 
 
-def _parse_md_table_aligns(sep_line: str) -> list[str]:
-    aligns: list[str] = []
+def _parse_md_table_aligns(sep_line: str) -> list[str | None]:
+    aligns: list[str | None] = []
     for cell in _split_md_table_row(sep_line):
         c = cell.strip()
         if c.startswith(":") and c.endswith(":"):
             aligns.append("center")
         elif c.endswith(":"):
             aligns.append("right")
-        else:
+        elif c.startswith(":"):
             aligns.append("left")
+        else:
+            aligns.append(None)
     return aligns
 
 
@@ -751,36 +779,94 @@ def _runs_from_inline_md(text: str, font_name: str, size_half_pt: int, *, base_b
     return "".join(parts) if parts else _run(text, font_name, size_half_pt, bold=base_bold)
 
 
-def _render_markdown_table(tbl_data: dict) -> str:
-    """Render a Markdown pipe table as a clean GB/T 9704 156mm fixed-width OOXML table."""
-    headers: list[str] = tbl_data["headers"]
-    aligns: list[str] = tbl_data["aligns"]
+def _normalize_cjk_header_parens(text: str) -> str:
+    """Normalize half-width unit parentheses like `(万元)`/`(%)` in CJK headers to full-width `（...）`."""
+    if "(" not in text or not re.search(r"[\u4e00-\u9fff]", text):
+        return text
+
+    def _repl(m: re.Match[str]) -> str:
+        inner = m.group(1)
+        return f"（{inner}）" if re.search(r"[\u4e00-\u9fff%％]", inner) else m.group(0)
+
+    return _TBL_HDR_PAREN_RE.sub(_repl, text)
+
+
+def _table_font_size_and_pad(ncols: int) -> tuple[int, int]:
+    if ncols >= 8:
+        return 20, 120  # 五号(10pt), left 60 + right 60 dxa
+    if ncols >= 4:
+        return 24, 220  # 小四号(12pt), left 110 + right 110 dxa
+    return 28, 220  # 四号(14pt) for 2-3 col tables
+
+
+def _is_table_summary_row(row: list[str], *, first_col_is_seq: bool = False) -> bool:
+    if not row:
+        return False
+    c0 = _strip_inline_bold_markers(row[0]).strip()
+    if _TBL_SUMMARY_RE.match(c0):
+        return True
+    if len(row) >= 2 and (not c0 or _TBL_PLACEHOLDER_RE.fullmatch(c0) or c0.isdigit() or first_col_is_seq):
+        c1 = _strip_inline_bold_markers(row[1]).strip()
+        if _TBL_SUMMARY_RE.match(c1):
+            return True
+    return False
+
+
+def _render_markdown_table(tbl_data: dict, *, table_style: str = "grid", keep_with_footnote: bool = False) -> str:
+    """Render a Markdown pipe table as a clean GB/T 9704 156mm fixed-width OOXML table (`grid` or `three-line`)."""
+    headers: list[str] = [_normalize_cjk_header_parens(h) for h in tbl_data["headers"]]
+    raw_aligns: list[str | None] = list(tbl_data.get("aligns") or [])
     rows: list[list[str]] = tbl_data["rows"]
     ncols = max(1, len(headers))
-    if ncols >= 8:
-        sz = 20  # 五号(10pt) for extra-wide tables
-        cell_lr_pad = 120  # left 60 + right 60 dxa
-    elif ncols >= 4:
-        sz = 24  # 小四号(12pt) for dense tables
-        cell_lr_pad = 220  # left 110 + right 110 dxa
-    else:
-        sz = 28  # 四号(14pt) for 2-3 col tables
-        cell_lr_pad = 220
+    is_three_line = table_style == "three-line"
+    sz, cell_lr_pad = _table_font_size_and_pad(ncols)
     char_tw = sz * 10
+    line_tw = 320 if sz <= 20 else (360 if sz <= 24 else 400)
+
+    def _max_line_w(cell_txt: str) -> float:
+        clean = _strip_inline_bold_markers(cell_txt)
+        segs = clean.splitlines() or [clean]
+        return max((_display_width_chars(seg.strip()) for seg in segs), default=0.0)
+
     col_weights: list[float] = []
     col_mins: list[int] = []
     col_floor_chars: list[float] = []
+    col_samples: list[list[str]] = [[] for _ in range(ncols)]
+    for r in rows:
+        for c_i in range(min(ncols, len(r))):
+            val_s = _strip_inline_bold_markers(r[c_i]).strip()
+            if val_s:
+                col_samples[c_i].append(val_s)
+
     for c_idx in range(ncols):
-        hdr_w = _display_width_chars(_strip_inline_bold_markers(headers[c_idx]))
-        data_ws = [_display_width_chars(_strip_inline_bold_markers(r[c_idx])) for r in rows if c_idx < len(r)]
+        hdr_clean = _strip_inline_bold_markers(headers[c_idx]).strip()
+        hdr_w = _max_line_w(hdr_clean)
+        data_ws = [_max_line_w(r[c_idx]) for r in rows if c_idx < len(r)]
         max_data_w = max(data_ws) if data_ws else 0.0
+        vals = [v for v in col_samples[c_idx] if not _TBL_PLACEHOLDER_RE.fullmatch(v)]
+        is_date_or_docno = bool(vals) and (
+            sum(1 for v in vals if _TBL_DATE_RE.match(v)) * 5 >= len(vals) * 4
+            or sum(1 for v in vals if _TBL_DOCNO_RE.match(v)) * 5 >= len(vals) * 4
+        )
+        m_hu = _TBL_HDR_UNIT_SPLIT_RE.match(hdr_clean)
         # Compact 2-line header estimate for narrow numeric/code columns so prose/notes columns get ample width
-        if max_data_w <= 3.5 and hdr_w > max_data_w + 1.5:
-            max_w = max(max_data_w + 0.8, hdr_w * 0.62)
-            floor_c = min(max(max_data_w + 0.4, min(hdr_w * 0.55, 3.6)), 4.0)
+        if max_data_w <= 4.5 and hdr_w > max_data_w + 1.5:
+            if m_hu:
+                two_u = max(_display_width_chars(m_hu.group(1)), _display_width_chars(m_hu.group(2))) + 0.35
+                max_w = max(max_data_w + 0.6, min(hdr_w, two_u))
+                floor_c = min(max(max_data_w + 0.3, min(two_u, 4.2)), 4.6)
+            else:
+                max_w = max(max_data_w + 0.8, hdr_w * 0.62)
+                floor_c = min(max(max_data_w + 0.4, min(hdr_w * 0.55, 3.6)), 4.0)
+        elif is_date_or_docno and ncols <= 7:
+            max_w = max(hdr_w, max_data_w)
+            floor_c = min(max_data_w + 0.4, 9.5 if ncols <= 5 else 7.2)
         else:
             max_w = max(hdr_w, max_data_w)
-            floor_c = min(max(max_data_w, min(hdr_w, 4.0)), 4.5)
+            floor_c = min(max(max_data_w, min(hdr_w, 4.5)), 4.6)
+        # Protect short headers (<=4.5 ems) from single-char orphan wraps
+        if 0.0 < hdr_w <= 4.5 and ncols <= 7:
+            floor_c = max(floor_c, hdr_w + 0.25)
         # Dampen long prose columns (>7 chars) gently so narrow label columns stay single-line while notes keep breathing room
         eff_w = max(3.5, min(max_w, 7.0) + (max(0.0, max_w - 7.0) ** 0.88))
         col_weights.append(eff_w)
@@ -809,48 +895,187 @@ def _render_markdown_table(tbl_data: dict) -> str:
         for k in range(abs(diff)):
             col_widths[order[k % ncols]] += step
 
+    # Resolve column alignments: explicit Markdown colons > semantic auto-inference (seq center, numeric right, short/date center, prose left)
+    first_col_is_seq = bool(
+        _TBL_SEQ_HDR_RE.match(_strip_inline_bold_markers(headers[0]).strip())
+        or (col_samples[0] and all(v.isdigit() and len(v) <= 3 for v in col_samples[0] if not _TBL_SUMMARY_RE.match(v) and not _TBL_PLACEHOLDER_RE.fullmatch(v)))
+    )
+    resolved_aligns: list[str] = []
+    for c_idx in range(ncols):
+        exp_a = raw_aligns[c_idx] if c_idx < len(raw_aligns) else None
+        if exp_a in {"left", "center", "right"}:
+            resolved_aligns.append(exp_a)
+            continue
+        vals = col_samples[c_idx]
+        hdr_s = _strip_inline_bold_markers(headers[c_idx]).strip()
+        if not vals:
+            resolved_aligns.append("left")
+            continue
+        is_seq = bool(_TBL_SEQ_HDR_RE.match(hdr_s)) or (c_idx == 0 and first_col_is_seq)
+        non_ph = [v for v in vals if not _TBL_PLACEHOLDER_RE.fullmatch(v) and not _TBL_SUMMARY_RE.match(v)]
+        is_meta = bool(non_ph) and (
+            sum(1 for v in non_ph if _TBL_DATE_RE.match(v)) * 5 >= len(non_ph) * 4
+            or sum(1 for v in non_ph if _TBL_DOCNO_RE.match(v)) * 5 >= len(non_ph) * 4
+        )
+        num_hits = sum(1 for v in non_ph if _TBL_NUMERIC_RE.match(v) and any(ch.isdigit() for ch in v))
+        is_num_col = bool(non_ph) and (num_hits == len(non_ph) or (num_hits >= 2 and num_hits * 5 >= len(non_ph) * 3))
+        if is_seq:
+            resolved_aligns.append("center")
+        elif is_num_col:
+            resolved_aligns.append("right")
+        elif is_meta or (non_ph and all(_display_width_chars(v) <= 5.5 and "\n" not in v for v in non_ph)):
+            resolved_aligns.append("center")
+        else:
+            resolved_aligns.append("left")
+
     lr_each = cell_lr_pad // 2
 
-    def _cell(txt: str, width: int, jc: str, *, header: bool = False, bold: bool = False) -> str:
-        shd = '<w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/>' if header else ""
-        runs = _runs_from_inline_md(txt, FONT_BODY, sz, base_bold=(header or bold))
-        p = _p(runs, jc=jc, line_twips=360, line_rule="atLeast", before=40, after=40)
-        return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{shd}<w:vAlign w:val="center"/></w:tcPr>{p}</w:tc>'
+    def _three_line_tc_bdr(*, is_hdr: bool, is_last: bool, is_sum: bool) -> str:
+        top_b = (
+            '<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
+            if is_hdr
+            else ('<w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/>' if is_sum else '<w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>')
+        )
+        bot_b = (
+            '<w:bottom w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
+            if is_last
+            else ('<w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/>' if is_hdr else '<w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>')
+        )
+        return (
+            f"<w:tcBorders>{top_b}"
+            '<w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+            f"{bot_b}"
+            '<w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/></w:tcBorders>'
+        )
+
+    def _cell(
+        txt: str,
+        width: int,
+        jc: str,
+        *,
+        header: bool = False,
+        bold: bool = False,
+        is_summary: bool = False,
+        is_last_row: bool = False,
+        keep_next: bool = False,
+    ) -> str:
+        if is_three_line:
+            shd = ""
+            tc_bdr = _three_line_tc_bdr(is_hdr=header, is_last=is_last_row, is_sum=is_summary)
+        else:
+            shd = (
+                '<w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/>'
+                if header
+                else ('<w:shd w:val="clear" w:color="auto" w:fill="F7F7F7"/>' if is_summary else "")
+            )
+            tc_bdr = (
+                '<w:tcBorders><w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/></w:tcBorders>'
+                if header
+                else ('<w:tcBorders><w:top w:val="single" w:sz="6" w:space="0" w:color="000000"/></w:tcBorders>' if is_summary else "")
+            )
+        cell_txt = txt
+        if header and "\n" not in cell_txt:
+            m_hu = _TBL_HDR_UNIT_SPLIT_RE.match(cell_txt.strip())
+            if m_hu and _display_width_chars(cell_txt.strip()) * char_tw > (width - cell_lr_pad - 20):
+                cell_txt = f"{m_hu.group(1)}\n{m_hu.group(2)}"
+        font_use = FONT_H1 if (header or is_summary) else FONT_BODY
+        r_pad = 40 if (jc == "right" and not header) else 0
+        segs = cell_txt.splitlines() or [""]
+        ps = "".join(
+            _p(
+                _runs_from_inline_md(seg, font_use, sz, base_bold=(header or bold)),
+                jc=jc,
+                line_twips=line_tw,
+                line_rule="atLeast",
+                before=35 if s_i == 0 else 0,
+                after=35 if s_i == len(segs) - 1 else 0,
+                right_twips=r_pad,
+                keep_next=keep_next,
+            )
+            for s_i, seg in enumerate(segs)
+        )
+        return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{tc_bdr}{shd}<w:vAlign w:val="center"/></w:tcPr>{ps}</w:tc>'
+
+    # Estimate visual lines to decide compact-table keep-together
+    est_lines = 1.5
+    for r in rows:
+        max_rl = 1
+        for c_i in range(min(ncols, len(r))):
+            usable = max(1.5, (col_widths[c_i] - cell_lr_pad) / max(char_tw, 1))
+            segs = _strip_inline_bold_markers(r[c_i]).splitlines() or [""]
+            wl = sum(max(1, math.ceil(_display_width_chars(s) / usable)) for s in segs)
+            max_rl = max(max_rl, wl)
+        est_lines += max_rl
+    keep_compact = len(rows) <= 5 and est_lines <= 9.5
+    last_is_summary = bool(rows) and _is_table_summary_row(rows[-1], first_col_is_seq=first_col_is_seq)
 
     grid_xml = "".join(f'<w:gridCol w:w="{w}"/>' for w in col_widths)
     tr_parts: list[str] = []
+    hdr_kn = bool(rows) or keep_with_footnote
     hdr_cells = "".join(
-        _cell(headers[i], col_widths[i], "center", header=True) for i in range(ncols)
+        _cell(headers[i], col_widths[i], "center", header=True, is_last_row=(not rows), keep_next=hdr_kn)
+        for i in range(ncols)
     )
     tr_parts.append(f"<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>{hdr_cells}</w:tr>")
-    for r in rows:
-        first_clean = _strip_inline_bold_markers(r[0]).strip() if r else ""
-        is_summary_row = first_clean in {"合计", "总计", "小计"}
-        row_cells = "".join(
-            _cell(
-                r[i] if i < len(r) else "",
-                col_widths[i],
-                "center" if (is_summary_row and _strip_inline_bold_markers(r[i] if i < len(r) else "").strip() in {"—", "-", "--"}) else (aligns[i] if i < len(aligns) else "center"),
-                header=False,
-                bold=is_summary_row,
+    n_rows = len(rows)
+    for r_i, r in enumerate(rows):
+        is_summary_row = _is_table_summary_row(r, first_col_is_seq=first_col_is_seq)
+        is_last = r_i == n_rows - 1
+        row_kn = (keep_compact and not is_last) or (last_is_summary and r_i == n_rows - 2) or (keep_with_footnote and is_last)
+        row_cells_parts: list[str] = []
+        for i in range(ncols):
+            raw_v = r[i] if i < len(r) else ""
+            clean_v = _strip_inline_bold_markers(raw_v).strip()
+            base_jc = resolved_aligns[i] if i < len(resolved_aligns) else "left"
+            if _TBL_PLACEHOLDER_RE.fullmatch(clean_v):
+                cell_jc = "center"
+            elif clean_v and base_jc == "right" and not _TBL_NUMERIC_RE.match(clean_v):
+                cell_jc = "center" if _display_width_chars(clean_v) <= 5.5 else "left"
+            else:
+                cell_jc = base_jc
+            row_cells_parts.append(
+                _cell(
+                    raw_v,
+                    col_widths[i],
+                    cell_jc,
+                    header=False,
+                    bold=is_summary_row,
+                    is_summary=is_summary_row,
+                    is_last_row=is_last,
+                    keep_next=row_kn,
+                )
             )
-            for i in range(ncols)
+        tr_parts.append(f"<w:tr><w:trPr><w:cantSplit/></w:trPr>{''.join(row_cells_parts)}</w:tr>")
+
+    if is_three_line:
+        tbl_borders = (
+            '<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
+            '<w:bottom w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
+            '<w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+            '<w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+            '<w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+            '<w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
         )
-        tr_parts.append(f"<w:tr><w:trPr><w:cantSplit/></w:trPr>{row_cells}</w:tr>")
+        tbl_cap = '<w:tblCaption w:val="GBT9704_THREE_LINE"/>'
+    else:
+        tbl_borders = (
+            '<w:top w:val="single" w:sz="8" w:space="0" w:color="000000"/>'
+            '<w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/>'
+            '<w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
+            '<w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
+            '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
+            '<w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
+        )
+        tbl_cap = ""
 
     return (
         "<w:tbl><w:tblPr>"
         f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/>'
-        "<w:tblBorders>"
-        '<w:top w:val="single" w:sz="8" w:space="0" w:color="000000"/>'
-        '<w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/>'
-        '<w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
-        '<w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
-        '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
-        '<w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
-        "</w:tblBorders>"
+        '<w:jc w:val="center"/>'
+        f"<w:tblBorders>{tbl_borders}</w:tblBorders>"
         '<w:tblLayout w:type="fixed"/>'
         f'<w:tblCellMar><w:top w:w="70" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:left w:w="{lr_each}" w:type="dxa"/><w:right w:w="{lr_each}" w:type="dxa"/></w:tblCellMar>'
+        f"{tbl_cap}"
         "</w:tblPr>"
         f"<w:tblGrid>{grid_xml}</w:tblGrid>"
         f"{''.join(tr_parts)}</w:tbl>"
@@ -903,10 +1128,11 @@ def _render_inline_heading_or_body(
     after: int = 0,
     extra_keep_next: bool = False,
     in_article_doc: bool = False,
+    table_style: str = "grid",
 ) -> str:
     """Render GB/T 9704 headings, tables, and paragraphs accurately using native Heading1-4 styles."""
     if kind == "table" and isinstance(payload, dict):
-        return _render_markdown_table(payload)
+        return _render_markdown_table(payload, table_style=table_style)
     text = str(payload)
     if kind == "chapter":
         return _p(_run(text, FONT_H1, 32), jc="center", before=max(120, before), after=max(80, after), style_id="Heading1", outline_lvl=0, keep_next=True)
@@ -1084,6 +1310,7 @@ def build_docx(
     print_date: str | None = None,
     seal_mode: str = "stamped",
     page_numbers: str = "auto",
+    table_style: str = "grid",
     letterhead_reserve_mm: float = 72.0,
     colophon_separate_page: bool = False,
     overwrite: bool = False,
@@ -1095,6 +1322,8 @@ def build_docx(
         raise ValueError(f"unsupported seal_mode: {seal_mode}")
     if page_numbers not in PAGE_NUMBER_MODES:
         raise ValueError(f"unsupported page_numbers: {page_numbers}")
+    if table_style not in TABLE_STYLES:
+        raise ValueError(f"unsupported table_style: {table_style}")
     if output_path.exists() and not overwrite:
         raise FileExistsError(f"目标文件已存在（如需覆盖请显式传 --overwrite）: {output_path}")
 
@@ -1208,32 +1437,138 @@ def build_docx(
     has_signoff = bool(sign_units or sign_date)
     body_items = parsed["body_items"]
     in_article_doc = any(k == "article" for k, _ in body_items)
-    heading_count = 0
-    for b_idx, (kind, text) in enumerate(body_items):
-        if _item_has_outline(kind, text, in_article_doc=in_article_doc):
-            heading_count += 1
-        prev_is_table = b_idx > 0 and body_items[b_idx - 1][0] == "table"
-        next_is_table = b_idx + 1 < len(body_items) and body_items[b_idx + 1][0] == "table"
-        if kind == "attendance" and b_idx > 0 and body_items[b_idx - 1][0] != "attendance":
-            blocks.append(_blank_p(keep_next=True))
-        next_is_attendance = b_idx + 1 < len(body_items) and body_items[b_idx + 1][0] == "attendance"
-        is_last_short_before_signoff = (
-            b_idx == len(body_items) - 1
-            and kind != "table"
-            and has_signoff
-            and not parsed["attachments"]
-            and len(str(text)) <= 120
-        )
-        blocks.append(
-            _render_inline_heading_or_body(
-                kind,
-                text,
-                before=160 if prev_is_table else 0,
-                after=140 if next_is_table else 0,
-                extra_keep_next=(next_is_table or is_last_short_before_signoff or (kind == "attendance" and next_is_attendance)),
-                in_article_doc=in_article_doc,
+    def _render_body_sequence(
+        items_seq: list[tuple[str, object]],
+        *,
+        seq_in_article: bool,
+        allow_signoff_bind: bool = False,
+    ) -> int:
+        added_headings = 0
+        n_items = len(items_seq)
+        for s_idx, (kind, text) in enumerate(items_seq):
+            if _item_has_outline(kind, text, in_article_doc=seq_in_article):
+                added_headings += 1
+            prev_item = items_seq[s_idx - 1] if s_idx > 0 else None
+            next_item = items_seq[s_idx + 1] if s_idx + 1 < n_items else None
+            next2_item = items_seq[s_idx + 2] if s_idx + 2 < n_items else None
+            prev_is_table = prev_item is not None and prev_item[0] == "table"
+            next_is_table = next_item is not None and next_item[0] == "table"
+            if kind == "table" and isinstance(text, dict):
+                n_cols_w = len(text.get("headers") or [])
+                if n_cols_w >= 6:
+                    warnings.append(
+                        f"正文中嵌入了 {n_cols_w} 列宽表（≥6列），建议按 GB/T 9704 §8 移作另面横排附件或精简列数以保证阅读清晰度"
+                    )
+                next_is_tbl_footnote = (
+                    next_item is not None
+                    and next_item[0] == "body"
+                    and bool(TABLE_FOOTNOTE_RE.match(str(next_item[1]).strip()))
+                )
+                blocks.append(
+                    _render_markdown_table(
+                        text,
+                        table_style=table_style,
+                        keep_with_footnote=next_is_tbl_footnote,
+                    )
+                )
+                continue
+
+            txt_s = str(text).strip()
+            next_is_unit_before_tbl = (
+                next_item is not None
+                and next_item[0] == "body"
+                and next2_item is not None
+                and next2_item[0] == "table"
+                and bool(TABLE_UNIT_LINE_RE.match(str(next_item[1]).strip()))
             )
-        )
+            is_tbl_caption = (
+                kind in {"body", "h2", "h3", "h4"}
+                and (next_is_table or next_is_unit_before_tbl)
+                and len(txt_s) <= 44
+                and bool(TABLE_CAPTION_RE.match(txt_s))
+            )
+            is_tbl_unit = (
+                kind == "body"
+                and next_is_table
+                and bool(TABLE_UNIT_LINE_RE.match(txt_s))
+            )
+            is_tbl_footnote = (
+                kind == "body"
+                and prev_is_table
+                and bool(TABLE_FOOTNOTE_RE.match(txt_s))
+            )
+
+            if is_tbl_caption:
+                blocks.append(
+                    _p(
+                        _run(txt_s, FONT_H1, 28, bold=True),
+                        jc="center",
+                        line_twips=420,
+                        before=140,
+                        after=40 if next_is_unit_before_tbl else 80,
+                        keep_next=True,
+                    )
+                )
+                continue
+            if is_tbl_unit:
+                next_tbl_cols = len(next_item[1].get("headers") or []) if (next_item and isinstance(next_item[1], dict)) else 4
+                u_sz, _ = _table_font_size_and_pad(max(1, next_tbl_cols))
+                prev_was_cap = (
+                    prev_item is not None
+                    and prev_item[0] in {"body", "h2", "h3", "h4"}
+                    and len(str(prev_item[1]).strip()) <= 44
+                    and bool(TABLE_CAPTION_RE.match(str(prev_item[1]).strip()))
+                )
+                blocks.append(
+                    _p(
+                        _run(txt_s, FONT_BODY, u_sz),
+                        jc="right",
+                        line_twips=320,
+                        before=0 if prev_was_cap else 80,
+                        after=40,
+                        keep_next=True,
+                    )
+                )
+                continue
+            if is_tbl_footnote:
+                prev_tbl_cols = len(prev_item[1].get("headers") or []) if (prev_item and isinstance(prev_item[1], dict)) else 4
+                fn_sz = 24 if prev_tbl_cols >= 4 else 28
+                fn_lt = 360 if prev_tbl_cols >= 4 else 420
+                blocks.append(
+                    _p(
+                        _run(txt_s, FONT_BODY, fn_sz),
+                        jc="both",
+                        line_twips=fn_lt,
+                        before=60,
+                        after=120,
+                    )
+                )
+                continue
+
+            if kind == "attendance" and s_idx > 0 and items_seq[s_idx - 1][0] != "attendance":
+                blocks.append(_blank_p(keep_next=True))
+            next_is_attendance = next_item is not None and next_item[0] == "attendance"
+            is_last_short_before_signoff = (
+                allow_signoff_bind
+                and s_idx == n_items - 1
+                and has_signoff
+                and not parsed["attachments"]
+                and len(txt_s) <= 120
+            )
+            blocks.append(
+                _render_inline_heading_or_body(
+                    kind,
+                    text,
+                    before=160 if prev_is_table else 0,
+                    after=140 if next_is_table else 0,
+                    extra_keep_next=(next_is_table or is_last_short_before_signoff or (kind == "attendance" and next_is_attendance)),
+                    in_article_doc=seq_in_article,
+                    table_style=table_style,
+                )
+            )
+        return added_headings
+
+    heading_count = _render_body_sequence(body_items, seq_in_article=in_article_doc, allow_signoff_bind=True)
 
     # 5. Attachments Note (国标：正文下空一行，左空二字，多件悬挂对齐，纯 twips 保障 Word/WPS/LibreOffice 一致)
     if parsed["attachments"]:
@@ -1400,21 +1735,7 @@ def build_docx(
         blocks.append(_blank_p())
         app_items = app_doc["body_items"]
         app_in_article = any(k == "article" for k, _ in app_items)
-        for ab_idx, (akind, atext) in enumerate(app_items):
-            if _item_has_outline(akind, atext, in_article_doc=app_in_article):
-                heading_count += 1
-            prev_t = ab_idx > 0 and app_items[ab_idx - 1][0] == "table"
-            next_t = ab_idx + 1 < len(app_items) and app_items[ab_idx + 1][0] == "table"
-            blocks.append(
-                _render_inline_heading_or_body(
-                    akind,
-                    atext,
-                    before=160 if prev_t else 0,
-                    after=140 if next_t else 0,
-                    extra_keep_next=next_t,
-                    in_article_doc=app_in_article,
-                )
-            )
+        heading_count += _render_body_sequence(app_items, seq_in_article=app_in_article, allow_signoff_bind=False)
         if app_doc.get("attachments"):
             blocks.append(_blank_p(keep_next=True))
             for att_line in app_doc["attachments"]:
@@ -1637,6 +1958,7 @@ def build_docx(
         "profile": profile,
         "seal_mode": seal_mode,
         "page_numbers": effective_pn,
+        "table_style": table_style,
         "mirror_margins": is_formal,
         "title": parsed["title"],
         "title_lines": title_lines,
@@ -1809,6 +2131,58 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
     if profile == "formal-digital":
         checks.append(("digital-redhead-present", f'w:val="{RED_HEX}"' in doc_xml or 'w:val="FF0000"' in doc_xml, "电子红头含红色要素"))
 
+    # Data table structural, grid-closure, shading, and pagination checks
+    data_tbls = 0
+    data_tbls_ok = 0
+    for tbl in doc_root.iter(_w("tbl")):
+        cap_el = tbl.find(f"{_w('tblPr')}/{_w('tblCaption')}")
+        cap_val = cap_el.get(_w("val")) if cap_el is not None else ""
+        tbl_bdr = tbl.find(f"{_w('tblPr')}/{_w('tblBorders')}")
+        has_outer_v = False
+        if tbl_bdr is not None:
+            for side in ("left", "right"):
+                sb = tbl_bdr.find(_w(side))
+                if sb is not None and (sb.get(_w("val")) or "none") not in {"none", "nil"}:
+                    has_outer_v = True
+                    break
+        if not has_outer_v and cap_val != "GBT9704_THREE_LINE":
+            continue
+        data_tbls += 1
+        tw_el = tbl.find(f"{_w('tblPr')}/{_w('tblW')}")
+        tw = int(tw_el.get(_w("w"), "0")) if tw_el is not None and (tw_el.get(_w("w")) or "").isdigit() else 0
+        gcols = [int(c.get(_w("w"), "0")) for c in tbl.findall(f"{_w('tblGrid')}/{_w('gridCol')}") if (c.get(_w("w")) or "").isdigit()]
+        rows = tbl.findall(_w("tr"))
+        has_mar = tbl.find(f"{_w('tblPr')}/{_w('tblCellMar')}") is not None
+        cant_split_ok = bool(rows) and all(r.find(f"{_w('trPr')}/{_w('cantSplit')}") is not None for r in rows)
+        hdr_ok = len(rows) <= 1 or rows[0].find(f"{_w('trPr')}/{_w('tblHeader')}") is not None
+        width_ok = tw > 0 and bool(gcols) and all(w >= 180 for w in gcols) and abs(sum(gcols) - tw) <= 10
+        # OOXML grid closure: each row's sum of gridSpan (default 1) must match len(gridCol)
+        grid_closed = bool(gcols) and all(
+            sum(
+                int(tc.find(f"{_w('tcPr')}/{_w('gridSpan')}").get(_w("val"), "1"))
+                if tc.find(f"{_w('tcPr')}/{_w('gridSpan')}") is not None
+                and (tc.find(f"{_w('tcPr')}/{_w('gridSpan')}").get(_w("val")) or "").isdigit()
+                else 1
+                for tc in r.findall(_w("tc"))
+            )
+            == len(gcols)
+            for r in rows
+        )
+        no_solid_shd = all(
+            (shd.get(_w("val")) or "").lower() != "solid"
+            for shd in tbl.iter(_w("shd"))
+        )
+        if has_mar and cant_split_ok and hdr_ok and width_ok and grid_closed and no_solid_shd:
+            data_tbls_ok += 1
+    if data_tbls > 0:
+        checks.append(
+            (
+                "data-tables-valid",
+                data_tbls_ok == data_tbls,
+                f"数据表格具备定宽网格闭合、内边距、跨页表头与防劈裂（{data_tbls_ok}/{data_tbls}）",
+            )
+        )
+
     failed = [name for name, ok, _ in checks if not ok]
     return {
         "ok": len(failed) == 0,
@@ -1925,6 +2299,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--print-date", help="版记印发日期（如“2026年11月22日”，可选）。")
     parser.add_argument("--seal-mode", choices=SEAL_MODES, default="stamped")
     parser.add_argument("--page-numbers", choices=PAGE_NUMBER_MODES, default="auto")
+    parser.add_argument("--table-style", choices=TABLE_STYLES, default="grid", help="数据表格样式：grid（公文全网格，默认）或 three-line（三线表，适合调研/可研报告）。")
     parser.add_argument("--letterhead-reserve-mm", type=float, default=72.0, help="formal-preprinted 首面预留红头高度（毫米，默认 72）。")
     parser.add_argument("--colophon-separate-page", action="store_true", help="将版记独立分节排于末页且不编页码（符合 GB/T 9704 §7.4）。")
     parser.add_argument("--overwrite", action="store_true", help="允许覆盖已存在的输出文件。")
@@ -1954,6 +2329,7 @@ def main(argv: list[str] | None = None) -> int:
             print_date=args.print_date,
             seal_mode=args.seal_mode,
             page_numbers=args.page_numbers,
+            table_style=args.table_style,
             letterhead_reserve_mm=args.letterhead_reserve_mm,
             colophon_separate_page=args.colophon_separate_page,
             overwrite=args.overwrite,

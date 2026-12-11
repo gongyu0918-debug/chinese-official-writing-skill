@@ -49,7 +49,7 @@
 ## 五、DOCX 确定性生成、协同排版与保真操作
 
 - **与排版专项技能协同**：若宿主环境已安装 `chinese-document-formatting`（公文排版与真实渲染核页技能），且任务涉及复杂红头模板复刻、多附文合排或要求 LibreOffice/WPS 实际视觉分页验收时，由本技能先定稿并核准正文事实，再移交 `chinese-document-formatting` 执行精细排版与分页核验；其余常规或无外部依赖场景直接调用本技能内置脚本出件。
-- **从纯文本/草稿直接生成规范公文 `.docx`**：直接调用内置零依赖脚本 `scripts/build_docx.py`（自动配置 A4、国标边距、方正小标宋/仿宋_GB2312/黑体/楷体_GB2312 与 Times New Roman 双字体、28 磅固定行距、梯形/菱形断行、Markdown 管道表转原生表、联合落款/联系人识别、`Heading1-4` 大纲、附件及落款防拆页、纪要专排、镜像边距与奇偶一字线页码）：
+- **从纯文本/草稿直接生成规范公文 `.docx`**：直接调用内置零依赖脚本 `scripts/build_docx.py`（自动配置 A4、国标边距、方正小标宋/仿宋_GB2312/黑体/楷体_GB2312 与 Times New Roman 双字体、28 磅固定行距、梯形/菱形断行、Markdown 管道表转原生表〔支持 `<br>` 多行单元格、数值自动右对齐、居中表题/右对齐单位行/紧排表注、小表防拆页与 `--table-style grid|three-line` 三线表，制表决策与 `.xlsx`/`.csv` 报表体检见 `references/table-and-data.md`〕、联合落款/联系人识别、`Heading1-4` 大纲、附件及落款防拆页、纪要专排、镜像边距与奇偶一字线页码）：
   - 普通正式稿：`python3 -B -X utf8 "<Skill目录>/scripts/build_docx.py" --input - --output "<输出.docx>" --profile ordinary`
   - 预印红头纸套打（首面留白 72mm）：`--profile formal-preprinted --doc-no "××发〔2026〕1号"`（上行加 `--signer "姓名"`，不盖章加 `--seal-mode unstamped`）
   - 完整电子红头（仅明确要求时）：`--profile formal-digital --org "××市人民政府文件" --doc-no "××发〔2026〕1号"`（需版记加 `--cc`/`--print-org`/`--print-date`/`--colophon-separate-page`）；纪要用 `--profile minutes`。
