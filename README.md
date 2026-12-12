@@ -1,8 +1,8 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.3.0-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.0)
-[![ClawHub downloads: 13,829](https://img.shields.io/badge/ClawHub%20downloads-13%2C829-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 566,609](https://img.shields.io/badge/SkillHub%20downloads-566%2C609-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![Version](https://img.shields.io/badge/version-2.3.1-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.1)
+[![ClawHub downloads: 13,861](https://img.shields.io/badge/ClawHub%20downloads-13%2C861-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 567,656](https://img.shields.io/badge/SkillHub%20downloads-567%2C656-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 [![WorkBuddy installs: 8.45w](https://img.shields.io/badge/WorkBuddy%20installs-8.45w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -39,20 +39,25 @@
 - **进展报告（直面难点）**：“我想写份老旧小区改造前三季度进展报告，青岚市住房城乡建设局报青岚市人民政府，2026年10月15日落款。需求是计划60个、开工54个、完工28个，难点是管线迁改慢。注意难点放前面，没给的原因别瞎猜。”
 - **会议通知直出**：“帮我写份数字政务推进会通知，青岚市办2026年10月14日发给各区县和有关部门。需求是10月21日上午9:30在行政中心3号会议室开会，分管负责人参会，16日17点前 OA 报回执。注意简明利落，别加考核要求。”
 
-> 不知道怎么开始？直接问一句 **“我想写份请示/通报，该怎么说？”**，我会发你一句极简示例照着说就行（不用传文件）；只想先搭框架说 **“先出参考样稿”**，只审不改说 **“帮我把把关，别改正文”**。
+> 不知道怎么开始？直接问一句 **“我想写份请示/通报，该怎么说？”**，或照着万能三段式直接对 AI 说 **“帮我写一篇 XXX，需求是 XXX，不要写 XXX”**（不用传文件）；只想先搭框架说 **“先出参考样稿”**，只审不改说 **“帮我把把关，别改正文”**。
 
 ## 极速安装
 
 - **WorkBuddy / SkillHub / ClawHub**：点击顶部对应平台徽章，打开商店页一键添加（WorkBuddy 亦可从发布页获取 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.0/chinese-official-writing-2.3.0-workbuddy.zip)）。
-- **GitHub 本地安装**：从 [2.3.0 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.0) 下载并将 `chinese-official-writing` 文件夹放入客户端 Skill 目录（纯文本写审零依赖；装有 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力）。
+- **GitHub 本地安装**：从 [2.3.1 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.1) 下载并将 `chinese-official-writing` 文件夹放入客户端 Skill 目录（纯文本写审零依赖；装有 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力）。
 
-## 进阶需求：WorkBuddy 专业版
+## 进阶需求：中文公文写作专业版（Pro）
 
-日常起草、去 AI 味、发前把关与基础国标 Word 导出，本开源免费版已经完整覆盖；如果你在 WorkBuddy 中高频处理复杂正式公文，可按需选用同作者的 **[「中文公文写作专业版」](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)**（`chinese-official-writing-pro-workbuddy`，目前定价 6 元，一次性买断，无订阅）：
+日常起草、去 AI 味、发前把关与基础国标 Word 导出，本开源免费版已经完整覆盖；如果你高频处理复杂正式公文、需要更完整的机关模板与真字体国标排版，可按你的使用环境选用同作者的专业版：
 
-- **12 套精校国标与机关表单模板**：WorkBuddy 默认直出成品 Word，覆盖联合红头、党政红星、信函、命令、抄告单、签报呈批单与工作简报，按墨迹上缘精校红头距与 28 字/行微缩版心，宽表自动另面 A4 横排。
-- **既有复杂 Word 双路径精修**：支持原壳无损修复图片行距截断与复合页码域，或整件提取图文与合并单元格重排进国标模板。
-- **写前补缺拟设与万字长文六维深审**：写前逐题引导补缺并做字段级拟设披露，长文自动建立事实台账，深度复核跨章矛盾、统计逻辑、现行法规、权威引文与涉政安全。
+- **12 套精校国标与机关表单模板**：覆盖上行文签发人红头、联合红头、党政红星、信函、命令、抄告单、签报呈批单与工作简报，按墨迹上缘精校红头距与 28 字/行微缩版心，宽表自动另面 A4 横排。
+- **既有复杂 Word 精修与国标洗版**：支持无损精修或整件清洗杂乱格式并输出成品 Word、真字体分页 PDF 与原生批注体检稿。
+- **双轮红笔把关与专项深审**：覆盖党建纪检、巡视审计整改、财政预算绩效、信息化招采、突发安全与国企治理等高频专项，强化接稿人视角权责预审与跨段逻辑核验。
+
+| 适用环境 | 获取方式 | 特点与计费 |
+| --- | --- | --- |
+| **通用 Skill 客户端（SkillHub / OpenClaw / Claude Code 等，或本机不想装字体）** | **[中文公文写作 Pro（SkillHub 云端直出版）](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)**<br>`skillhub install official-writing-pro --namespace user_f3d82da7` | 云端直出成品正文 + 12 套国标红头 Word + 真字体分页 PDF，**本机免装字体与 LibreOffice，规则模板云端热更新免重装**；线下引导 0 消耗，新设备免费试 1 次；支持按次应急（写审 1.99 元 / 洗版 0.99 元）或 9.90 元一次开通 30 天 60 次月卡通行证（限 3 台设备，全月静默免反复扫码） |
+| **WorkBuddy 客户端用户** | **[中文公文写作专业版（WorkBuddy）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)**<br>`chinese-official-writing-pro-workbuddy` | WorkBuddy 本地默认直出成品 Word，支持写前逐题补缺、原壳无损精修与万字长文六维深审；定价 6 元，一次性买断、无订阅 |
 
 ![开源免费版与专业版同稿单页排版对比](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.0/demo-free-vs-pro-page1-compare.png)
 
@@ -69,4 +74,4 @@
 
 ---
 
-**使用须知与许可**：本工具仅供文稿起草与核稿辅助，正式报送或公开前须由使用方完成事实、权责、合规与保密审查并承担文稿责任。当前版本 **2.3.0**（1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x)）· [MIT License](LICENSE) · 反馈交流：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)（请先脱敏）。
+**使用须知与许可**：本工具仅供文稿起草与核稿辅助，正式报送或公开前须由使用方完成事实、权责、合规与保密审查并承担文稿责任。当前版本 **2.3.1**（1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x)）· [MIT License](LICENSE) · 反馈交流：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)（请先脱敏）。
