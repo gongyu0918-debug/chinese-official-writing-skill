@@ -86,7 +86,11 @@ POSTSCRIPT_LINE_RE = re.compile(
     r"此件(?:公开|主动公开|依申请公开|不予公开|删减|部分公开|发至|仅发至)[^）)\n]{0,40})\s*[）)]?$"
 )
 TRIAL_NOTICE_EXACT = "文后提示：本稿为拟生成稿件。"
-TRAILING_NOTE_LINE_RE = re.compile(r"^(?:文后提示|提示|待核提示|核对提示)[：:].+")
+# Only strip explicit AI/draft meta postscripts, never citizen/business "提示：代办须出示..." body notices!
+TRAILING_NOTE_LINE_RE = re.compile(
+    r"^(?:(?:文后提示|补充提醒|待核提示|核对提示)[：:].+"
+    r"|提示[：:][^\n]*(?:拟生成|文中[^\n]{0,12}(?:请按实际|待补|待核|请核实|请核对)|【待补|请按实际补齐|供参考试写))"
+)
 COMPOSITE_NOTICE_TITLE_RE = re.compile(r"(?:印发|转发|批转).{1,80}(?:的通知|的函)$")
 APPENDED_LABEL_RE = re.compile(r"^附件(?:\s*\d+)?$")
 JOINT_ATT_DOC_SUFFIX_RE = re.compile(r"(?:清单|台账|明细|汇总表|方案|办法|规定|细则|目录|模板|指南|指引|说明|报告|通知)$")
@@ -409,6 +413,7 @@ def parse_document(
     *,
     profile: str = "ordinary",
     org: str | None = None,
+    strip_trailing_notes: bool = True,
 ) -> dict:
     """Parse plain-text Chinese official document into structured elements while preserving blank-line boundaries."""
     normalized_text = (
@@ -491,19 +496,23 @@ def parse_document(
                 title = title + non_empty[idx]
                 idx += 1
 
-    # Peel optional trailing trial / external note lines first so they never break sign-off parsing or print onto formal DOCX paper
+    # Peel optional trailing AI meta/trial note lines ONLY in drafting mode (never strip user text in --format-only)
     end = len(non_empty)
     trial_notice: str | None = None
     stripped_notes: list[str] = []
-    while end > idx and (non_empty[end - 1].strip() == TRIAL_NOTICE_EXACT or TRAILING_NOTE_LINE_RE.match(non_empty[end - 1].strip())):
-        note_line = non_empty[end - 1].strip()
-        if note_line == TRIAL_NOTICE_EXACT:
-            trial_notice = TRIAL_NOTICE_EXACT
-        stripped_notes.append(note_line)
-        end -= 1
+    if strip_trailing_notes:
+        while end > idx and (
+            non_empty[end - 1].strip() == TRIAL_NOTICE_EXACT
+            or TRAILING_NOTE_LINE_RE.match(non_empty[end - 1].strip())
+        ):
+            note_line = non_empty[end - 1].strip()
+            if note_line == TRIAL_NOTICE_EXACT:
+                trial_notice = TRIAL_NOTICE_EXACT
+            stripped_notes.append(note_line)
+            end -= 1
     stripped_notes.reverse()
     if stripped_notes:
-        warnings.append("已自动剥离文末提示行（不排入正式公文打印页）")
+        warnings.append("已自动剥离文末助手/拟生成提示行（不排入正式公文打印页）")
 
     # Peel optional trailing contact / public-release postscript line(s) so they never mask sign-off unit & date
     postscript: list[str] = []
@@ -1327,7 +1336,13 @@ def build_docx(
     if output_path.exists() and not overwrite:
         raise FileExistsError(f"目标文件已存在（如需覆盖请显式传 --overwrite）: {output_path}")
 
-    parsed = parse_document(raw_text, explicit_title=title, profile=profile, org=org)
+    parsed = parse_document(
+        raw_text,
+        explicit_title=title,
+        profile=profile,
+        org=org,
+        strip_trailing_notes=not format_only,
+    )
     warnings: list[str] = list(parsed["warnings"])
     effective_doc_no = (doc_no or parsed.get("inline_doc_no") or "").strip() or None
 
@@ -1768,8 +1783,10 @@ def build_docx(
     # 7. Optional Colophon (版记，四号仿宋，156mm 定宽表格保障 Word/WPS/QuickLook 一致渲染)
     need_empty_footer = False
     if cc or print_org or print_date:
-        p_org = print_org or org or sign_unit or ""
-        p_date = print_date or sign_date or ""
+        p_org = (print_org or "").strip()
+        p_date = (print_date or "").strip()
+        if cc and not p_org and not p_date:
+            warnings.append("仅提供了抄送机关，未提供印发机关与印发日期，版记未自动补填印发栏（如需完整版记请显式传入 --print-org 与 --print-date）")
         if colophon_separate_page:
             # GB/T 9704 §7.4: separate colophon page carries no page number footer;
             # use minimal 1pt carrier spacing so a full 22-line page never spills an extra blank page before the colophon
@@ -2231,12 +2248,13 @@ def _colophon_table(*, cc: str | None, print_org: str, print_date: str) -> str:
             cc_clean += "。"
         # GB/T 9704 §7.4.2: 左右各空一字，回行时与冒号后的首字对齐 (left=4字, hanging=3字 => 首行缩进1字，回行对齐抄送：后首字)
         cc_p = _p(_run(f"抄送：{cc_clean}", FONT_BODY, 28), jc="both", line_twips=440, left_chars=400, right_chars=100, hanging_chars=300, char_twips=2.8)
+        cc_bottom_sz = "6" if (print_org or date_label) else "12"
         rows.append(
             "<w:tr><w:tc><w:tcPr>"
             f'<w:tcW w:w="{CONTENT_W}" w:type="dxa"/><w:gridSpan w:val="2"/>'
             "<w:tcBorders>"
             '<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
-            '<w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/>'
+            f'<w:bottom w:val="single" w:sz="{cc_bottom_sz}" w:space="0" w:color="000000"/>'
             '<w:left w:val="none"/><w:right w:val="none"/>'
             "</w:tcBorders></w:tcPr>"
             f"{cc_p}</w:tc></w:tr>"

@@ -70,6 +70,98 @@ def _money_scale(unit: str) -> float | None:
     return {"元": 1.0, "千元": 1000.0, "万元": 10000.0, "亿元": 100000000.0}.get(unit)
 
 
+def _unit_dim_and_scale(unit: str) -> tuple[str, float] | None:
+    """Return canonical (dimension, scale_to_base) for cross-column unit normalization."""
+    u = unit.strip().replace("％", "%")
+    if not u:
+        return None
+    if u == "%":
+        return ("percent", 1.0)
+    ms = _money_scale(u)
+    if ms is not None:
+        return ("money", ms)
+    fixed: dict[str, tuple[str, float]] = {
+        "克": ("mass", 1e-3),
+        "g": ("mass", 1e-3),
+        "公斤": ("mass", 1.0),
+        "千克": ("mass", 1.0),
+        "kg": ("mass", 1.0),
+        "吨": ("mass", 1e3),
+        "万吨": ("mass", 1e7),
+        "吨标煤": ("coal", 1.0),
+        "平方米": ("area", 1.0),
+        "㎡": ("area", 1.0),
+        "万平方米": ("area", 1e4),
+        "公顷": ("area", 1e4),
+        "亩": ("area", 666.6666667),
+        "米": ("length", 1.0),
+        "m": ("length", 1.0),
+        "千米": ("length", 1e3),
+        "公里": ("length", 1e3),
+        "km": ("length", 1e3),
+        "千瓦时": ("energy", 1.0),
+        "kWh": ("energy", 1.0),
+        "万千瓦时": ("energy", 1e4),
+        "MWh": ("energy", 1e3),
+        "GWh": ("energy", 1e6),
+        "kW": ("power", 1.0),
+        "MW": ("power", 1e3),
+    }
+    if u in fixed:
+        return fixed[u]
+    m_cnt = re.fullmatch(
+        r"([亿万千百])?(台|套|件|辆|顶|个|项|处|座|条|家|户|人|人次|名|部|次|家次|张|份|批|篇)",
+        u,
+    )
+    if m_cnt:
+        prefix = m_cnt.group(1) or ""
+        noun = m_cnt.group(2)
+        scale = {"": 1.0, "百": 1e2, "千": 1e3, "万": 1e4, "亿": 1e8}[prefix]
+        return (f"count:{noun}", scale)
+    return (f"raw:{u}", 1.0)
+
+
+def _unit_conversion_factor(src_unit: str, dst_unit: str, *, allow_one_empty: bool = False) -> float | None:
+    """Return multiplier converting a value in src_unit to dst_unit, or None if incompatible."""
+    s = src_unit.strip().replace("％", "%")
+    d = dst_unit.strip().replace("％", "%")
+    if s == d:
+        return 1.0
+    if not s or not d:
+        if allow_one_empty and "%" not in (s, d):
+            return 1.0
+        return None
+    ds = _unit_dim_and_scale(s)
+    dd = _unit_dim_and_scale(d)
+    if ds is None or dd is None or ds[0] != dd[0]:
+        return None
+    return ds[1] / dd[1]
+
+
+def _header_metric_stem(header: str) -> str:
+    """Strip time markers, parenthesized units, and punctuation to compare underlying metric names."""
+    s = _HDR_UNIT_RE.sub("", header)
+    s = re.sub(
+        r"(?:20\d{2}年?(?:第?[一二三四1-4]季度|上半年|下半年|前[二三]季度|\d{1,2}月)?|"
+        r"上年同期|去年同期|上年|去年|本年|今年|同期|上期|本期|上月|本月|上季度|本季度|基期|现期|改造前|改造后|前|后)",
+        "",
+        s,
+    )
+    return re.sub(r"[\s（）()：:、,，\-—]+", "", s)
+
+
+def _is_xlsx_percent_fmt(num_fmt_id: int, custom_fmts: dict[int, str]) -> bool:
+    """Detect OOXML built-in (9, 10) or custom percentage number format codes."""
+    if num_fmt_id in (9, 10):
+        return True
+    code = custom_fmts.get(num_fmt_id, "")
+    if not code:
+        return False
+    cleaned = re.sub(r'"[^"]*"', "", code)
+    cleaned = re.sub(r"\\.", "", cleaned)
+    return "%" in cleaned
+
+
 def _qty_scale(cell_unit: str, header: str) -> float:
     scale_map = {"百": 1e2, "千": 1e3, "万": 1e4, "亿": 1e8}
     if cell_unit:
@@ -230,6 +322,25 @@ def load_xlsx(path: Path, sheet: str | None = None) -> dict[str, Any]:
                 parts = [t.text or "" for t in si.iter(f"{{{main_ns}}}t")]
                 shared_strings.append("".join(parts))
 
+        # Styles table (for percentage number formats so 0.2 -> 20% instead of raw 0.2)
+        custom_numfmts: dict[int, str] = {}
+        xf_numfmt_ids: list[int] = []
+        if "xl/styles.xml" in names:
+            try:
+                st_root = ET.fromstring(zf.read("xl/styles.xml"))
+                for nf in st_root.findall(f".//{{{main_ns}}}numFmts/{{{main_ns}}}numFmt"):
+                    nid = nf.get("numFmtId") or ""
+                    fcode = nf.get("formatCode") or ""
+                    if nid.isdigit():
+                        custom_numfmts[int(nid)] = fcode
+                cell_xfs = st_root.find(f"{{{main_ns}}}cellXfs")
+                if cell_xfs is not None:
+                    for xf in cell_xfs.findall(f"{{{main_ns}}}xf"):
+                        nid = xf.get("numFmtId") or "0"
+                        xf_numfmt_ids.append(int(nid) if nid.isdigit() else 0)
+            except ET.ParseError:
+                pass
+
         # Workbook sheets & relationships
         wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
         rel_map: dict[str, str] = {}
@@ -307,7 +418,20 @@ def load_xlsx(path: Path, sheet: str | None = None) -> dict[str, Any]:
                 else:
                     v_el = c_el.find(f"{{{main_ns}}}v")
                     if v_el is not None and v_el.text is not None:
-                        val_txt = _clean_num_str(v_el.text)
+                        s_attr = c_el.get("s") or ""
+                        is_pct_cell = (
+                            s_attr.isdigit()
+                            and int(s_attr) < len(xf_numfmt_ids)
+                            and _is_xlsx_percent_fmt(xf_numfmt_ids[int(s_attr)], custom_numfmts)
+                        )
+                        if is_pct_cell:
+                            try:
+                                pct_v = round(float(v_el.text) * 100.0, 6)
+                                val_txt = f"{_clean_num_str(f'{pct_v:g}')}%"
+                            except ValueError:
+                                val_txt = _clean_num_str(v_el.text)
+                        else:
+                            val_txt = _clean_num_str(v_el.text)
                 cells_d[col_i] = val_txt.replace("\r\n", "\n").replace("\r", "\n")
                 if col_i > max_col_idx:
                     max_col_idx = col_i
@@ -691,34 +815,63 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
     ]
 
     col_stats: list[dict[str, Any]] = []
-    parsed_col_vals: dict[int, list[tuple[str, float, str]]] = {}
+    # Keyed by column index -> {detail_row_index: (display_entity, value, cell_unit)} so duplicate entity names never overwrite
+    parsed_col_rows: dict[int, dict[int, tuple[str, float, str]]] = {}
+    col_eff_unit: dict[int, str] = {}
+
+    raw_entities = [
+        (r[entity_col].strip() if entity_col < len(r) else f"第{idx + 1}行")
+        for idx, r in enumerate(detail_rows)
+    ]
+    ent_counts: dict[str, int] = {}
+    for e in raw_entities:
+        ent_counts[e] = ent_counts.get(e, 0) + 1
+    # Disambiguate duplicate entity names using adjacent text sub-label column (e.g. 单位+项目 -> 甲（场馆）)
+    sub_label_col: int | None = None
+    if any(cnt > 1 for cnt in ent_counts.values()):
+        for cand_c in range(ncols):
+            if cand_c == entity_col or _SEQ_HDR_RE.match(headers[cand_c].strip()):
+                continue
+            sample_vals = [r[cand_c].strip() for r in detail_rows if cand_c < len(r) and r[cand_c].strip()]
+            if sample_vals and all(_parse_number(sv) is None for sv in sample_vals):
+                sub_label_col = cand_c
+                break
+    row_labels: list[str] = []
+    for idx, r in enumerate(detail_rows):
+        base_ent = raw_entities[idx]
+        if ent_counts.get(base_ent, 0) > 1:
+            sub = r[sub_label_col].strip() if (sub_label_col is not None and sub_label_col < len(r)) else ""
+            row_labels.append(f"{base_ent}（{sub}）" if sub else f"{base_ent}（第{idx + 1}行）")
+        else:
+            row_labels.append(base_ent)
 
     for c_i in range(ncols):
         hdr = headers[c_i]
         if c_i == entity_col or _SEQ_HDR_RE.match(hdr.strip()):
             continue
-        vals: list[tuple[str, float, str]] = []
-        for r in detail_rows:
-            ent = r[entity_col].strip() if entity_col < len(r) else f"第{len(vals) + 1}行"
+        vals: list[tuple[int, str, float, str]] = []
+        for r_i, r in enumerate(detail_rows):
+            ent = row_labels[r_i]
             cs = r[c_i].strip() if c_i < len(r) else ""
             if not cs or _PLACEHOLDER_RE.fullmatch(cs) or _PENDING_RE.search(cs):
                 continue
             pv = _parse_number(cs)
             if pv is not None:
-                vals.append((ent, pv[0], pv[1]))
+                vals.append((r_i, ent, pv[0], pv[1]))
         if len(vals) < 2:
             continue
-        units = {u for _, _, u in vals if u}
+        units = {u for _, _, _, u in vals if u}
         if len(units) > 1:
             continue
         unit_disp = next(iter(units), "") or _header_unit(hdr) or str(table.get("unit") or "").strip()
         is_rate = bool(_RATE_HDR_RE.search(hdr)) or unit_disp == "%"
-        nums = [v for _, v, _ in vals]
+        nums = [v for _, _, v, _ in vals]
         total_v = sum(nums)
         mean_v = total_v / len(nums)
-        max_ent, max_v, _ = max(vals, key=lambda x: x[1])
-        min_ent, min_v, _ = min(vals, key=lambda x: x[1])
-        parsed_col_vals[c_i] = vals
+        _, max_ent, max_v, _ = max(vals, key=lambda x: x[2])
+        _, min_ent, min_v, _ = min(vals, key=lambda x: x[2])
+        parsed_col_rows[c_i] = {r_i: (ent, v, u) for r_i, ent, v, u in vals}
+        col_eff_unit[c_i] = unit_disp
         stat: dict[str, Any] = {
             "column": c_i + 1,
             "header": hdr,
@@ -738,70 +891,96 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
                         "share_pct": round(v / total_v * 100.0, 2),
                         "formula": f"{v:g}/{total_v:g}*100%={v / total_v * 100.0:.2f}%",
                     }
-                    for ent, v, _ in vals
+                    for _, ent, v, _ in vals
                 ]
         col_stats.append(stat)
 
     # Derived comparisons: Plan vs Actual (execution rate) & Period-over-Period (YoY/MoM or percentage points)
     derived: list[dict[str, Any]] = []
-    plan_cols = [c for c in parsed_col_vals if _PLAN_HDR_RE.search(headers[c]) and not _ACTUAL_HDR_RE.search(headers[c]) and not _RATE_HDR_RE.search(headers[c])]
-    actual_cols = [c for c in parsed_col_vals if _ACTUAL_HDR_RE.search(headers[c]) and not _RATE_HDR_RE.search(headers[c])]
+    plan_cols = [c for c in parsed_col_rows if _PLAN_HDR_RE.search(headers[c]) and not _ACTUAL_HDR_RE.search(headers[c]) and not _RATE_HDR_RE.search(headers[c])]
+    actual_cols = [c for c in parsed_col_rows if _ACTUAL_HDR_RE.search(headers[c]) and not _RATE_HDR_RE.search(headers[c])]
     if len(plan_cols) == 1 and len(actual_cols) == 1:
         pc, ac = plan_cols[0], actual_cols[0]
-        p_map = {ent: v for ent, v, _ in parsed_col_vals[pc]}
-        a_map = {ent: v for ent, v, _ in parsed_col_vals[ac]}
-        common = [ent for ent, _, _ in parsed_col_vals[pc] if ent in a_map and p_map[ent] > 0]
-        if common:
-            tot_p = sum(p_map[e] for e in common)
-            tot_a = sum(a_map[e] for e in common)
-            items = [
-                {
-                    "entity": e,
-                    "rate_pct": round(a_map[e] / p_map[e] * 100.0, 2),
-                    "formula": f"{a_map[e]:g}/{p_map[e]:g}*100%={a_map[e] / p_map[e] * 100.0:.2f}%",
+        p_unit, a_unit = col_eff_unit.get(pc, ""), col_eff_unit.get(ac, "")
+        conv = _unit_conversion_factor(a_unit, p_unit, allow_one_empty=True)
+        if conv is not None:
+            p_rows = parsed_col_rows[pc]
+            a_rows = parsed_col_rows[ac]
+            paired_rows = [r_i for r_i in range(len(detail_rows)) if r_i in p_rows and r_i in a_rows and p_rows[r_i][1] > 0]
+            if paired_rows:
+                tot_p = sum(p_rows[r_i][1] for r_i in paired_rows)
+                tot_a = sum(a_rows[r_i][1] * conv for r_i in paired_rows)
+                items = []
+                for r_i in paired_rows:
+                    ent = p_rows[r_i][0]
+                    pv_val = p_rows[r_i][1]
+                    av_raw = a_rows[r_i][1]
+                    av_val = av_raw * conv
+                    rate = round(av_val / pv_val * 100.0, 2)
+                    if abs(conv - 1.0) > 1e-12:
+                        f_str = f"{av_val:g}{p_unit}({av_raw:g}{a_unit})/{pv_val:g}{p_unit}*100%={av_val / pv_val * 100.0:.2f}%"
+                    else:
+                        f_str = f"{av_val:g}/{pv_val:g}*100%={av_val / pv_val * 100.0:.2f}%"
+                    items.append({"entity": ent, "rate_pct": rate, "formula": f_str})
+                full_coverage = len(paired_rows) == len(detail_rows)
+                comp_entry: dict[str, Any] = {
+                    "kind": "completion_rate",
+                    "base_header": headers[pc],
+                    "target_header": headers[ac],
+                    "unit_normalized": p_unit or a_unit,
+                    "covered_rows": len(paired_rows),
+                    "total_rows": len(detail_rows),
+                    "partial_coverage": not full_coverage,
+                    "overall_rate_pct": round(tot_a / tot_p * 100.0, 2) if (full_coverage and tot_p > 0) else None,
+                    "overall_formula": f"{tot_a:g}/{tot_p:g}*100%={tot_a / tot_p * 100.0:.2f}%" if (full_coverage and tot_p > 0) else "",
+                    "items": items,
                 }
-                for e in common
-            ]
-            derived.append({
-                "kind": "completion_rate",
-                "base_header": headers[pc],
-                "target_header": headers[ac],
-                "overall_rate_pct": round(tot_a / tot_p * 100.0, 2) if tot_p > 0 else None,
-                "overall_formula": f"{tot_a:g}/{tot_p:g}*100%={tot_a / tot_p * 100.0:.2f}%" if tot_p > 0 else "",
-                "items": items,
-            })
+                if not full_coverage and tot_p > 0:
+                    comp_entry["covered_only_rate_pct"] = round(tot_a / tot_p * 100.0, 2)
+                    comp_entry["covered_only_formula"] = f"{tot_a:g}/{tot_p:g}*100%={tot_a / tot_p * 100.0:.2f}%"
+                    comp_entry["coverage_note"] = f"仅 {len(paired_rows)}/{len(detail_rows)} 行计划与实际数据齐全，整体完成率留空以防将局部已填报比例误作全盘完成率。"
+                derived.append(comp_entry)
 
-    # Detect explicit before/after or year-pair columns (e.g. 2025年 vs 2026年, 改造前 vs 改造后)
+    # Detect explicit before/after or year-pair columns with matching metric stem & compatible units
     pair_candidates: list[tuple[int, int]] = []
-    for i, c1 in enumerate(sorted(parsed_col_vals)):
-        for c2 in sorted(parsed_col_vals)[i + 1 :]:
+    for i, c1 in enumerate(sorted(parsed_col_rows)):
+        for c2 in sorted(parsed_col_rows)[i + 1 :]:
             h1, h2 = headers[c1], headers[c2]
+            is_time_pair = False
             if ("前" in h1 and "后" in h2) or ("上年" in h1 and "本年" in h2) or ("去年" in h1 and "今年" in h2) or ("同期" in h1 and "本期" in h2):
-                pair_candidates.append((c1, c2))
+                is_time_pair = True
             else:
                 y1 = re.search(r"(20\d{2})", h1)
                 y2 = re.search(r"(20\d{2})", h2)
                 if y1 and y2 and int(y2.group(1)) == int(y1.group(1)) + 1:
-                    s1 = re.sub(r"20\d{2}", "", h1)
-                    s2 = re.sub(r"20\d{2}", "", h2)
-                    if s1 == s2:
-                        pair_candidates.append((c1, c2))
+                    is_time_pair = True
+            if not is_time_pair:
+                continue
+            if _header_metric_stem(h1) != _header_metric_stem(h2):
+                continue
+            u1_eff, u2_eff = col_eff_unit.get(c1, ""), col_eff_unit.get(c2, "")
+            is_pct_pair = bool(_RATE_HDR_RE.search(h1) or _RATE_HDR_RE.search(h2) or u1_eff == "%" or u2_eff == "%")
+            if not is_pct_pair and _unit_conversion_factor(u2_eff, u1_eff, allow_one_empty=False) is None:
+                continue
+            pair_candidates.append((c1, c2))
     for c1, c2 in pair_candidates[:2]:
-        m1 = {ent: (v, u) for ent, v, u in parsed_col_vals[c1]}
-        m2 = {ent: (v, u) for ent, v, u in parsed_col_vals[c2]}
-        is_pct_pair = bool(_RATE_HDR_RE.search(headers[c1]) or _RATE_HDR_RE.search(headers[c2]))
-        common = [ent for ent, _, _ in parsed_col_vals[c1] if ent in m2]
-        if not common:
+        rows1 = parsed_col_rows[c1]
+        rows2 = parsed_col_rows[c2]
+        u1_eff, u2_eff = col_eff_unit.get(c1, ""), col_eff_unit.get(c2, "")
+        is_pct_pair = bool(_RATE_HDR_RE.search(headers[c1]) or _RATE_HDR_RE.search(headers[c2]) or u1_eff == "%" or u2_eff == "%")
+        paired_rows = [r_i for r_i in range(len(detail_rows)) if r_i in rows1 and r_i in rows2]
+        if not paired_rows:
             continue
         if is_pct_pair:
-            items = [
-                {
-                    "entity": e,
-                    "delta_pp": round(m2[e][0] - m1[e][0], 2),
-                    "formula": f"{m2[e][0]:g}%-{m1[e][0]:g}%={m2[e][0] - m1[e][0]:+.2f}个百分点",
-                }
-                for e in common
-            ]
+            items = []
+            for r_i in paired_rows:
+                ent = rows1[r_i][0]
+                v1, v2 = rows1[r_i][1], rows2[r_i][1]
+                items.append({
+                    "entity": ent,
+                    "delta_pp": round(v2 - v1, 2),
+                    "formula": f"{v2:g}%-{v1:g}%={v2 - v1:+.2f}个百分点",
+                })
             derived.append({
                 "kind": "percentage_point_delta",
                 "base_header": headers[c1],
@@ -809,26 +988,46 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
                 "items": items,
             })
         else:
-            valid = [e for e in common if abs(m1[e][0]) > 1e-12]
-            if valid:
-                tot1 = sum(m1[e][0] for e in valid)
-                tot2 = sum(m2[e][0] for e in valid)
-                items = [
-                    {
-                        "entity": e,
-                        "growth_pct": round((m2[e][0] - m1[e][0]) / m1[e][0] * 100.0, 2),
-                        "formula": f"({m2[e][0]:g}-{m1[e][0]:g})/{m1[e][0]:g}*100%={(m2[e][0] - m1[e][0]) / m1[e][0] * 100.0:+.2f}%",
-                    }
-                    for e in valid
-                ]
-                derived.append({
+            conv = _unit_conversion_factor(u2_eff, u1_eff, allow_one_empty=False)
+            if conv is None:
+                continue
+            # Overall growth sums ALL paired rows (including rows with zero base, which only skip per-row growth!)
+            tot1 = sum(rows1[r_i][1] for r_i in paired_rows)
+            tot2 = sum(rows2[r_i][1] * conv for r_i in paired_rows)
+            full_coverage = len(paired_rows) == len(detail_rows)
+            items = []
+            for r_i in paired_rows:
+                ent = rows1[r_i][0]
+                v1 = rows1[r_i][1]
+                v2 = rows2[r_i][1] * conv
+                if abs(v1) > 1e-12:
+                    items.append({
+                        "entity": ent,
+                        "growth_pct": round((v2 - v1) / v1 * 100.0, 2),
+                        "formula": f"({v2:g}-{v1:g})/{v1:g}*100%={(v2 - v1) / v1 * 100.0:+.2f}%",
+                    })
+                else:
+                    items.append({
+                        "entity": ent,
+                        "growth_pct": None,
+                        "formula": f"基期为0（{v1:g}→{v2:g}），单行无同比增幅",
+                    })
+            if items:
+                growth_entry: dict[str, Any] = {
                     "kind": "period_growth_pct",
                     "base_header": headers[c1],
                     "target_header": headers[c2],
-                    "overall_growth_pct": round((tot2 - tot1) / tot1 * 100.0, 2) if abs(tot1) > 1e-12 else None,
-                    "overall_formula": f"({tot2:g}-{tot1:g})/{tot1:g}*100%={(tot2 - tot1) / tot1 * 100.0:+.2f}%" if abs(tot1) > 1e-12 else "",
+                    "covered_rows": len(paired_rows),
+                    "total_rows": len(detail_rows),
+                    "partial_coverage": not full_coverage,
+                    "overall_growth_pct": round((tot2 - tot1) / tot1 * 100.0, 2) if (full_coverage and abs(tot1) > 1e-12) else None,
+                    "overall_formula": f"({tot2:g}-{tot1:g})/{tot1:g}*100%={(tot2 - tot1) / tot1 * 100.0:+.2f}%" if (full_coverage and abs(tot1) > 1e-12) else "",
                     "items": items,
-                })
+                }
+                if not full_coverage and abs(tot1) > 1e-12:
+                    growth_entry["covered_only_growth_pct"] = round((tot2 - tot1) / tot1 * 100.0, 2)
+                    growth_entry["coverage_note"] = f"仅 {len(paired_rows)}/{len(detail_rows)} 行跨期数据齐全，整体增幅留空。"
+                derived.append(growth_entry)
 
     return {
         "entity_count": len(detail_rows),

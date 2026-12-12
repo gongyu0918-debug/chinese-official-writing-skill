@@ -1,12 +1,12 @@
 # 中文公文写作
 
-覆盖党政公文、日常工作材料、新闻稿与 GB/T 9704 国标 Word 排版——重点打磨公文里的“人情世故”、去 AI 黑话与零编造底线，纯本地离线、零外联。
+覆盖党政公文、日常工作材料、新闻稿与 GB/T 9704 国标 Word 排版（内置纯本地算账核校、原位修订与直出 `.docx` 脚本）——重点打磨公文里的“人情世故”、详略得当、去 AI 黑话与零编造底线，纯本地离线、零外联。
 
 ## 重点打磨的三件事
 
 - **公文里的“人情世故”与权责分寸**：按“谁写的、给谁看”做接稿人视角把关——向上、平级争取经费或配合时不抱怨任务重、不拿“批了才干”变相要挟；对外通报扛真责、不摊手抛“尚未/暂未/另行明确”；批复批而不包、批评通报重事实轻议论；写新闻时自动切回客观中立视角。AI 很难完全悟透权责关系，正式发出前请务必结合受文对象亲自把关。
+- **主次分明、详略得当（打破 AI 平均用力）**：按接稿人最急需拍板或办理的事项硬筛材料——核心难题、请批事项和关键数据前置写透，无关背景与常规进展果断压短，各段依轻重有长有短、到位即停，不凑对称三段、不拖空洞总结尾，细目多时自动归表、正文只抓总盘与极值。
 - **真稿校准的去 AI 味与去黑话**：基于 102 篇公开真稿校准用词，清掉“拉齐、颗粒度、打法、痛点”等职场黑话，控频降温“逐项、环节、到位、进一步”等高频稳妥词；严守零编造底线，不乱补数据、依据和审批结论。
-- **国标格式遵循与纯本地脚本**：零第三方依赖生成 GB/T 9704-2012 `.docx`（普通稿、套打、电子红头、纪要、三线表与表注防拆页），支持既有 Word 保真替换、原生修订与批注；内置纯 Python 标准库脚本做 `.xlsx`/`.csv`/表格复算、跨段数字与日期倒挂核查及外发稿脱敏。
 
 ## 直接这样用（万能三段式：帮我写一篇 XXX，需求是 XXX，不要写 XXX）
 
@@ -16,12 +16,12 @@
 
 > 不知道怎么开始？直接问一句 **“我想写份请示/通报，该怎么说？”**，或直接照着 **“帮我写一篇 XXX，需求是 XXX，不要写 XXX”** 对 AI 说就行（不用传文件）；只想先搭框架说 **“先出参考样稿”**，只审不改说 **“帮我把把关，别改正文”**。
 
-## 进阶需求：中文公文写作专业版（Pro）
+## 进阶需求：专业版
 
-日常起草、去 AI 味与基础国标 Word 导出，本开源免费版已经完整覆盖；专业版历经 2000 余篇真实公文校准、10000 余篇写稿实测与持续迭代试错，研发和维护成本较高，故以轻量收费平摊开发与云端算力成本。如果你高频处理复杂正式公文，需要 12 套精校国标红头/机关表单模板、既有乱格式 Word 一键洗版批注，或希望本机不装字体也能直出真字体分页 PDF，可按使用环境选用：
+日常起草、改写去 AI 味与基础国标 Word 导出，**本免费版已经够用**；如果你平时任务多、涉及多类红头/机关表单怕调格式出错，或需要更严的权限利害把关、专业审校与万字长文逻辑比对，可按需了解同作者专业版：
 
-- **通用 Skill 版本（SkillHub / OpenClaw / Claude Code 等通用客户端）**：可在 SkillHub 商店页获取同作者的 [「中文公文写作 Pro（云端直出版）」](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（Slug：`official-writing-pro`）。云端双轮红笔自审并直出 12 套国标红头 Word 与真字体分页 PDF，规则模板云端热更新免重装；线下提问引导与余额查询均零消耗，新设备支持免费体验，具体方案与权益详见 SkillHub 页面说明。
-- **WorkBuddy 专属版本**：可在 WorkBuddy 商店页获取同作者的 [「中文公文写作专业版（WorkBuddy）」](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（`chinese-official-writing-pro-workbuddy`，具体方案详见平台页面说明）。
+- **WorkBuddy 客户端**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（`chinese-official-writing-pro-workbuddy`，推广期 6 元一次性买断、无订阅）。
+- **通用客户端（SkillHub / OpenClaw / Claude Code 等）**：[中文公文写作 Pro（云端直出版）](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（`official-writing-pro`，直出成品 Word 与分页 PDF，新设备免费体验，按次与月卡方案见 SkillHub 页面）。
 
 ## 运行与隐私说明
 
@@ -29,6 +29,6 @@
 
 ## 版本与许可
 
-当前版本为 2.3.1。历史版本 1.6.36 见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) 分支。
+当前版本为 2.3.2。历史版本 1.6.36 见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) 分支。
 
 本项目采用 [MIT License](LICENSE)，请保留版权及许可声明。源码与脱敏反馈见 [GitHub](https://github.com/gongyu0918-debug/chinese-official-writing-skill)。

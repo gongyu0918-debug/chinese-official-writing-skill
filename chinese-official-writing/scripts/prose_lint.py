@@ -2402,15 +2402,22 @@ def is_exempt_cn_number_space(line: str, start: int, end: int) -> bool:
         return True
     if re.search(r"\d{1,2}日[ \t\u00a0]+\d{1,2}:\d{2}", local):
         return True
-    # 新闻电头（如“本报讯 2019年…”“新华社北京7月15日电 2026年…”）后的常规分隔空格
-    wire = re.match(r"^[ \t\u00a0]*(?:本报|新华社|中新社|人民网|央视网)?[^\n，,。！？；;：:]{0,14}(?:讯|电)[ \t\u00a0]+\d", line)
+    # 新闻电头（如“本报讯 2019年…”“新华社北京7月15日电 2026年…”）后的常规分隔空格；必须命中显式通讯社/报刊电头前缀，绝不豁免“收到来电 3次”
+    wire = re.match(
+        r"^[ \t\u00a0]*(?:本报|本网|本刊|新华社|中新社|人民网|央视网|[\u4e00-\u9fff]{1,6}(?:日报|晚报|晨报|时报|电视台|广播电台))"
+        r"[^\n，,。！？；;：:]{0,14}(?:讯|电)[ \t\u00a0]+\d",
+        line,
+    )
     if wire and start >= wire.start() and end <= wire.end():
         return True
-    # 无句末标点的两段式中文新闻主标题（如“水源地整治总体过半 5省份完成率低于50%”）
+    # 无句末标点的两段式中文新闻主标题（如“水源地整治总体过半 5省份完成率低于50%”）：仅限单处分隔空格、非指令正文句且不含并列计数“及/和/并/与”
     if (
         len(stripped) <= 36
         and not re.search(r"[，,。！？；;：:]", stripped)
-        and re.match(r"^[\u4e00-\u9fff“”《》]{4,}[ \t\u00a0]+\d+[\u4e00-\u9fff%％]{2,}", stripped)
+        and len(re.findall(r"[ \t\u00a0]+", stripped)) == 1
+        and not re.match(r"^(?:请|应|须|需|拟|现|已|各|经|据|按|收|报|发|将|把|对|为)", stripped)
+        and not re.search(r"\d+[\u4e00-\u9fff]{1,3}[及和并与]", stripped)
+        and re.match(r"^[\u4e00-\u9fff“”《》]{4,}[ \t\u00a0]+\d+[\u4e00-\u9fff0-9.%％]{2,}$", stripped)
     ):
         return True
     return False
@@ -3439,6 +3446,9 @@ def calendar_and_pct_findings(path_label: str, source: ScanSource) -> list[Findi
 
     findings: list[Finding] = []
     full_date_re = re.compile(r"(?<!\d)(\d{4})年(\d{1,2})月(\d{1,2})日")
+    full_date_wd_re = re.compile(r"(?<!\d)(\d{4})年(\d{1,2})月(\d{1,2})日\s*[（(]?\s*(?:星期|周)([一二三四五六日天])\s*[）)]?")
+    wd_map = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
+    wd_names = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
     md_only_re = re.compile(r"(?<!\d)(?<!年)(\d{1,2})月(\d{1,2})日")
     pct_diff_re = re.compile(
         r"(?:由|从)[^。！？；;\n]{0,14}?(\d+(?:\.\d+)?)\s*[%％]"
@@ -3466,6 +3476,22 @@ def calendar_and_pct_findings(path_label: str, source: ScanSource) -> list[Findi
                         label="invalid-calendar-date",
                         match=m.group(0),
                         excerpt=f"无效日历日期“{m.group(0)}”（当月无该日或非闰年无2月29日）；请对照实际日历核正。",
+                    )
+                )
+        for m in full_date_wd_re.finditer(masked):
+            y, mo, d, wd_ch = int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)
+            if not (1900 <= y <= 2100):
+                continue
+            dt = _safe_date(y, mo, d)
+            if dt is not None and dt.weekday() != wd_map[wd_ch]:
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx + 1,
+                        severity="high",
+                        label="date-weekday-mismatch",
+                        match=m.group(0),
+                        excerpt=f"日期与星期不符：“{y}年{mo}月{d}日”实际为{wd_names[dt.weekday()]}，非“星期{wd_ch}”；请对照日历核正。",
                     )
                 )
         for m in md_only_re.finditer(masked):
@@ -4902,6 +4928,13 @@ def _is_valid_cn_idcard(code: str) -> bool:
     return code[17].upper() == check_map[total % 11]
 
 
+def _normalize_for_public_scan(text: str) -> str:
+    """将全角数字/字母/连字符归一化为半角，并剔除零宽字符，防止外发脱敏扫描漏检。"""
+    trans = str.maketrans("０１２３４５６７８９Ｘｘ－—–　", "0123456789Xx--- ")
+    cleaned = text.translate(trans)
+    return re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff\u00ad]", "", cleaned)
+
+
 def public_release_leak_findings(path_label: str, source: ScanSource) -> list[Finding]:
     """对外公开发布稿件（--public）的常见未脱敏隐私与显式密级标头线索辅助检查。"""
 
@@ -4926,21 +4959,23 @@ def public_release_leak_findings(path_label: str, source: ScanSource) -> list[Fi
     )
     for idx, line in enumerate(source.lines_to_scan):
         line_no = idx + 1
+        norm_line = _normalize_for_public_scan(line)
         for severity, label, pat, msg in (
             ("high", "public-leak-idcard", idcard_re, "对外公开稿件疑似包含未脱敏身份证号，请立即脱敏或删除。"),
             ("high", "public-leak-phone", phone_re, "对外公开稿件疑似包含未脱敏个人手机号（若系单位公开业务手机请确认，否则脱敏或改留座机/热线）。"),
             ("medium", "public-leak-address", addr_re, "对外公开稿件疑似包含精确到户室的个人住址，请核对是否需要脱敏。"),
             ("high", "public-leak-internal-marker", internal_re, "对外公开稿件疑似残留内部掌握/密级标记，请剥离并按保密流程人工复核。"),
         ):
-            for m in pat.finditer(line):
+            scan_target = norm_line if label in ("public-leak-idcard", "public-leak-phone") else line
+            for m in pat.finditer(scan_target):
                 if label == "public-leak-idcard":
-                    prefix = line[max(0, m.start() - 16) : m.start()]
+                    prefix = scan_target[max(0, m.start() - 16) : m.start()]
                     if non_id_code_ctx_re.search(prefix):
                         continue
                     if not idcard_ctx_re.search(prefix) and not _is_valid_cn_idcard(m.group(0)):
                         continue
                 if label == "public-leak-address" and public_office_addr_re.search(
-                    line[max(0, m.start() - 8) : m.end()]
+                    scan_target[max(0, m.start() - 8) : m.end()]
                 ):
                     continue
                 findings.append(
