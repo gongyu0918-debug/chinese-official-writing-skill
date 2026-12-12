@@ -57,7 +57,7 @@
 | 适用环境 | 获取方式 | 特点与计费 |
 | --- | --- | --- |
 | **通用 Skill 客户端（SkillHub / OpenClaw / Claude Code 等，或本机不想装字体）** | **[中文公文写作 Pro（SkillHub 云端直出版）](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)**<br>`skillhub install official-writing-pro --namespace user_f3d82da7` | 云端直出成品正文 + 12 套国标红头 Word + 真字体分页 PDF，**本机免装字体与 LibreOffice，规则模板云端热更新免重装**；线下引导 0 消耗，新设备免费试 1 次；支持按次应急（写审 1.99 元 / 洗版 0.99 元）或 9.90 元一次开通 30 天 60 次月卡通行证（限 3 台设备，全月静默免反复扫码） |
-| **WorkBuddy 客户端用户** | **[中文公文写作专业版（WorkBuddy）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)**<br>`chinese-official-writing-pro-workbuddy` | WorkBuddy 本地默认直出成品 Word，支持写前逐题补缺、原壳无损精修与万字长文六维深审；定价 6 元，一次性买断、无订阅 |
+| **WorkBuddy 客户端用户** | **[中文公文写作专业版（WorkBuddy）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)**<br>`chinese-official-writing-pro-workbuddy` | WorkBuddy 本地默认直出成品 Word，支持写前逐题补缺、原壳无损精修与万字长文六维深审；推广期定价 6 元，一次性买断、无订阅 |
 
 ![开源免费版与专业版同稿单页排版对比](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.0/demo-free-vs-pro-page1-compare.png)
 
