@@ -1,8 +1,8 @@
 # 中文公文写作 Skill
 
 [![Version](https://img.shields.io/badge/version-2.3.0-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.0)
-[![ClawHub downloads: 13,796](https://img.shields.io/badge/ClawHub%20downloads-13%2C796-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 565,821](https://img.shields.io/badge/SkillHub%20downloads-565%2C821-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![ClawHub downloads: 13,829](https://img.shields.io/badge/ClawHub%20downloads-13%2C829-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 566,609](https://img.shields.io/badge/SkillHub%20downloads-566%2C609-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 [![WorkBuddy installs: 8.45w](https://img.shields.io/badge/WorkBuddy%20installs-8.45w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -27,7 +27,7 @@
 
 ## 实拍示例
 
-**示例提示词**：我想写份政务云异地灾备预算调整请示，青岚市大数据中心报青岚市政府办公厅，2026年12月12日落款，导出带红头和版记的国标 Word。需求是原预算320万、拟调增151万（存储82万、链路41万、安全28万，从年度信息化专项结余调剂），覆盖率从20%提到35%，文号青数请〔2026〕14号，签发人周明远，抄送青岚市财政局和青岚市审计局，目前已做完内部技术论证和机房部署方案细化。注意立足本职写好前期准备和推进安排，别写“钱到位才开工”或“上线时间另行明确”这类推脱话。
+**示例提示词**：我想写份政务云异地灾备预算调整请示，青岚市大数据中心报青岚市政府办公厅，2026年12月12日落款，导出带红头和版记的国标 Word。需求是原预算320万、拟调增151万（存储82万、链路41万、安全28万，拟从本年度信息化专项结余统筹调剂），覆盖率从20%提到35%，文号青数请〔2026〕14号，签发人周明远，抄送青岚市财政局和青岚市审计局，目前已做完内部技术论证和机房部署方案细化。注意立足本职写好前期准备和推进安排，别写“钱到位才开工”或“上线时间另行明确”这类推脱话。
 
 **成品效果**：
 
