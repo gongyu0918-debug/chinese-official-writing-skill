@@ -18,7 +18,7 @@
 
 ## 进阶需求：中文公文写作专业版（Pro）
 
-日常起草、去 AI 味与基础国标 Word 导出，本开源免费版已经完整覆盖；如果你高频处理复杂正式公文，需要 12 套精校国标红头/机关表单模板、既有乱格式 Word 一键洗版批注，或希望本机不装字体也能直出真字体分页 PDF，可按使用环境选用同作者的专业版：
+日常起草、去 AI 味与基础国标 Word 导出，本开源免费版已经完整覆盖；专业版历经 2000 余篇真实公文校准、10000 余篇写稿实测与持续迭代试错，研发和维护成本较高，故以轻量收费平摊开发与云端算力成本。如果你高频处理复杂正式公文，需要 12 套精校国标红头/机关表单模板、既有乱格式 Word 一键洗版批注，或希望本机不装字体也能直出真字体分页 PDF，可按使用环境选用：
 
 - **通用 Skill 版本（SkillHub / OpenClaw / Claude Code 等通用客户端）**：[「中文公文写作 Pro（SkillHub 云端直出版）」](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（`skillhub install official-writing-pro --namespace user_f3d82da7`）。云端双轮红笔自审并直出 12 套国标红头 Word 与真字体分页 PDF，规则模板云端热更新免重装；线下引导与查余额 0 消耗，新设备免费试 1 次；支持按次应急（写审 1.99 元 / 洗版 0.99 元）或 9.90 元一次开通 30 天 60 次月卡通行证（限 3 台设备，全月静默免反复扫码）。
 - **WorkBuddy 专属买断版**：[「中文公文写作专业版（WorkBuddy）」](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（`chinese-official-writing-pro-workbuddy`，推广期定价 6 元，一次性买断、无订阅）。
