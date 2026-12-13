@@ -71,7 +71,7 @@ metadata:
 | **审后改稿，或给定固定标题/模板与实际用途、行文关系冲突** | `references/review-checklist.md` |
 | **Word / docx / 红头 / GB/T 9704 正式版式** | `references/format-gbt9704.md` |
 | **开场多人物礼宾排序、越级/双重领导上行文（14/15条）或古旧商函用语核查** | `references/addressing-and-style.md` |
-| **陌生文种写法核查，或用户要求联网检索/核验时效事实** | `references/external-research.md` |
+| **用户明确要求联网核验，或经确认查公开陌生文种规范** | `references/external-research.md` |
 | **特殊计数标准（cjk / 文后提示分界 / DOCX）、本地文件精确替换或原文坐标定位** | `references/prose-lint-usage.md` |
 
 ## 3. 正文形态与交付底线

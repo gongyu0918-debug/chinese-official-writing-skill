@@ -1,8 +1,8 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.3.2-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.2)
-[![ClawHub downloads: 13,899](https://img.shields.io/badge/ClawHub%20downloads-13%2C899-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 568,449](https://img.shields.io/badge/SkillHub%20downloads-568%2C449-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![Version](https://img.shields.io/badge/version-2.3.4-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.4)
+[![ClawHub downloads: 13,941](https://img.shields.io/badge/ClawHub%20downloads-13%2C941-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 569,763](https://img.shields.io/badge/SkillHub%20downloads-569%2C763-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 [![WorkBuddy installs: 8.45w](https://img.shields.io/badge/WorkBuddy%20installs-8.45w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -31,7 +31,7 @@
 
 **成品效果**：
 
-![国标 GB/T 9704-2012 电子红头请示 Word 直出实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.2/demo-gbt9704-qingshi-preview.png)
+![国标 GB/T 9704-2012 电子红头请示 Word 直出实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.4/demo-gbt9704-qingshi-preview.png)
 
 > 日常写稿与基础国标排版用免费版就够；如果日常出件量大、红头与机关表单类型杂，或想把权限利害和复杂版式一次把稳省时间，可看 [专业版区别](#进阶需求专业版)。
 
@@ -45,8 +45,8 @@
 
 ## 极速安装
 
-- **WorkBuddy / SkillHub / ClawHub**：点击顶部对应平台徽章，打开商店页一键添加，WorkBuddy 亦可从发布页获取 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.2/chinese-official-writing-2.3.2-workbuddy.zip)。
-- **GitHub 本地安装**：从 [2.3.2 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.2) 下载并将 `chinese-official-writing` 文件夹放入客户端 Skill 目录；纯文本写审零依赖，装有 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力。
+- **WorkBuddy / SkillHub / ClawHub**：点击顶部对应平台徽章，打开商店页一键添加，WorkBuddy 亦可从发布页获取 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.4/chinese-official-writing-2.3.4-workbuddy.zip)。
+- **GitHub 本地安装**：从 [2.3.4 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.4) 下载并将 `chinese-official-writing` 文件夹放入客户端 Skill 目录；纯文本写审零依赖，装有 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力。
 
 ## 进阶需求：专业版
 
@@ -62,7 +62,7 @@
 - **WorkBuddy 客户端用户**：**[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)**，包名 `chinese-official-writing-pro-workbuddy`，本地默认直出成品 Word，支持写前逐题补缺、原壳无损精修与万字长文六维深审；**推广期定价 6 元，一次性买断、无订阅**。
 - **SkillHub / OpenClaw / Claude Code 等通用客户端用户**：**[中文公文写作 Pro 云端直出版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)**，包名 `@user_f3d82da7/official-writing-pro`，云端直出成品正文、12 套国标红头 Word 与真字体分页 PDF，规则模板云端热更新免重装，**新设备支持免费体验，线下引导 0 消耗，按次与月卡方案详见 SkillHub 商店页**。
 
-![开源免费版与专业版同稿单页排版对比](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.2/demo-free-vs-pro-page1-compare.png)
+![开源免费版与专业版同稿单页排版对比](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.4/demo-free-vs-pro-page1-compare.png)
 
 <details>
 <summary><b>隐私安全与常见问题</b></summary>
@@ -77,4 +77,4 @@
 
 ---
 
-**使用须知与许可**：本工具仅供文稿起草与核稿辅助，正式报送或公开前须由使用方完成事实、权责、合规与保密审查并承担文稿责任。当前版本 **2.3.2** · 1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) · [MIT License](LICENSE) · 反馈交流见 [Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)，发帖请先脱敏。
+**使用须知与许可**：本工具仅供文稿起草与核稿辅助，正式报送或公开前须由使用方完成事实、权责、合规与保密审查并承担文稿责任。当前版本 **2.3.4** · 1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) · [MIT License](LICENSE) · 反馈交流见 [Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)，发帖请先脱敏。
