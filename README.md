@@ -1,8 +1,8 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.3.5-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.5)
+[![Version](https://img.shields.io/badge/version-2.3.6-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.6)
 [![ClawHub downloads: 13,992](https://img.shields.io/badge/ClawHub%20downloads-13%2C992-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 570,481](https://img.shields.io/badge/SkillHub%20downloads-570%2C481-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![SkillHub downloads: 571,047](https://img.shields.io/badge/SkillHub%20downloads-571%2C047-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 [![WorkBuddy installs: 8.45w](https://img.shields.io/badge/WorkBuddy%20installs-8.45w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -45,8 +45,8 @@
 
 ## 极速安装
 
-- **WorkBuddy / SkillHub / ClawHub**：点击顶部对应平台徽章，打开商店页一键添加，WorkBuddy 亦可从发布页获取 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.5/chinese-official-writing-2.3.5-workbuddy.zip)。
-- **GitHub 本地安装**：从 [2.3.5 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.5) 下载并将 `chinese-official-writing` 文件夹放入客户端 Skill 目录；纯文本写审零依赖，装有 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力。
+- **WorkBuddy / SkillHub / ClawHub**：点击顶部对应平台徽章，打开商店页一键添加，WorkBuddy 亦可从发布页获取 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.6/chinese-official-writing-2.3.6-workbuddy.zip)。
+- **GitHub 本地安装**：从 [2.3.6 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.6) 下载并将 `chinese-official-writing` 文件夹放入客户端 Skill 目录；纯文本写审零依赖，装有 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力。
 
 ## 进阶需求：专业版
 
@@ -77,4 +77,4 @@
 
 ---
 
-**使用须知与许可**：本工具仅供文稿起草与核稿辅助，正式报送或公开前须由使用方完成事实、权责、合规与保密审查并承担文稿责任。当前版本 **2.3.4** · 1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) · [MIT License](LICENSE) · 反馈交流见 [Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)，发帖请先脱敏。
+**使用须知与许可**：本工具仅供文稿起草与核稿辅助，正式报送或公开前须由使用方完成事实、权责、合规与保密审查并承担文稿责任。当前版本 **2.3.6** · 1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) · [MIT License](LICENSE) · 反馈交流见 [Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)，发帖请先脱敏。

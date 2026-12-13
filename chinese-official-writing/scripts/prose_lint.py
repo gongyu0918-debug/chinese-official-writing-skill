@@ -128,7 +128,7 @@ PATTERNS: list[PatternSpec] = [
         "low",
         "literary-cliche-idiom",
         r"如火如荼|日新月异|画龙点睛|气势如虹|大刀阔斧|脱胎换骨|浴火重生|凤凰涅槃|风生水起|热火朝天|弯道超车|不言而喻|毋庸置疑|众所周知|显而易见",
-        "该成语在正式公文中极少使用，易显文学渲染或论证轻浮；正式公文优先改用实词，或视文种改用“持之以恒、因地制宜、真抓实干”等实义成语。",
+        "该成语在正式公文中极少使用，易显文学渲染或论证轻浮；正式公文优先改用具体事实或平实表述。",
     ),
 ]
 
@@ -526,7 +526,7 @@ FORMAT_PATTERNS: list[PatternSpec] = [
     ("low", "ascii-ellipsis-dash", r"[\u4e00-\u9fff]\s*(?:\.{3,}|-{3,})\s*[\u4e00-\u9fff]", "中文正文中省略号应使用“……”，破折号应使用“——”，避免使用半角“...”或“---”。"),
     ("medium", "jiezhi-date-misuse", r"截止(?=(?:20\d{2}年|\d{1,2}月|\d{1,2}日|目前|当前|年底|月底|今日))", "“截止”后一般不直接接时间点；表截至某时点改用“截至”，或改为“××日截止”。"),
     ("medium", "jiezhi-redundancy", r"截至到", "“截至”已含“到”义，避免叠写“截至到”；改用“截至……”或“到……为止”。"),
-    ("medium", "approx-number-stack", r"(?:约|大约|近|将近|超过|不足|多达)[ \t]{0,2}[一二三四五六七八九十百千万亿\d]{1,16}(?:\.\d{1,4})?[ \t]{0,2}(?:(?:个|项|名|人|家|户|件|次|处|台|套|年|月|日|天|小时|万|亿|万元|亿元|元|公里|平方米|吨|%|％)[ \t]{0,2})?(?:左右|上下(?!游|级|限|午|文|半|班|车|岗)|余(?!额|款|量|热|粮|地|缺|震|波|党|毒|生|力|隙|温|威|音|韵|暇|存|留))", "概数词“约/近/超过”与“左右/上下/余”不宜叠用（如忌“约100万元左右”），请保留其一。"),
+    ("medium", "approx-number-stack", r"(?:约|大约|近|将近|超过|不足|多达)[ \t]{0,2}[一二三四五六七八九十百千万亿\d]{1,16}(?:\.\d{1,4})?[ \t]{0,2}(?:(?:人次|个|项|名|人|家|户|件|次|处|台|套|年|月|日|天|小时|万|亿|万元|亿元|元|公里|平方米|吨|%|％)[ \t]{0,2})?(?:左右|上下(?!游|级|限|午|文|半|班|车|岗|船|楼|梯|台|山|坡|水|岸|道)|余(?!额|款|量|热|粮|地|缺|震|波|党|毒|生|力|隙|温|威|音|韵|暇|存|留))", "概数词“约/近/超过”与“左右/上下/余”不宜叠用（如忌“约100万元左右”），请保留其一。"),
     ("medium", "multiple-decrease", r"(?:减少|下降|降低|缩减|压缩|回落|减幅|降幅)(?:了|达|超|约|近)?[ \t]{0,2}[一二三四五六七八九十\d]{1,12}(?:\.\d{1,4})?[ \t]{0,2}倍", "公文中倍数只能用于增加，下降或减少应改用百分数或分数（如“下降50%”或“减半”）。"),
     ("low", "reversed-doc-citation", r"[\u4e00-\u9fff]{1,8}〔\d{4}〕\d{1,6}号[）)]?[ \t]{0,2}《[^》\n]{2,40}》", "正式公文援引文件通常先引标题全称再括注发文字号（如“《……》（××〔2026〕×号）”）。"),
     ("medium", "confusable-bushu", r"布署", "公文规范用词为“部署”，请将“布署”改为“部署”。"),
@@ -954,13 +954,15 @@ def scan_docx_public_aux_parts(
                 hf_added = 0
                 for name in sorted(part_names):
                     if name.startswith("word/header") and name.endswith(".xml"):
-                        if hf_added < 50:
-                            aux_parts.append((name, "页眉"))
-                            hf_added += 1
+                        hf_added += 1
+                        if hf_added > 50:
+                            raise InputReadError(f"DOCX 页眉/页脚部件数量超过安全上限（>50），无法完成公开脱敏核查: {path}")
+                        aux_parts.append((name, "页眉"))
                     elif name.startswith("word/footer") and name.endswith(".xml"):
-                        if hf_added < 50:
-                            aux_parts.append((name, "页脚"))
-                            hf_added += 1
+                        hf_added += 1
+                        if hf_added > 50:
+                            raise InputReadError(f"DOCX 页眉/页脚部件数量超过安全上限（>50），无法完成公开脱敏核查: {path}")
+                        aux_parts.append((name, "页脚"))
             for prop_name, prop_zh in (
                 ("docProps/core.xml", "文档属性"),
                 ("docProps/app.xml", "文档扩展属性"),
@@ -969,10 +971,10 @@ def scan_docx_public_aux_parts(
                 if prop_name in part_names:
                     aux_parts.append((prop_name, prop_zh))
 
-            parsed_cache: dict[str, ElementTree.Element | None] = {}
+            parsed_cache: dict[str, ElementTree.Element] = {}
             total_aux_bytes = 0
 
-            def _read_xml_part(part_name: str) -> ElementTree.Element | None:
+            def _read_xml_part(part_name: str) -> ElementTree.Element:
                 nonlocal total_aux_bytes
                 if part_name in parsed_cache:
                     return parsed_cache[part_name]
@@ -980,27 +982,24 @@ def scan_docx_public_aux_parts(
                 if info.file_size > DOCX_MAX_PART_BYTES or (
                     info.compress_size and info.file_size / info.compress_size > DOCX_MAX_COMPRESSION_RATIO
                 ):
-                    parsed_cache[part_name] = None
-                    return None
+                    raise InputReadError(f"DOCX 辅助部件过大或压缩比异常，无法完成公开脱敏核查: {part_name}")
                 if total_aux_bytes + info.file_size > DOCX_MAX_TOTAL_BYTES:
-                    parsed_cache[part_name] = None
-                    return None
+                    raise InputReadError(f"DOCX 辅助部件累计解压体积超过安全上限，无法完成公开脱敏核查: {part_name}")
                 total_aux_bytes += info.file_size
                 data = zf.read(part_name)
+                if len(data) > DOCX_MAX_PART_BYTES:
+                    raise InputReadError(f"DOCX 辅助部件实际大小超过限制，无法完成公开脱敏核查: {part_name}")
                 if dtd_payload_present(data):
-                    parsed_cache[part_name] = None
-                    return None
+                    raise InputReadError(f"DOCX 辅助部件含不安全 DTD 声明，拒绝解析: {part_name}")
                 try:
                     parsed_cache[part_name] = ElementTree.fromstring(data)
-                except ElementTree.ParseError:
-                    parsed_cache[part_name] = None
+                except ElementTree.ParseError as exc:
+                    raise InputReadError(f"DOCX 辅助部件 XML 损坏，无法完成公开脱敏核查: {part_name}") from exc
                 return parsed_cache[part_name]
 
             # 1. Scan auxiliary XML parts (comments / notes / headers / footers / docProps)
             for name, label_zh in aux_parts:
                 root = _read_xml_part(name)
-                if root is None:
-                    continue
                 part_pieces: list[str] = []
                 if name.startswith("docProps/"):
                     for elem in root.iter():
@@ -1024,21 +1023,20 @@ def scan_docx_public_aux_parts(
             hf_story_count = 0
             for name in sorted(part_names):
                 if (name.startswith("word/header") or name.startswith("word/footer")) and name.endswith(".xml"):
-                    if hf_story_count < 50:
-                        story_parts.append(name)
-                        hf_story_count += 1
+                    hf_story_count += 1
+                    if hf_story_count > 50:
+                        raise InputReadError(f"DOCX 页眉/页脚部件数量超过安全上限（>50），无法完成公开脱敏核查: {path}")
+                    story_parts.append(name)
             for name in story_parts:
                 root = _read_xml_part(name)
-                if root is None:
-                    continue
                 want_hidden = include_hidden_main if name == "word/document.xml" else True
                 del_text, hid_text = _extract_del_and_hidden(root, want_hidden=want_hidden)
                 if del_text:
                     _scan_labeled_text(del_text, "修订删除文本", Path(name).name)
                 if hid_text:
                     _scan_labeled_text(hid_text, "隐藏文字", Path(name).name)
-    except (zipfile.BadZipFile, OSError):
-        return findings
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise InputReadError(f"无法读取 DOCX 辅助部件进行公开脱敏核查: {path}") from exc
     return findings
 
 
@@ -1390,12 +1388,12 @@ def external_note_heading(line: str) -> re.Match[str] | None:
     heading_end = r"(?=[ \t]{0,4}(?:[：:]|[）)】\]]?$))"
     explicit_note_start = re.compile(
         heading_prefix
-        + r"(?:文后提示|补充提醒|待核提示|核对提示|影响正式报送的待确认事项|待用户确认事项|补充以下信息后(?:，文章会更完整)?|正文外待确认|正文外提示)"
+        + r"(?:文后提示|待核提示|核对提示|影响正式报送的待确认事项|待用户确认事项|补充以下信息后(?:，文章会更完整)?|正文外待确认|正文外提示)"
         + heading_end
     )
-    bare_trailing_tip = re.compile(
+    contextual_trailing_tip = re.compile(
         heading_prefix
-        + r"提示(?=[ \t]{0,4}[：:])"
+        + r"(?:提示|补充提醒)(?=[ \t]{0,4}[：:])"
     )
     marked_legacy_note_start = re.compile(
         heading_prefix
@@ -1415,9 +1413,9 @@ def external_note_heading(line: str) -> re.Match[str] | None:
     )
     if hit is not None:
         return hit
-    tip_hit = bare_trailing_tip.search(stripped)
+    tip_hit = contextual_trailing_tip.search(stripped)
     if tip_hit is not None and re.search(
-        r"待补|待核|拟生成|核对|补充|确认|参考样稿|落款|成文日期|主送|单位|文号|缺项|补齐",
+        r"待补|待核|拟生成|参考样稿|供参考|缺项|补齐|请核对|请核实|请按实际|请补充|【待补|落款日期|成文日期|发文字号|主送机关|报送单位|想改得更贴近|补一句|正式报送|正式报审|文中[^。\n]{0,12}(?:请|待)|按[^。\n]{0,12}处理",
         stripped,
     ):
         return tip_hit
@@ -2505,6 +2503,12 @@ def plain_line_findings(
                 if "）" in m_txt_cit or ")" in m_txt_cit:
                     if match.start() >= 2 and line[match.start() - 2 : match.start()] in ("》（", "》("):
                         continue
+            if label == "multiple-decrease" and inside_sorted_spans(
+                quoted_spans, quoted_starts, match.start(), match.end()
+            ):
+                pre_ctx_md = line[max(0, match.start() - 18) : match.start()]
+                if re.search(r"(?:忌|禁用|不能|不宜|不得|误用|错用|改为|而非|避免|批评|如|不要写)", pre_ctx_md):
+                    continue
             if label in {"markdown-bold", "markdown-emphasis"} and match.group(0).startswith("*"):
                 # 豁免“张*、李*”“张*明同志、李*华同志”“江城**公司、临江**集团”及同行多处脱敏手机号/身份证/住址（如 138****2198、110101********7758）跨分隔符误连
                 m_txt = match.group(0)
@@ -5396,14 +5400,18 @@ def scan_input_files(
         all_findings.extend(findings)
         all_findings.extend(docx_format_findings)
         if public_release and file_arg != "-" and Path(file_arg).suffix.lower() == ".docx":
-            all_findings.extend(
-                scan_docx_public_aux_parts(
-                    Path(file_arg),
-                    include_headers_footers=False,
-                    include_notes=False,
-                    include_hidden_main=False,
+            try:
+                all_findings.extend(
+                    scan_docx_public_aux_parts(
+                        Path(file_arg),
+                        include_headers_footers=False,
+                        include_notes=False,
+                        include_hidden_main=False,
+                    )
                 )
-            )
+            except InputReadError as exc:
+                print(printable(f"ERROR: {exc}"), file=sys.stderr)
+                had_read_error = True
     return unique_findings(all_findings), had_read_error
 
 

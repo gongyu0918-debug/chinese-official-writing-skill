@@ -78,11 +78,13 @@ _FOOTNOTE_RE = re.compile(r"^(?:注(?:\d+)?|备注)[：:]")
 _HDR_PAREN_RE = re.compile(r"\(([^()]{1,12})\)")
 _HDR_UNIT_RE = re.compile(r"[（(](?:单位[：:]\s*)?([^）)]{1,14})[）)]")
 _SEQ_HDR_RE = re.compile(r"^(?:序号|编号|项次|代码|年份|年度|期号|组别|批次)$")
+_MEAN_OR_INTENSITY_HDR_RE = re.compile(r"(?:均值|平均|人均|户均|场均|案均|亩均|日均|月均|年均|车均)")
+_NON_PCT_RATE_HDR_RE = re.compile(r"(?:功率|频率|速率|分辨率|刷新率|采样率|波特率|心率|汇率|倍率|斜率|曲率|折射率|热导率|电导率)")
 _NON_SUM_HDR_RE = re.compile(
-    r"(?:序号|单价|均价|占比|比例|比重|百分比|完成率|执行率|增长率|净利率|毛利率|成功率|可靠率|满意率|率|%|同比|环比|增幅|均值|平均|标准|编码|编号|年份|日期|时间|周期|年限|电话|PUE)"
+    r"(?:序号|单价|均价|占比|比例|比重|百分比|完成率|执行率|增长率|净利率|毛利率|成功率|可靠率|满意率|合格率|达标率|覆盖率|整改率|销号率|办结率|%|同比|环比|增幅|均值|平均|人均|户均|场均|案均|亩均|日均|月均|年均|车均|标准|编码|编号|年份|日期|时间|周期|年限|电话|PUE)"
 )
 _PCT_HDR_RE = re.compile(r"(?:占比|比例|比重|百分比)")
-_RATE_HDR_RE = re.compile(r"(?:完成率|执行率|增长率|净利率|毛利率|成功率|可靠率|满意率|率|%|％|同比|环比|增幅)")
+_RATE_HDR_RE = re.compile(r"(?:完成率|执行率|增长率|净利率|毛利率|成功率|可靠率|满意率|合格率|达标率|覆盖率|整改率|销号率|办结率|通过率|签约率|开工率|竣工率|率|%|％|同比|环比|增幅)")
 _QTY_HDR_RE = re.compile(r"(?:数量|件数|台数|套数|人数|户数|个数|辆数|台套数)")
 _PRICE_HDR_RE = re.compile(r"(?:单价|均价)")
 _AMT_HDR_RE = re.compile(r"(?:小计|金额|总价|合价|预算|经费|费用|投资|支出|收入|原值|产值)")
@@ -96,7 +98,12 @@ _TOTAL_ROW_RE = re.compile(
 _SUBTOTAL_ONLY_RE = re.compile(
     r"^(?:(?:分项|板块|区域|类别|年度)?(?:小\s*计|分\s*计))(?:[（(][^）)]{1,12}[）)])?[：:]?$"
 )
-_ANY_SUMMARY_RE = re.compile(r"(?:小\s*计|分\s*计|合\s*计|总\s*计|汇\s*总)")
+_SUMMARY_ROW_RE = re.compile(
+    r"^(?:(?:[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）|\d+[.、])?[ \t]{0,4})?"
+    r"(?:(?:全[市省区县镇]|项目|年度|总|分项|板块|区域|类别|本页|以上|各项|[^（）()：:\n]{0,8})?"
+    r"(?:合[ \t]{0,2}计|总[ \t]{0,2}计|小[ \t]{0,2}计|分[ \t]{0,2}计|汇[ \t]{0,2}总))"
+    r"(?:[（(][^）)]{1,16}[）)])?[：:]?$"
+)
 _SUBITEM_ROW_RE = re.compile(r"^(?:[（(]?\s*(?:其中|含|另含|包括)\s*[：:）)]|(?:其中|含)[　\s])")
 _PLACEHOLDER_RE = re.compile(r"^(?:[—\-–/]+|无|略|空)$")
 _PENDING_RE = re.compile(r"(?:【待(?:补|核|定)|待补|待定|待核|待填|待测)")
@@ -156,7 +163,12 @@ def _unit_dim_and_scale(unit: str) -> tuple[str, float] | None:
         "MWh": ("energy", 1e3),
         "GWh": ("energy", 1e6),
         "kW": ("power", 1.0),
+        "千瓦": ("power", 1.0),
         "MW": ("power", 1e3),
+        "兆瓦": ("power", 1e3),
+        "万千瓦": ("power", 1e4),
+        "GW": ("power", 1e6),
+        "W": ("power", 1e-3),
     }
     if u in fixed:
         return fixed[u]
@@ -189,16 +201,73 @@ def _unit_conversion_factor(src_unit: str, dst_unit: str, *, allow_one_empty: bo
     return ds[1] / dd[1]
 
 
+def _is_percentage_col(header: str, eff_unit: str) -> bool:
+    """Return True only when a column genuinely represents percentages/rates, never physical units like MW/kW or 功率."""
+    u = eff_unit.strip().replace("％", "%")
+    if u == "%":
+        return True
+    if u:
+        return False
+    if _NON_PCT_RATE_HDR_RE.search(header):
+        return False
+    return bool(_RATE_HDR_RE.search(header) or _PCT_HDR_RE.search(header))
+
+
+def _header_period_window(header: str) -> str:
+    """Extract sub-year statistical window so full-year vs single-quarter columns are never falsely compared."""
+    h = _HDR_UNIT_RE.sub("", header)
+    m_pre_q = re.search(r"前([二三23])季度", h)
+    if m_pre_q:
+        return f"PRE_Q{ {'二': '2', '三': '3'}.get(m_pre_q.group(1), m_pre_q.group(1)) }"
+    m_q = re.search(r"第?([一二三四1-4])季度", h)
+    if m_q:
+        return f"Q{ {'一': '1', '二': '2', '三': '3', '四': '4'}.get(m_q.group(1), m_q.group(1)) }"
+    if "上半年" in h:
+        return "H1"
+    if "下半年" in h:
+        return "H2"
+    m_mr = re.search(r"(\d{1,2})[ \t]{0,2}[-—~～至到][ \t]{0,2}(\d{1,2})月", h)
+    if m_mr:
+        return f"M{int(m_mr.group(1))}-{int(m_mr.group(2))}"
+    m_m = re.search(r"(\d{1,2})月", h)
+    if m_m:
+        return f"M{int(m_m.group(1))}"
+    if "上月" in h or "本月" in h:
+        return "M_REL"
+    if "上季度" in h or "本季度" in h:
+        return "Q_REL"
+    return "FULL"
+
+
 def _header_metric_stem(header: str) -> str:
     """Strip time markers, parenthesized units, and punctuation to compare underlying metric names."""
     s = _HDR_UNIT_RE.sub("", header)
     s = re.sub(
-        r"(?:20\d{2}年?(?:第?[一二三四1-4]季度|上半年|下半年|前[二三]季度|\d{1,2}月)?|"
-        r"上年同期|去年同期|上年|去年|本年|今年|同期|上期|本期|上月|本月|上季度|本季度|基期|现期|改造前|改造后|前|后)",
+        r"(?:20\d{2}年?(?:全年度?|第?[一二三四1-4]季度|上半年|下半年|前[二三23]季度|\d{1,2}[ \t]{0,2}[-—~～至到][ \t]{0,2}\d{1,2}月|\d{1,2}月)?|"
+        r"全年度?|上年同期|去年同期|上年|去年|本年|今年|同期|上期|本期|上月|本月|上季度|本季度|基期|现期|改造前|改造后|前|后)",
         "",
         s,
     )
     return re.sub(r"[\s（）()：:、,，\-—]+", "", s)
+
+
+def _plan_actual_compatible(plan_hdr: str, actual_hdr: str) -> bool:
+    """Verify plan and actual columns describe the same underlying metric (blocking e.g. 计划收入 vs 实际支出)."""
+    p_base = _header_metric_stem(plan_hdr)
+    a_base = _header_metric_stem(actual_hdr)
+    p_stem = re.sub(r"(?:年初预算|预算额|预算|计划|目标|核准|拟定|指标|额度|任务)", "", p_base)
+    a_stem = re.sub(r"(?:实际执行|实际完成|实际|已完成|已完工|已执行|完成|执行|拨付)", "", a_base)
+    if p_stem == a_stem:
+        return True
+    # Allow classic fiscal pairing: 年初预算/预算 -> 实际支出 (only when plan side does not name an incompatible metric like 收入)
+    if not p_stem and a_stem in {"支出", "资金", "经费", "投资", "金额", "数", "量"}:
+        return True
+    if not a_stem and p_stem in {"支出", "收入", "资金", "经费", "投资", "金额", "数", "量", "项目数", "任务数", "人数", "户数", "个数", "件数"}:
+        return True
+    money_syns = {"资金", "经费", "金额", "费用"}
+    if p_stem in money_syns and a_stem in money_syns:
+        return True
+    return False
 
 
 def _is_xlsx_percent_fmt(num_fmt_id: int, custom_fmts: dict[int, str]) -> bool:
@@ -674,7 +743,7 @@ def audit_table(table: dict[str, Any]) -> dict[str, Any]:
     data_rows = rows[:-1] if has_total_row else rows
 
     for r_i, row in enumerate(rows, start=1):
-        is_sum_r = _match_label_col(row, _ANY_SUMMARY_RE, first_col_is_seq=first_col_is_seq, use_search=True) >= 0
+        is_sum_r = _match_label_col(row, _SUMMARY_ROW_RE, first_col_is_seq=first_col_is_seq) >= 0
         for c_i in range(ncols):
             val = row[c_i].strip() if c_i < len(row) else ""
             if not val:
@@ -745,7 +814,7 @@ def audit_table(table: dict[str, Any]) -> dict[str, Any]:
 
     # 2. Arithmetic verification (flat total OR grouped 小计 + 合计, plus 数量 × 单价 = 金额)
     has_inter_summary = any(
-        _match_label_col(r, _ANY_SUMMARY_RE, first_col_is_seq=first_col_is_seq, use_search=True) >= 0
+        _match_label_col(r, _SUMMARY_ROW_RE, first_col_is_seq=first_col_is_seq) >= 0
         for r in data_rows
     )
 
@@ -802,7 +871,7 @@ def audit_table(table: dict[str, Any]) -> dict[str, Any]:
         all_sub = all(
             _match_label_col(r, _SUBTOTAL_ONLY_RE, first_col_is_seq=first_col_is_seq) >= 0
             for r in data_rows
-            if _match_label_col(r, _ANY_SUMMARY_RE, first_col_is_seq=first_col_is_seq, use_search=True) >= 0
+            if _match_label_col(r, _SUMMARY_ROW_RE, first_col_is_seq=first_col_is_seq) >= 0
         )
         if all_sub:
             cur_grp: list[list[str]] = []
@@ -829,7 +898,7 @@ def audit_table(table: dict[str, Any]) -> dict[str, Any]:
         p_u_hdr = (_MONEY_UNIT_RE.search(p_hdr).group(1) if _MONEY_UNIT_RE.search(p_hdr) else tbl_money_u)
         a_u_hdr = (_MONEY_UNIT_RE.search(a_hdr).group(1) if _MONEY_UNIT_RE.search(a_hdr) else tbl_money_u)
         for r_i, r in enumerate(data_rows, start=1):
-            if _match_label_col(r, _ANY_SUMMARY_RE, first_col_is_seq=first_col_is_seq, use_search=True) >= 0:
+            if _match_label_col(r, _SUMMARY_ROW_RE, first_col_is_seq=first_col_is_seq) >= 0:
                 continue
             if max(qc, pc, ac) >= len(r):
                 continue
@@ -880,7 +949,7 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
     entity_col = 1 if (first_col_is_seq and ncols >= 2) else 0
     detail_rows = [
         r for r in rows
-        if _match_label_col(r, _ANY_SUMMARY_RE, first_col_is_seq=first_col_is_seq, use_search=True) < 0
+        if _match_label_col(r, _SUMMARY_ROW_RE, first_col_is_seq=first_col_is_seq) < 0
         and _match_label_col(r, _SUBITEM_ROW_RE, first_col_is_seq=first_col_is_seq) < 0
     ]
 
@@ -930,17 +999,36 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
                 vals.append((r_i, ent, pv[0], pv[1]))
         if len(vals) < 2:
             continue
-        units = {u for _, _, _, u in vals if u}
-        if len(units) > 1:
-            continue
-        unit_disp = next(iter(units), "") or _header_unit(hdr) or str(table.get("unit") or "").strip()
-        is_rate = bool(_RATE_HDR_RE.search(hdr)) or unit_disp == "%"
-        nums = [v for _, _, v, _ in vals]
+        hdr_unit = _header_unit(hdr) or str(table.get("unit") or "").strip()
+        cell_eff_units = {(u or hdr_unit) for _, _, _, u in vals if (u or hdr_unit)}
+        unit_disp = hdr_unit or (next(iter(cell_eff_units), "") if len(cell_eff_units) == 1 else "")
+        norm_vals: list[tuple[int, str, float, str]] = []
+        if len(cell_eff_units) <= 1:
+            unit_disp = next(iter(cell_eff_units), "") or hdr_unit
+            norm_vals = [(r_i, ent, v, u or unit_disp) for r_i, ent, v, u in vals]
+        else:
+            target_u = hdr_unit or next((u for _, _, _, u in vals if u), "")
+            if not target_u:
+                continue
+            convertible = True
+            for r_i, ent, v, u in vals:
+                src_u = u or hdr_unit
+                conv_cell = _unit_conversion_factor(src_u, target_u, allow_one_empty=False)
+                if conv_cell is None:
+                    convertible = False
+                    break
+                norm_vals.append((r_i, ent, v * conv_cell, target_u))
+            if not convertible:
+                continue
+            unit_disp = target_u
+        is_rate = _is_percentage_col(hdr, unit_disp)
+        is_mean_col = bool(_MEAN_OR_INTENSITY_HDR_RE.search(hdr))
+        nums = [v for _, _, v, _ in norm_vals]
         total_v = sum(nums)
         mean_v = total_v / len(nums)
-        _, max_ent, max_v, _ = max(vals, key=lambda x: x[2])
-        _, min_ent, min_v, _ = min(vals, key=lambda x: x[2])
-        parsed_col_rows[c_i] = {r_i: (ent, v, u) for r_i, ent, v, u in vals}
+        _, max_ent, max_v, _ = max(norm_vals, key=lambda x: x[2])
+        _, min_ent, min_v, _ = min(norm_vals, key=lambda x: x[2])
+        parsed_col_rows[c_i] = {r_i: (ent, v, u) for r_i, ent, v, u in norm_vals}
         col_eff_unit[c_i] = unit_disp
         stat: dict[str, Any] = {
             "column": c_i + 1,
@@ -948,31 +1036,31 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
             "unit": unit_disp,
             "count": len(nums),
             "mean": round(mean_v, 4),
-            "max": {"entity": max_ent, "value": max_v},
-            "min": {"entity": min_ent, "value": min_v},
+            "max": {"entity": max_ent, "value": round(max_v, 4)},
+            "min": {"entity": min_ent, "value": round(min_v, 4)},
         }
-        if not is_rate and not _PRICE_HDR_RE.search(hdr):
+        if not is_rate and not is_mean_col and not _PRICE_HDR_RE.search(hdr):
             stat["sum"] = round(total_v, 4)
             if total_v > 0 and all(v >= 0 for v in nums):
                 stat["shares"] = [
                     {
                         "entity": ent,
-                        "value": v,
+                        "value": round(v, 4),
                         "share_pct": round(v / total_v * 100.0, 2),
                         "formula": f"{v:g}/{total_v:g}*100%={v / total_v * 100.0:.2f}%",
                     }
-                    for _, ent, v, _ in vals
+                    for _, ent, v, _ in norm_vals
                 ]
         col_stats.append(stat)
 
     # Derived comparisons: Plan vs Actual (execution rate) & Period-over-Period (YoY/MoM or percentage points)
     derived: list[dict[str, Any]] = []
-    plan_cols = [c for c in parsed_col_rows if _PLAN_HDR_RE.search(headers[c]) and not _ACTUAL_HDR_RE.search(headers[c]) and not _RATE_HDR_RE.search(headers[c])]
-    actual_cols = [c for c in parsed_col_rows if _ACTUAL_HDR_RE.search(headers[c]) and not _RATE_HDR_RE.search(headers[c])]
+    plan_cols = [c for c in parsed_col_rows if _PLAN_HDR_RE.search(headers[c]) and not _ACTUAL_HDR_RE.search(headers[c]) and not _is_percentage_col(headers[c], col_eff_unit.get(c, ""))]
+    actual_cols = [c for c in parsed_col_rows if _ACTUAL_HDR_RE.search(headers[c]) and not _is_percentage_col(headers[c], col_eff_unit.get(c, ""))]
     if len(plan_cols) == 1 and len(actual_cols) == 1:
         pc, ac = plan_cols[0], actual_cols[0]
         p_unit, a_unit = col_eff_unit.get(pc, ""), col_eff_unit.get(ac, "")
-        conv = _unit_conversion_factor(a_unit, p_unit, allow_one_empty=True)
+        conv = _unit_conversion_factor(a_unit, p_unit, allow_one_empty=True) if _plan_actual_compatible(headers[pc], headers[ac]) else None
         if conv is not None:
             p_rows = parsed_col_rows[pc]
             a_rows = parsed_col_rows[ac]
@@ -1026,10 +1114,16 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
                     is_time_pair = True
             if not is_time_pair:
                 continue
+            if _header_period_window(h1) != _header_period_window(h2):
+                continue
             if _header_metric_stem(h1) != _header_metric_stem(h2):
                 continue
             u1_eff, u2_eff = col_eff_unit.get(c1, ""), col_eff_unit.get(c2, "")
-            is_pct_pair = bool(_RATE_HDR_RE.search(h1) or _RATE_HDR_RE.search(h2) or u1_eff == "%" or u2_eff == "%")
+            is_pct_1 = _is_percentage_col(h1, u1_eff)
+            is_pct_2 = _is_percentage_col(h2, u2_eff)
+            if is_pct_1 != is_pct_2:
+                continue
+            is_pct_pair = is_pct_1 and is_pct_2
             if not is_pct_pair and _unit_conversion_factor(u2_eff, u1_eff, allow_one_empty=False) is None:
                 continue
             pair_candidates.append((c1, c2))
@@ -1037,7 +1131,8 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
         rows1 = parsed_col_rows[c1]
         rows2 = parsed_col_rows[c2]
         u1_eff, u2_eff = col_eff_unit.get(c1, ""), col_eff_unit.get(c2, "")
-        is_pct_pair = bool(_RATE_HDR_RE.search(headers[c1]) or _RATE_HDR_RE.search(headers[c2]) or u1_eff == "%" or u2_eff == "%")
+        is_pct_pair = _is_percentage_col(headers[c1], u1_eff) and _is_percentage_col(headers[c2], u2_eff)
+        is_non_additive_pair = bool(_MEAN_OR_INTENSITY_HDR_RE.search(headers[c1]) or _MEAN_OR_INTENSITY_HDR_RE.search(headers[c2]) or _PRICE_HDR_RE.search(headers[c1]) or _PRICE_HDR_RE.search(headers[c2]))
         paired_rows = [r_i for r_i in range(len(detail_rows)) if r_i in rows1 and r_i in rows2]
         if not paired_rows:
             continue
@@ -1089,6 +1184,7 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
                         "formula": f"基期为0（{v1:g}→{v2:g}），单行无同比增幅",
                     })
             if items:
+                can_sum_overall = full_coverage and (not is_non_additive_pair) and tot1 > 1e-12
                 growth_entry: dict[str, Any] = {
                     "kind": "period_growth_pct",
                     "base_header": headers[c1],
@@ -1096,11 +1192,13 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
                     "covered_rows": len(paired_rows),
                     "total_rows": len(detail_rows),
                     "partial_coverage": not full_coverage,
-                    "overall_growth_pct": round((tot2 - tot1) / tot1 * 100.0, 2) if (full_coverage and tot1 > 1e-12) else None,
-                    "overall_formula": f"({tot2:g}-{tot1:g})/{tot1:g}*100%={(tot2 - tot1) / tot1 * 100.0:+.2f}%" if (full_coverage and tot1 > 1e-12) else "",
+                    "overall_growth_pct": round((tot2 - tot1) / tot1 * 100.0, 2) if can_sum_overall else None,
+                    "overall_formula": f"({tot2:g}-{tot1:g})/{tot1:g}*100%={(tot2 - tot1) / tot1 * 100.0:+.2f}%" if can_sum_overall else "",
                     "items": items,
                 }
-                if not full_coverage and tot1 > 1e-12:
+                if is_non_additive_pair:
+                    growth_entry["non_additive_note"] = "该列为均值/单价类非可加指标，缺乏权重数据，保留单行增幅，整体增幅留空。"
+                elif not full_coverage and tot1 > 1e-12:
                     growth_entry["covered_only_growth_pct"] = round((tot2 - tot1) / tot1 * 100.0, 2)
                     growth_entry["coverage_note"] = f"仅 {len(paired_rows)}/{len(detail_rows)} 行跨期数据齐全，整体增幅留空。"
                 derived.append(growth_entry)
@@ -1120,7 +1218,7 @@ def advise_placement(table: dict[str, Any]) -> dict[str, Any]:
     first_col_is_seq = bool(headers and _SEQ_HDR_RE.match(headers[0].strip()))
     data_rows = [
         r for r in rows
-        if _match_label_col(r, _ANY_SUMMARY_RE, first_col_is_seq=first_col_is_seq, use_search=True) < 0
+        if _match_label_col(r, _SUMMARY_ROW_RE, first_col_is_seq=first_col_is_seq) < 0
     ]
     n_entities = len(data_rows)
     n_metrics = max(0, ncols - (2 if first_col_is_seq else 1))
@@ -1172,7 +1270,7 @@ def to_markdown(table: dict[str, Any]) -> str:
             if c_i < len(r)
             and r[c_i].strip()
             and not _PLACEHOLDER_RE.fullmatch(r[c_i].strip())
-            and _match_label_col(r, _ANY_SUMMARY_RE, first_col_is_seq=first_col_is_seq, use_search=True) < 0
+            and _match_label_col(r, _SUMMARY_ROW_RE, first_col_is_seq=first_col_is_seq) < 0
         ]
         if _SEQ_HDR_RE.match(hdr) or (c_i == 0 and first_col_is_seq):
             seps.append(":---:")

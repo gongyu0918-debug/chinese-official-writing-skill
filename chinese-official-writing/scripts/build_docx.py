@@ -21,7 +21,7 @@ import zipfile
 # Resolve sibling prose_lint for post-build verification
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import math
-from prose_lint import read_docx, scan  # noqa: E402
+from prose_lint import external_note_heading, read_docx, scan  # noqa: E402
 
 PROFILES = ("ordinary", "formal-preprinted", "formal-digital", "minutes")
 SEAL_MODES = ("stamped", "unstamped")
@@ -514,7 +514,7 @@ def parse_document(
     if strip_trailing_notes:
         while end > idx and (
             non_empty[end - 1].strip() == TRIAL_NOTICE_EXACT
-            or TRAILING_NOTE_LINE_RE.match(non_empty[end - 1].strip())
+            or external_note_heading(non_empty[end - 1].strip()) is not None
         ):
             note_line = non_empty[end - 1].strip()
             if note_line == TRIAL_NOTICE_EXACT:
