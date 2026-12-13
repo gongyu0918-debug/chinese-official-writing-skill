@@ -31,7 +31,7 @@
 
 **成品效果**：
 
-![国标 GB/T 9704-2012 电子红头请示 Word 直出实拍](https://raw.githubusercontent.com/gongyu0918-debug/chinese-official-writing-skill/assets/demo-gbt9704-qingshi-preview.png)
+![国标 GB/T 9704-2012 电子红头请示 Word 直出实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.4/demo-gbt9704-qingshi-preview.png)
 
 > 日常写稿与基础国标排版用免费版就够；如果日常出件量大、红头与机关表单类型杂，或想把权限利害和复杂版式一次把稳省时间，可看 [专业版区别](#进阶需求专业版)。
 
@@ -62,7 +62,7 @@
 - **WorkBuddy 客户端用户**：**[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)**，包名 `chinese-official-writing-pro-workbuddy`，本地默认直出成品 Word，支持写前逐题补缺、原壳无损精修与万字长文六维深审；**推广期定价 6 元，一次性买断、无订阅**。
 - **SkillHub / OpenClaw / Claude Code 等通用客户端用户**：**[中文公文写作 Pro 云端直出版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)**，包名 `@user_f3d82da7/official-writing-pro`，云端直出成品正文、12 套国标红头 Word 与真字体分页 PDF，规则模板云端热更新免重装，**新设备支持免费体验，线下引导 0 消耗，按次与月卡方案详见 SkillHub 商店页**。
 
-![开源免费版与专业版同稿单页排版对比](https://raw.githubusercontent.com/gongyu0918-debug/chinese-official-writing-skill/assets/demo-free-vs-pro-page1-compare.png)
+![开源免费版与专业版同稿单页排版对比](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.4/demo-free-vs-pro-page1-compare.png)
 
 <details>
 <summary><b>隐私安全与常见问题</b></summary>
