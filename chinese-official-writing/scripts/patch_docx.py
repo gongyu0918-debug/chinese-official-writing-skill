@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import copy
 from datetime import datetime, timezone
+import io
 import json
 from pathlib import Path
 import re
@@ -406,7 +407,43 @@ def _clone_rpr(run_el: ET.Element) -> ET.Element | None:
     return copy.deepcopy(rpr) if rpr is not None else None
 
 
-_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffe\uffff]")
+_DOCX_MAX_XML_PART_BYTES = 20 * 1024 * 1024
+_DOCX_MAX_PACKAGE_BYTES = 100 * 1024 * 1024
+_DOCX_MAX_COMPRESSION_RATIO = 100
+_DOCX_MAX_HF_PARTS = 50
+
+
+def _has_dtd_payload(raw: bytes) -> bool:
+    head = raw[:8192].lower()
+    if b"<!doctype" in head or b"<!entity" in head:
+        return True
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        decoded = raw[:16384].decode("utf-16", errors="ignore").lower()
+        if "<!doctype" in decoded or "<!entity" in decoded:
+            return True
+    return False
+
+
+def _safe_read_zip_member(zf: zipfile.ZipFile, name: str, total_budget: list[int], *, max_bytes: int) -> bytes:
+    info = zf.getinfo(name)
+    if info.file_size > max_bytes:
+        raise ValueError(f"DOCX 部件过大: {name}")
+    if info.compress_size > 0 and (info.file_size / info.compress_size) > _DOCX_MAX_COMPRESSION_RATIO:
+        raise ValueError(f"DOCX 部件压缩比异常: {name}")
+    total_budget[0] += info.file_size
+    if total_budget[0] > _DOCX_MAX_PACKAGE_BYTES:
+        raise ValueError("DOCX 累计解压体积超过安全上限")
+    raw = zf.read(name)
+    if len(raw) > max_bytes:
+        raise ValueError(f"DOCX 部件实际大小超过限制: {name}")
+    return raw
+
+
+def _safe_parse_xml(raw: bytes, label: str) -> ET.Element:
+    if _has_dtd_payload(raw):
+        raise ValueError(f"DOCX XML 含不安全 DTD 声明，已拒绝解析: {label}")
+    return ET.fromstring(raw)
 
 
 def _sanitize_xml_text(text: str) -> str:
@@ -560,13 +597,18 @@ def inspect_docx(docx_path: Path) -> dict:
             names = zf.namelist()
             if "word/document.xml" not in names:
                 raise ValueError(f"无效 DOCX（缺少 word/document.xml）: {docx_path}")
-            doc_xml = zf.read("word/document.xml")
-            hf_xmls = [(n, zf.read(n)) for n in _header_footer_part_names(names)]
+            hf_names = _header_footer_part_names(names)
+            if len(hf_names) > _DOCX_MAX_HF_PARTS:
+                raise ValueError("DOCX 页眉/页脚部件数量超过安全上限")
+            total_budget = [0]
+            doc_xml = _safe_read_zip_member(zf, "word/document.xml", total_budget, max_bytes=_DOCX_MAX_XML_PART_BYTES)
+            hf_xmls = [(n, _safe_read_zip_member(zf, n, total_budget, max_bytes=_DOCX_MAX_XML_PART_BYTES)) for n in hf_names]
             has_comments = "word/comments.xml" in names
-            comments_xml = zf.read("word/comments.xml") if has_comments else None
+            comments_xml = _safe_read_zip_member(zf, "word/comments.xml", total_budget, max_bytes=_DOCX_MAX_XML_PART_BYTES) if has_comments else None
             parts_count = len(names)
 
-        root = ET.fromstring(doc_xml)
+        root = _safe_parse_xml(doc_xml, "word/document.xml")
+        parsed_hf = [(n, _safe_parse_xml(b, n)) for n, b in hf_xmls]
     except (zipfile.BadZipFile, ET.ParseError) as exc:
         raise ValueError(f"无效或已损坏的 DOCX 文件: {docx_path} ({exc})") from exc
     body = root.find(_w("body"))
@@ -576,7 +618,7 @@ def inspect_docx(docx_path: Path) -> dict:
     comments_info: list[dict] = []
     if comments_xml is not None:
         try:
-            c_root = ET.fromstring(comments_xml)
+            c_root = _safe_parse_xml(comments_xml, "word/comments.xml")
             for c_el in c_root.findall(_w("comment")):
                 c_txt = "".join(t.text or "" for t in c_el.iter(_w("t"))).strip()
                 comments_info.append({
@@ -586,7 +628,7 @@ def inspect_docx(docx_path: Path) -> dict:
                     "text": c_txt,
                 })
         except ET.ParseError:
-            pass
+            comments_info.clear()
 
     items = []
     next_idx = 0
@@ -604,8 +646,7 @@ def inspect_docx(docx_path: Path) -> dict:
         })
         next_idx += 1
 
-    for hf_name, hf_bytes in hf_xmls:
-        hf_root = ET.fromstring(hf_bytes)
+    for hf_name, hf_root in parsed_hf:
         short_name = Path(hf_name).name
         for _, loc, p in _iter_paragraphs(hf_root, part_prefix=short_name):
             txt = _para_visible_text(p)
@@ -709,7 +750,7 @@ def patch_docx(
     if "author" in plan and plan["author"] is not None and not isinstance(plan["author"], str):
         raise ValueError("顶层字段 author 必须为字符串")
 
-    default_author = str(plan.get("author") or "公文核稿")
+    default_author = _sanitize_xml_text(str(plan.get("author") or "公文核稿")) or "公文核稿"
     replacements = plan.get("replacements") if plan.get("replacements") is not None else []
     comments = plan.get("comments") if plan.get("comments") is not None else []
     if not isinstance(replacements, list) or not isinstance(comments, list):
@@ -719,35 +760,56 @@ def patch_docx(
 
     try:
         with zipfile.ZipFile(input_path, "r") as zf:
-            entries = {name: zf.read(name) for name in zf.namelist()}
-        if "word/document.xml" not in entries:
-            raise ValueError(f"无效 DOCX（缺少 word/document.xml）: {input_path}")
+            names = zf.namelist()
+            if "word/document.xml" not in names:
+                raise ValueError(f"无效 DOCX（缺少 word/document.xml）: {input_path}")
+            hf_names = _header_footer_part_names(names)
+            if len(hf_names) > _DOCX_MAX_HF_PARTS:
+                raise ValueError("DOCX 页眉/页脚部件数量超过安全上限")
+            total_budget = [0]
+            entries = {}
+            for name in names:
+                part_cap = _DOCX_MAX_XML_PART_BYTES if name.lower().endswith((".xml", ".rels")) else _DOCX_MAX_PACKAGE_BYTES
+                entries[name] = _safe_read_zip_member(zf, name, total_budget, max_bytes=part_cap)
 
         doc_bytes = entries["word/document.xml"]
         orig_xmlns = _extract_root_xmlns(doc_bytes)
         _register_namespaces_from_xml(doc_bytes)
-        root = ET.fromstring(doc_bytes)
+        root = _safe_parse_xml(doc_bytes, "word/document.xml")
+
+        # Parse document.xml plus any header/footer parts (only mutated parts will be re-serialized)
+        part_meta: dict[str, tuple[ET.Element, bytes, list[tuple[str, str]]]] = {
+            "word/document.xml": (root, doc_bytes, orig_xmlns),
+        }
+        parsed_hf_entries: list[tuple[str, ET.Element]] = []
+        for hf_name in hf_names:
+            hf_bytes = entries[hf_name]
+            hf_xmlns = _extract_root_xmlns(hf_bytes)
+            _register_namespaces_from_xml(hf_bytes)
+            hf_root = _safe_parse_xml(hf_bytes, hf_name)
+            part_meta[hf_name] = (hf_root, hf_bytes, hf_xmlns)
+            parsed_hf_entries.append((hf_name, hf_root))
+
+        aux_roots: list[tuple[ET.Element, tuple[str, ...]]] = []
+        for aux_part, aux_tags in (
+            ("word/comments.xml", ALL_DOC_ID_TAGS),
+            ("word/footnotes.xml", ALL_DOC_ID_TAGS + ("footnote",)),
+            ("word/endnotes.xml", ALL_DOC_ID_TAGS + ("endnote",)),
+        ):
+            if aux_part in entries:
+                aux_roots.append((_safe_parse_xml(entries[aux_part], aux_part), aux_tags))
     except (zipfile.BadZipFile, ET.ParseError) as exc:
         raise ValueError(f"无效或已损坏的 DOCX 文件: {input_path} ({exc})") from exc
     body = root.find(_w("body"))
     if body is None:
         raise ValueError("DOCX 缺少 <w:body>")
 
-    # Parse document.xml plus any header/footer parts (only mutated parts will be re-serialized)
-    part_meta: dict[str, tuple[ET.Element, bytes, list[tuple[str, str]]]] = {
-        "word/document.xml": (root, doc_bytes, orig_xmlns),
-    }
     fallback_mirrors: dict[int, list[ET.Element]] = _collect_mc_fallback_map(body)
     paragraphs: list[tuple[int, str, str, ET.Element]] = []
     for _, loc, p in _iter_paragraphs(body, part_prefix="body"):
         paragraphs.append((len(paragraphs), "word/document.xml", loc, p))
 
-    for hf_name in _header_footer_part_names(list(entries.keys())):
-        hf_bytes = entries[hf_name]
-        hf_xmlns = _extract_root_xmlns(hf_bytes)
-        _register_namespaces_from_xml(hf_bytes)
-        hf_root = ET.fromstring(hf_bytes)
-        part_meta[hf_name] = (hf_root, hf_bytes, hf_xmlns)
+    for hf_name, hf_root in parsed_hf_entries:
         fallback_mirrors.update(_collect_mc_fallback_map(hf_root))
         short_name = Path(hf_name).name
         for _, loc, p in _iter_paragraphs(hf_root, part_prefix=short_name):
@@ -756,14 +818,8 @@ def patch_docx(
 
     # Unified monotonic w:id allocator across all revisions, bookmarks, footnotes, endnotes, and comments (ECMA-376 §17.13.5)
     next_id = max(_max_existing_id(pm[0], ALL_DOC_ID_TAGS) for pm in part_meta.values())
-    for aux_part, aux_tags in (
-        ("word/comments.xml", ALL_DOC_ID_TAGS),
-        ("word/footnotes.xml", ALL_DOC_ID_TAGS + ("footnote",)),
-        ("word/endnotes.xml", ALL_DOC_ID_TAGS + ("endnote",)),
-    ):
-        if aux_part in entries:
-            aux_root = ET.fromstring(entries[aux_part])
-            next_id = max(next_id, _max_existing_id(aux_root, aux_tags))
+    for aux_root, aux_tags in aux_roots:
+        next_id = max(next_id, _max_existing_id(aux_root, aux_tags))
 
     def _alloc_id() -> int:
         nonlocal next_id
@@ -1170,7 +1226,7 @@ def patch_docx(
         new_txt = item.get("new", "")
         tracked = item.get("track_changes", False)
         replace_all = item.get("replace_all", False)
-        author = str(item.get("author") or default_author)
+        author = _sanitize_xml_text(str(item.get("author") or default_author)) or default_author
         p_index = _validate_optional_int(item.get("p_index"), "p_index", min_value=0, max_value=max_p_idx) if paragraphs else None
         occurrence = _validate_optional_int(item.get("occurrence"), "occurrence", min_value=1)
         if replace_all and occurrence is not None:
@@ -1419,7 +1475,7 @@ def patch_docx(
             raise ValueError("每条 comment 的字段 author 必须为字符串")
         anchor = item.get("anchor")
         comment_text = _sanitize_xml_text(item["text"].strip())
-        author = str(item.get("author") or default_author)
+        author = _sanitize_xml_text(str(item.get("author") or default_author)) or default_author
         p_index = _validate_optional_int(item.get("p_index"), "p_index", min_value=0, max_value=max_p_idx) if paragraphs else None
         occurrence = _validate_optional_int(item.get("occurrence"), "occurrence", min_value=1)
         if not (isinstance(anchor, str) and anchor) and p_index is None:
@@ -1504,13 +1560,13 @@ def patch_docx(
         if "word/_rels/document.xml.rels" in entries:
             entries["word/_rels/document.xml.rels"] = _register_comments_relationship(entries["word/_rels/document.xml.rels"])
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    # 4. Build ZIP and self-verify CRC & XML well-formedness IN MEMORY before writing to disk
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for name, data in entries.items():
             zf.writestr(name, data)
-
-    # 4. Self-verify ZIP CRC & XML well-formedness for every mutated part
-    with zipfile.ZipFile(output_path, "r") as zf:
+    buf.seek(0)
+    with zipfile.ZipFile(buf, "r") as zf:
         bad = zf.testzip()
         if bad is not None:
             raise OSError(f"输出 DOCX ZIP CRC 校验失败: {bad}")
@@ -1518,6 +1574,9 @@ def patch_docx(
             ET.fromstring(zf.read(m_part))
         if comments_to_write:
             ET.fromstring(zf.read("word/comments.xml"))
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_bytes(buf.getvalue())
 
     return {
         "ok": len(missed) == 0,

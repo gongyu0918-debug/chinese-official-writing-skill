@@ -75,7 +75,7 @@ JOINT_ORG_SUFFIX_RE = re.compile(
     r"公司|集团|厂|矿|银行|分行|支行|大学|学院|学校|中学|小学|医院|研究院|研究所|中心|协会|学会|研究会|联合会|工会|妇联|团委|"
     r"[委局厅部司处科股室院所站队馆校镇乡署]|街道)$"
 )
-_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffe\uffff]")
 
 
 def _sanitize_xml_text(text: str) -> str:
@@ -94,7 +94,18 @@ TRAILING_NOTE_LINE_RE = re.compile(
 COMPOSITE_NOTICE_TITLE_RE = re.compile(r"(?:印发|转发|批转).{1,80}(?:的通知|的函)$")
 APPENDED_LABEL_RE = re.compile(r"^附件(?:\s*\d+)?$")
 JOINT_ATT_DOC_SUFFIX_RE = re.compile(r"(?:清单|台账|明细|汇总表|方案|办法|规定|细则|目录|模板|指南|指引|说明|报告|通知)$")
-MD_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{1,}:?\s*\|)+\s*:?-{1,}:?\s*\|?\s*$")
+def _is_md_table_sep(line: str) -> bool:
+    s = line.strip()
+    if "|" not in s:
+        return False
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    cells = s.split("|")
+    return len(cells) >= 2 and all(
+        (c := cell.strip().strip(":")) != "" and set(c) == {"-"} for cell in cells
+    )
 MD_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 TABLE_CAPTION_RE = re.compile(r"^(?:附?表\s*[\d一二三四五六七八九十]+|表[：:])")
 TABLE_UNIT_LINE_RE = re.compile(r"^单位[：:]\s*\S.{0,24}$")
@@ -538,13 +549,13 @@ def parse_document(
                 not in_att
                 and cur + 1 < limit
                 and "|" in ln
-                and MD_TABLE_SEP_RE.match(lines_slice[cur + 1])
+                and _is_md_table_sep(lines_slice[cur + 1])
             ):
                 headers = _split_md_table_row(ln)
                 aligns = _parse_md_table_aligns(lines_slice[cur + 1])
                 cur += 2
                 rows: list[list[str]] = []
-                while cur < limit and "|" in lines_slice[cur] and not MD_TABLE_SEP_RE.match(lines_slice[cur]):
+                while cur < limit and "|" in lines_slice[cur] and not _is_md_table_sep(lines_slice[cur]):
                     row_cells = _split_md_table_row(lines_slice[cur])
                     if len(row_cells) < len(headers):
                         row_cells.extend([""] * (len(headers) - len(row_cells)))
@@ -896,13 +907,22 @@ def _render_markdown_table(tbl_data: dict, *, table_style: str = "grid", keep_wi
             col_widths = [max(180, int(w * scale)) for w in raw_widths]
         else:
             col_widths = raw_widths
-    # Reconcile rounding safely across widest columns so grid sums exactly to CONTENT_W with every col > 0
+    # Reconcile rounding safely across widest columns without violating min width 180 dxa
     diff = CONTENT_W - sum(col_widths)
     if diff != 0:
         step = 1 if diff > 0 else -1
         order = sorted(range(ncols), key=lambda c_i: col_widths[c_i], reverse=(diff < 0))
-        for k in range(abs(diff)):
-            col_widths[order[k % ncols]] += step
+        remaining = abs(diff)
+        if step > 0:
+            for k in range(remaining):
+                col_widths[order[k % ncols]] += 1
+        else:
+            for _ in range(remaining):
+                reducible = [idx for idx in order if col_widths[idx] > 180]
+                if not reducible:
+                    break
+                best = max(reducible, key=lambda idx: col_widths[idx])
+                col_widths[best] -= 1
 
     # Resolve column alignments: explicit Markdown colons > semantic auto-inference (seq center, numeric right, short/date center, prose left)
     first_col_is_seq = bool(
@@ -1333,6 +1353,8 @@ def build_docx(
         raise ValueError(f"unsupported page_numbers: {page_numbers}")
     if table_style not in TABLE_STYLES:
         raise ValueError(f"unsupported table_style: {table_style}")
+    if not isinstance(letterhead_reserve_mm, (int, float)) or not math.isfinite(letterhead_reserve_mm) or not (0.0 <= float(letterhead_reserve_mm) <= 200.0):
+        raise ValueError(f"letterhead_reserve_mm 必须为 0–200 之间的有限数值: {letterhead_reserve_mm!r}")
     if output_path.exists() and not overwrite:
         raise FileExistsError(f"目标文件已存在（如需覆盖请显式传 --overwrite）: {output_path}")
 
@@ -2065,6 +2087,27 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
     def _w(tag: str) -> str:
         return f"{{{w_ns}}}{tag}"
 
+    def _safe_read_xml_text(zf: zipfile.ZipFile, name: str, total_budget: list[int]) -> str:
+        info = zf.getinfo(name)
+        if info.file_size > 20 * 1024 * 1024:
+            raise ValueError(f"DOCX 部件过大: {name}")
+        if info.compress_size > 0 and (info.file_size / info.compress_size) > 100:
+            raise ValueError(f"DOCX 部件压缩比异常: {name}")
+        total_budget[0] += info.file_size
+        if total_budget[0] > 60 * 1024 * 1024:
+            raise ValueError("DOCX 累计解压体积超过安全上限")
+        raw = zf.read(name)
+        if len(raw) > 20 * 1024 * 1024:
+            raise ValueError(f"DOCX 部件实际大小超过限制: {name}")
+        head = raw[:8192].lower()
+        if b"<!doctype" in head or b"<!entity" in head:
+            raise ValueError(f"DOCX XML 含不安全 DTD 声明: {name}")
+        if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            decoded = raw[:16384].decode("utf-16", errors="ignore").lower()
+            if "<!doctype" in decoded or "<!entity" in decoded:
+                raise ValueError(f"DOCX XML 含不安全 DTD 声明: {name}")
+        return raw.decode("utf-8", errors="replace")
+
     checks: list[tuple[str, bool, str]] = []
     try:
         with zipfile.ZipFile(docx_path, "r") as zf:
@@ -2074,15 +2117,19 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
             names = set(zf.namelist())
             if "word/document.xml" not in names:
                 return {"ok": False, "zip_ok": False, "error": f"无效 DOCX（缺少 word/document.xml）: {docx_path}", "passed": 0, "total": 1, "failed_items": ["document-xml"]}
-            doc_xml = zf.read("word/document.xml").decode("utf-8", errors="replace")
-            sty_xml = zf.read("word/styles.xml").decode("utf-8", errors="replace") if "word/styles.xml" in names else ""
-            set_xml = zf.read("word/settings.xml").decode("utf-8", errors="replace") if "word/settings.xml" in names else ""
-            footer_xmls = [zf.read(n).decode("utf-8", errors="replace") for n in names if "footer" in n.lower()]
+            total_budget = [0]
+            doc_xml = _safe_read_xml_text(zf, "word/document.xml", total_budget)
+            sty_xml = _safe_read_xml_text(zf, "word/styles.xml", total_budget) if "word/styles.xml" in names else ""
+            set_xml = _safe_read_xml_text(zf, "word/settings.xml", total_budget) if "word/settings.xml" in names else ""
+            footer_names = sorted(n for n in names if re.fullmatch(r"word/footer[^/]*\.xml", n))
+            if len(footer_names) > 50:
+                raise ValueError("DOCX 页脚部件数量超过安全上限")
+            footer_xmls = [_safe_read_xml_text(zf, n, total_budget) for n in footer_names]
             footer_all = "\n".join(footer_xmls)
 
             doc_root = ET.fromstring(doc_xml)
             sty_root = ET.fromstring(sty_xml) if sty_xml.strip() else None
-    except (zipfile.BadZipFile, ET.ParseError, OSError) as exc:
+    except (zipfile.BadZipFile, ET.ParseError, OSError, ValueError) as exc:
         return {"ok": False, "zip_ok": False, "error": f"无效或已损坏的 DOCX 文件: {exc}", "passed": 0, "total": 1, "failed_items": ["zip-valid"]}
 
     def _rfonts_matches(root: ET.Element | None, tokens: tuple[str, ...]) -> bool:

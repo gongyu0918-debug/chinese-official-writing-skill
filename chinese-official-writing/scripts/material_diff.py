@@ -91,7 +91,7 @@ DATE_PATTERN = re.compile(
     r"|(?<!年)\d{1,2}\s*月\s*\d{1,2}\s*日)(?!\d)"
 )
 QUANTITY_PATTERN = re.compile(
-    r"(?<!\d)(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*"
+    r"(?<![\d,])(?:\d{1,3}(?:,\d{3}){1,6}|\d{1,18})(?:\.\d{1,6})?[ \t]{0,2}"
     r"(?:亿元|万元|元|万千瓦时|千瓦时|万平方米|平方米|万立方米|立方米/秒|立方米"
     r"|万人次|万人|万家次|万家|万户|万件|万处|万项|万条|万套|万台|万份|万名|万场|万次|万个|万亩|万公里|万吨|万公斤"
     r"|亿人次|亿人|亿件|亿户|亿吨|亿千瓦时|亿立方米"
@@ -198,19 +198,32 @@ def _normalize_quantity(raw: str) -> str:
     return s
 
 
-MD_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
+def _is_md_table_sep(line: str) -> bool:
+    s = line.strip()
+    if "|" not in s:
+        return False
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    cells = s.split("|")
+    return len(cells) >= 2 and all(
+        (c := cell.strip().strip(":")) != "" and set(c) == {"-"} for cell in cells
+    )
+
+
 MD_HDR_UNIT_RE = re.compile(
-    r"(?:[（(]\s*(?:单位\s*[：:]\s*)?|单位\s*[：:]\s*|/)"
+    r"(?:[（(][ \t]{0,2}(?:单位[ \t]{0,2}[：:][ \t]{0,2})?|单位[ \t]{0,2}[：:][ \t]{0,2}|/)"
     r"(亿元|万元|元|万千瓦时|千瓦时|万平方米|平方米|万立方米|立方米"
     r"|万人次|万人|万家|万户|万件|万处|万项|万条|万套|万台|万亩|万公里|万吨"
     r"|个百分点|百分点|%|％|个工作日|工作日|人次|人|名|家|户|处|项|条|件|套|台|份|场|轮|次|个|天|小时|分钟|个月|年|座|辆|卡|张|亩|公里|米|吨|公斤"
-    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB)\s*(?:/[^）)\s]*)?[）)]?"
+    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB)[ \t]{0,2}(?:/[^）)\s]{1,20})?[）)]?"
 )
 CELL_LEADING_NUM_RE = re.compile(
-    r"^\s*(?:约|近|逾|超|超过|不足|达|共|计|合计)?\s*[+-]?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?=\s*(?:$|[（(]|/|以上|以下|左右))"
+    r"^[ \t]{0,4}(?:(?:约|近|逾|超|超过|不足|达|共|计|合计)[ \t]{0,2})?[+-]?(\d{1,3}(?:,\d{3}){1,6}|\d{1,18})(?:\.(\d{1,6}))?(?=[ \t]{0,2}(?:$|[（(]|/|以上|以下|左右))"
 )
 CELL_PAREN_NUM_RE = re.compile(
-    r"[（(][^）)]*?(?:含|其中|另含|包括|约|达)[^）)0-9]*?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?!\s*(?:亿元|万元|元|%|％|公里|米|人|个|项|户|家|套|台|吨))"
+    r"[（(][^）)\n]{0,40}?(?:含|其中|另含|包括|约|达)[^）)0-9\n]{0,12}?(\d{1,3}(?:,\d{3}){1,6}|\d{1,18})(?:\.(\d{1,6}))?(?![ \t]{0,2}(?:亿元|万元|元|%|％|公里|米|人|个|项|户|家|套|台|吨))"
 )
 
 
@@ -253,11 +266,11 @@ def _extract_table_header_quantities(text: str) -> list[str]:
     total = len(lines)
     while idx < total:
         # 1. Markdown pipe table
-        if idx + 1 < total and "|" in lines[idx] and MD_TABLE_SEP_RE.match(lines[idx + 1]):
+        if idx + 1 < total and "|" in lines[idx] and _is_md_table_sep(lines[idx + 1]):
             headers = _split_pipe_cells(lines[idx])
             col_units = [(m.group(1) if (m := MD_HDR_UNIT_RE.search(h)) else "") for h in headers]
             cur = idx + 2
-            while cur < total and "|" in lines[cur] and not MD_TABLE_SEP_RE.match(lines[cur]):
+            while cur < total and "|" in lines[cur] and not _is_md_table_sep(lines[cur]):
                 _collect_cell_quantities(_split_pipe_cells(lines[cur]), col_units, found)
                 cur += 1
             idx = cur

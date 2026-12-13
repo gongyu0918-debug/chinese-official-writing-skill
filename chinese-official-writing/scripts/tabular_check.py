@@ -18,7 +18,58 @@ from typing import Any
 import xml.etree.ElementTree as ET
 import zipfile
 
-_MD_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{1,}:?\s*\|)+\s*:?-{1,}:?\s*\|?\s*$")
+_XLSX_MAX_PART_BYTES = 20 * 1024 * 1024
+_XLSX_MAX_TOTAL_BYTES = 60 * 1024 * 1024
+_XLSX_MAX_COMPRESSION_RATIO = 100
+_XLSX_MAX_COLS = 16384
+_XLSX_MAX_ROWS = 100_000
+
+
+def _is_md_table_sep(line: str) -> bool:
+    s = line.strip()
+    if "|" not in s:
+        return False
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    cells = s.split("|")
+    return len(cells) >= 2 and all(
+        (c := cell.strip().strip(":")) != "" and set(c) == {"-"} for cell in cells
+    )
+
+
+def _has_dtd_payload(raw: bytes) -> bool:
+    lower = raw[:8192].lower()
+    if b"<!doctype" in lower or b"<!entity" in lower:
+        return True
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        try:
+            decoded = raw[:16384].decode("utf-16", errors="ignore").lower()
+            if "<!doctype" in decoded or "<!entity" in decoded:
+                return True
+        except UnicodeError:
+            return False
+    return False
+
+
+def _safe_read_zip_xml(zf: zipfile.ZipFile, name: str, total_budget: list[int]) -> ET.Element:
+    info = zf.getinfo(name)
+    if info.file_size > _XLSX_MAX_PART_BYTES:
+        raise ValueError(f"表格部件过大（超过限制）: {name}")
+    if info.compress_size > 0 and (info.file_size / info.compress_size) > _XLSX_MAX_COMPRESSION_RATIO:
+        raise ValueError(f"表格部件压缩比异常: {name}")
+    if info.compress_size == 0 and info.file_size > _XLSX_MAX_PART_BYTES:
+        raise ValueError(f"表格部件过大: {name}")
+    total_budget[0] += info.file_size
+    if total_budget[0] > _XLSX_MAX_TOTAL_BYTES:
+        raise ValueError("表格压缩包累计解压体积超过安全上限")
+    raw = zf.read(name)
+    if len(raw) > _XLSX_MAX_PART_BYTES:
+        raise ValueError(f"表格部件实际大小超过限制: {name}")
+    if _has_dtd_payload(raw):
+        raise ValueError(f"表格 XML 含不安全 DTD 声明，已拒绝解析: {name}")
+    return ET.fromstring(raw)
 _BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _CHAT_NOISE_RE = re.compile(r"^(?:【[^】]{1,24}(?:群|记录|回复|转发|微信|钉钉)[^】]{0,16}】|收到回复.*|OK\s*)$", re.IGNORECASE)
 _CAPTION_RE = re.compile(r"^(?:附?表\s*[\d一二三四五六七八九十]+|表[：:])")
@@ -53,13 +104,13 @@ _DATE_RE = re.compile(r"^\d{4}年\d{1,2}月\d{1,2}日前?$")
 _TIMEFRAME_RE = re.compile(r"(?:20\d{2}年?(?:第?[一二三四1-4]季度|上半年|下半年|前[二三]季度|\d{1,2}月)?|上年|去年|本年|今年|同期|上期|本期|上月|本月|改造前|改造后)")
 _MONEY_UNIT_RE = re.compile(r"(亿元|万元|千元|元)")
 _QTY_SCALE_RE = re.compile(r"([亿万千百])(?:台|套|件|辆|顶|个|项|处|座|条|家|户|人|名|亩|公顷|平方米|㎡)?")
-_ACCOUNTING_NEG_RE = re.compile(r"^\(\s*[¥￥]?\s*(\d[\d,，]*(?:\.\d+)?)\s*([%％]|亿元|万元|千元|元)?\s*\)$")
+_ACCOUNTING_NEG_RE = re.compile(r"^\([ \t]{0,8}(?:[¥￥][ \t]{0,4})?(\d[\d,，]{0,24}(?:\.\d{1,8})?)[ \t]{0,8}(?:([%％]|亿元|万元|千元|元)[ \t]{0,8})?\)$")
 _NUM_RE = re.compile(
-    r"^[\s¥￥]*([+\-−–]?\d[\d,，]*(?:\.\d+)?)\s*"
-    r"(亿元|万元|千元|元|万千瓦时|千瓦时|kWh|MWh|GWh|MW|kW|吨标煤|吨|"
-    r"[亿万千百]?(?:台|套|件|辆|顶|个|项|处|座|条|家|户|人|人次|名|部|亩|公顷|平方米|㎡|次|分钟|小时|天|日)|%|％)?\s*$"
+    r"^[ \t]{0,8}(?:[¥￥][ \t]{0,4})?([+\-−–]?\d[\d,，]{0,24}(?:\.\d{1,8})?)[ \t]{0,8}"
+    r"(?:(亿元|万元|千元|元|万千瓦时|千瓦时|kWh|MWh|GWh|MW|kW|吨标煤|吨|"
+    r"[亿万千百]?(?:台|套|件|辆|顶|个|项|处|座|条|家|户|人|人次|名|部|亩|公顷|平方米|㎡|次|分钟|小时|天|日)|%|％)[ \t]{0,8})?$"
 )
-_CELL_REF_RE = re.compile(r"^([A-Z]+)(\d+)$")
+_CELL_REF_RE = re.compile(r"^([A-Z]{1,3})(\d{1,7})$")
 _PLAN_HDR_RE = re.compile(r"(?:年初预算|计划|目标|预算额|预算|核准)")
 _ACTUAL_HDR_RE = re.compile(r"(?:实际执行|实际完成|实际|已完成|已完工|执行|支出|拨付)")
 _PREV_HDR_RE = re.compile(r"(?:上年|去年|同期|上期|上月|上季度|改造前|基期|20\d{2})")
@@ -208,7 +259,12 @@ def _parse_number(raw: str) -> tuple[float, str, bool] | None:
         return None
     m_acc = _ACCOUNTING_NEG_RE.match(s)
     if m_acc:
-        v = -float(m_acc.group(1).replace(",", "").replace("，", ""))
+        try:
+            v = -float(m_acc.group(1).replace(",", "").replace("，", ""))
+        except ValueError:
+            return None
+        if not math.isfinite(v):
+            return None
         u = (m_acc.group(2) or "").replace("％", "%")
         return v, u, True
     m = _NUM_RE.match(s)
@@ -218,6 +274,8 @@ def _parse_number(raw: str) -> tuple[float, str, bool] | None:
     try:
         v = float(num_s)
     except ValueError:
+        return None
+    if not math.isfinite(v):
         return None
     u = (m.group(2) or "").replace("％", "%")
     return v, u, False
@@ -313,11 +371,12 @@ def load_xlsx(path: Path, sheet: str | None = None) -> dict[str, Any]:
         names = set(zf.namelist())
         if "xl/workbook.xml" not in names:
             raise ValueError(f"无效的 .xlsx 文件（缺少 xl/workbook.xml）: {path}")
+        total_budget = [0]
 
         # Shared strings table
         shared_strings: list[str] = []
         if "xl/sharedStrings.xml" in names:
-            ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            ss_root = _safe_read_zip_xml(zf, "xl/sharedStrings.xml", total_budget)
             for si in ss_root.findall(f"{{{main_ns}}}si"):
                 parts = [t.text or "" for t in si.iter(f"{{{main_ns}}}t")]
                 shared_strings.append("".join(parts))
@@ -327,7 +386,7 @@ def load_xlsx(path: Path, sheet: str | None = None) -> dict[str, Any]:
         xf_numfmt_ids: list[int] = []
         if "xl/styles.xml" in names:
             try:
-                st_root = ET.fromstring(zf.read("xl/styles.xml"))
+                st_root = _safe_read_zip_xml(zf, "xl/styles.xml", total_budget)
                 for nf in st_root.findall(f".//{{{main_ns}}}numFmts/{{{main_ns}}}numFmt"):
                     nid = nf.get("numFmtId") or ""
                     fcode = nf.get("formatCode") or ""
@@ -339,13 +398,14 @@ def load_xlsx(path: Path, sheet: str | None = None) -> dict[str, Any]:
                         nid = xf.get("numFmtId") or "0"
                         xf_numfmt_ids.append(int(nid) if nid.isdigit() else 0)
             except ET.ParseError:
-                pass
+                custom_numfmts.clear()
+                xf_numfmt_ids.clear()
 
         # Workbook sheets & relationships
-        wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
+        wb_root = _safe_read_zip_xml(zf, "xl/workbook.xml", total_budget)
         rel_map: dict[str, str] = {}
         if "xl/_rels/workbook.xml.rels" in names:
-            rels_root = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+            rels_root = _safe_read_zip_xml(zf, "xl/_rels/workbook.xml.rels", total_budget)
             for rel in rels_root.findall(f"{{{pkg_rel_ns}}}Relationship"):
                 rid = rel.get("Id") or ""
                 tgt = (rel.get("Target") or "").lstrip("/")
@@ -377,7 +437,7 @@ def load_xlsx(path: Path, sheet: str | None = None) -> dict[str, Any]:
         if chosen_path not in names:
             raise ValueError(f"工作表 XML 缺失: {chosen_path}")
 
-        sh_root = ET.fromstring(zf.read(chosen_path))
+        sh_root = _safe_read_zip_xml(zf, chosen_path, total_budget)
 
         # Extract merged cell ranges
         merged_ranges: list[str] = []
@@ -399,8 +459,12 @@ def load_xlsx(path: Path, sheet: str | None = None) -> dict[str, Any]:
                 m_ref = _CELL_REF_RE.match(cref)
                 if m_ref:
                     col_i = _col_letters_to_index(m_ref.group(1))
+                elif cref:
+                    raise ValueError(f"单元格坐标超出 OOXML 安全上限: {cref}")
                 else:
                     col_i = cur_col
+                if col_i < 0 or col_i >= _XLSX_MAX_COLS:
+                    raise ValueError(f"单元格列索引超出 OOXML 上限（16384）: {cref or col_i}")
                 cur_col = col_i + 1
                 ctype = c_el.get("t") or ""
                 val_txt = ""
@@ -426,8 +490,12 @@ def load_xlsx(path: Path, sheet: str | None = None) -> dict[str, Any]:
                         )
                         if is_pct_cell:
                             try:
-                                pct_v = round(float(v_el.text) * 100.0, 6)
-                                val_txt = f"{_clean_num_str(f'{pct_v:g}')}%"
+                                raw_f = float(v_el.text)
+                                if math.isfinite(raw_f):
+                                    pct_v = round(raw_f * 100.0, 6)
+                                    val_txt = f"{_clean_num_str(f'{pct_v:g}')}%"
+                                else:
+                                    val_txt = _clean_num_str(v_el.text)
                             except ValueError:
                                 val_txt = _clean_num_str(v_el.text)
                         else:
@@ -436,6 +504,8 @@ def load_xlsx(path: Path, sheet: str | None = None) -> dict[str, Any]:
                 if col_i > max_col_idx:
                     max_col_idx = col_i
             if any(v.strip() for v in cells_d.values()):
+                if len(row_map) >= _XLSX_MAX_ROWS:
+                    raise ValueError(f"工作表非空行数超过安全上限（{_XLSX_MAX_ROWS}）")
                 row_map[r_num] = cells_d
 
         raw_rows: list[list[str]] = []
@@ -509,7 +579,7 @@ def load_text_table(raw_text: str) -> dict[str, Any]:
                 caption = s
                 continue
         if "|" in s:
-            if _MD_SEP_RE.match(s):
+            if _is_md_table_sep(s):
                 mode = "pipe"
                 continue
             if mode in {None, "pipe"}:
@@ -1000,11 +1070,17 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
                 ent = rows1[r_i][0]
                 v1 = rows1[r_i][1]
                 v2 = rows2[r_i][1] * conv
-                if abs(v1) > 1e-12:
+                if v1 > 1e-12:
                     items.append({
                         "entity": ent,
                         "growth_pct": round((v2 - v1) / v1 * 100.0, 2),
                         "formula": f"({v2:g}-{v1:g})/{v1:g}*100%={(v2 - v1) / v1 * 100.0:+.2f}%",
+                    })
+                elif v1 < -1e-12:
+                    items.append({
+                        "entity": ent,
+                        "growth_pct": None,
+                        "formula": f"基期为负（{v1:g}→{v2:g}），单行不计同比增幅",
                     })
                 else:
                     items.append({
@@ -1020,11 +1096,11 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
                     "covered_rows": len(paired_rows),
                     "total_rows": len(detail_rows),
                     "partial_coverage": not full_coverage,
-                    "overall_growth_pct": round((tot2 - tot1) / tot1 * 100.0, 2) if (full_coverage and abs(tot1) > 1e-12) else None,
-                    "overall_formula": f"({tot2:g}-{tot1:g})/{tot1:g}*100%={(tot2 - tot1) / tot1 * 100.0:+.2f}%" if (full_coverage and abs(tot1) > 1e-12) else "",
+                    "overall_growth_pct": round((tot2 - tot1) / tot1 * 100.0, 2) if (full_coverage and tot1 > 1e-12) else None,
+                    "overall_formula": f"({tot2:g}-{tot1:g})/{tot1:g}*100%={(tot2 - tot1) / tot1 * 100.0:+.2f}%" if (full_coverage and tot1 > 1e-12) else "",
                     "items": items,
                 }
-                if not full_coverage and abs(tot1) > 1e-12:
+                if not full_coverage and tot1 > 1e-12:
                     growth_entry["covered_only_growth_pct"] = round((tot2 - tot1) / tot1 * 100.0, 2)
                     growth_entry["coverage_note"] = f"仅 {len(paired_rows)}/{len(detail_rows)} 行跨期数据齐全，整体增幅留空。"
                 derived.append(growth_entry)

@@ -39,7 +39,18 @@ CJK_IDEOGRAPHS = re.compile(
 )
 
 
-_MD_TABLE_SEP_LINE_RE = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
+def _is_md_table_sep(line: str) -> bool:
+    s = line.strip()
+    if "|" not in s:
+        return False
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    cells = s.split("|")
+    return len(cells) >= 2 and all(
+        (c := cell.strip().strip(":")) != "" and set(c) == {"-"} for cell in cells
+    )
 
 
 def _strip_md_table_syntax(text: str) -> str:
@@ -49,10 +60,10 @@ def _strip_md_table_syntax(text: str) -> str:
     idx = 0
     total = len(lines)
     while idx < total:
-        if idx + 1 < total and "|" in lines[idx] and _MD_TABLE_SEP_LINE_RE.match(lines[idx + 1]):
+        if idx + 1 < total and "|" in lines[idx] and _is_md_table_sep(lines[idx + 1]):
             out.append(lines[idx].replace("\\|", " ").replace("|", ""))
             idx += 2
-            while idx < total and "|" in lines[idx] and not _MD_TABLE_SEP_LINE_RE.match(lines[idx]):
+            while idx < total and "|" in lines[idx] and not _is_md_table_sep(lines[idx]):
                 out.append(lines[idx].replace("\\|", " ").replace("|", ""))
                 idx += 1
             continue

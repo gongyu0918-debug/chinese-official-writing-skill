@@ -1,6 +1,6 @@
 # 中文公文写作
 
-覆盖党政公文、日常工作材料、新闻稿与 GB/T 9704 国标 Word 排版，内置纯本地算账核校、原位修订与直出 `.docx` 脚本——重点打磨公文里的“人情世故”、详略得当、去 AI 黑话与零编造底线，纯本地离线、零外联。
+覆盖党政公文、日常工作材料、新闻稿与 GB/T 9704 国标 Word 排版，内置纯本地算账核校、原位修订与直出 `.docx` 脚本——重点打磨公文里的“人情世故”、详略得当、去 AI 黑话与零编造底线，默认本地离线、脚本零外联。
 
 ## 重点打磨的三件事
 
@@ -29,6 +29,6 @@
 
 ## 版本与许可
 
-当前版本为 2.3.4。历史版本 1.6.36 见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) 分支。
+当前版本为 2.3.5。历史版本 1.6.36 见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) 分支。
 
 本项目采用 [MIT License](LICENSE)，请保留版权及许可声明。源码与脱敏反馈见 [GitHub](https://github.com/gongyu0918-debug/chinese-official-writing-skill)。
