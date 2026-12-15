@@ -16,12 +16,12 @@
 
 > 不知道怎么开始？直接问一句 **“我想写份请示/通报，该怎么说？”**，或者不用传文件，直接照着 **“帮我写一篇 XXX，需求是 XXX，不要写 XXX”** 对 AI 说就行；只想先搭框架说 **“先出参考样稿”**，只审不改说 **“帮我把把关，别改正文”**。
 
-## 进阶需求：专业版
+## 专业版
 
-**本开源免费版以 MIT 协议持续更新、已有能力全部保留**，日常写稿、改稿去 AI 味与基础国标 Word 导出已经够用。专业版主要提供**更精确的多轮权责与逻辑校准、更深的国标格式精校**，覆盖 12 套机关表单模板、宽表横排、既有 Word 原壳修订批注与分页 PDF，因核校轮次更多、成本更高而付费提供：
+免费版以 MIT 协议持续更新、能力不缩水，日常写审与基础 Word 导出已够用。若需更精确的多轮权责校准及 12 套红头表单、宽表横排、原壳批注修订与分页 PDF 等更深格式精校，因轮次更多、成本更高，可选专业版：
 
-- **WorkBuddy 客户端**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)，本地直出，包名 `chinese-official-writing-pro-workbuddy`，**6 元一次性买断、无订阅**。
-- **SkillHub / OpenClaw / Claude Code 等**：[中文公文写作 Pro 云端直出版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)，云端直出 Word 与分页 PDF，包名 `official-writing-pro`，**新设备免费试用，后续按次或月卡**；云端版需将文稿发至服务端生成文件，涉密或未脱敏材料请使用本地版本。
+- **WorkBuddy**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)，`chinese-official-writing-pro-workbuddy`，**6 元买断**，本地运行。
+- **通用客户端**：[Pro 云端直出版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)，`official-writing-pro`，**新设备免费试用**，按次或月卡；云端生成，涉密材料请用本地版。
 
 ## 运行与隐私说明
 

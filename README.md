@@ -33,7 +33,7 @@
 
 ![国标 GB/T 9704-2012 电子红头请示 Word 直出实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.4/demo-gbt9704-qingshi-preview.png)
 
-> 以上为本开源免费版直出 Word 效果。需要更精确的多轮校准、更深的格式精校或特殊机关表单，可看 [专业版区别](#进阶需求专业版)。
+> 以上为本开源免费版直出 Word 效果。
 
 ## 试试这样用
 
@@ -48,31 +48,21 @@
 - **WorkBuddy / SkillHub / ClawHub**：点击顶部对应平台徽章，打开商店页一键添加，WorkBuddy 亦可从发布页获取 [WorkBuddy 适配包](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.7/chinese-official-writing-2.3.7-workbuddy.zip)。
 - **GitHub 本地安装**：从 [2.3.7 发布页](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.7) 下载并将 `chinese-official-writing` 文件夹放入客户端 Skill 目录；纯文本写审零依赖，装有 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力。
 
-## 进阶需求：专业版
+## 专业版
 
-**开源免费版将继续以 MIT 协议长期公开维护，已有写稿、审校与基础国标 Word 排版能力全部保留、不会缩水**，日常写请示、报告、通知、去 AI 味和导出规范 Word 已经够用。
+本开源免费版会继续以 MIT 协议公开维护，已有能力全部保留、不会缩水，日常写审与基础国标 Word 导出已经够用。若需要更精确的多轮权责校准，以及 12 套红头表单、宽表横排、既有 Word 原壳精修批注、分页 PDF 等更深的格式精校，因校准轮次更多、成本更高，可按需选用同作者专业版：
 
-专业版面向对版式精度和核稿深度要求更高的场景，核心差异在于**更精确的写稿与权责校准、更深的国标格式精校**——因为内置的核查与校准轮次比免费版更多，调校与运行成本更高，因此以付费形式提供：
-
-- **要出特殊红头与多类机关表单**：内置上行签发人、联合红头、党政红星、信函、命令、抄告单、签报呈批单、工作简报等 12 套精校模板，宽表自动另面 A4 横排。
-- **要做更深的格式精校或直出分页 PDF**：细校版头墨迹距、正红规格、跨页防孤行与既有复杂 Word 整件洗版，直接交付可打印成品，省去反复手调。
-- **要在既有 Word 上原壳精修并留痕批注**：保留原有版头与样式做局部修订和原生批注，或对万字长文建立事实台账做跨章数字与逻辑核对。
-- **涉及经费、审计、招采、督查等较敏感稿件**：比免费版多过几轮权责边界、利害分寸与合规表述把关，提前排查返工风险。
-
-| 你用的客户端 | 对应版本 | 定价与方式 |
+| 客户端 | 版本 | 价格与数据说明 |
 | --- | --- | --- |
-| **WorkBuddy 客户端** | [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)，本地直出，包名 `chinese-official-writing-pro-workbuddy` | **6 元一次性买断**，无订阅 |
-| **SkillHub / OpenClaw / Claude Code 等** | [中文公文写作 Pro 云端直出版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)，云端直出 Word 与分页 PDF，包名 `@user_f3d82da7/official-writing-pro` | **新设备免费试用**，后续按次或月卡 |
-
-> **数据说明**：本开源免费版与 WorkBuddy 专业版均在本地运行，不向作者服务器传输稿件；SkillHub 云端直出版需将文稿发送至云端服务端完成排版与审校并生成成品文件，涉密或未脱敏敏感材料请使用本地版本。
+| **WorkBuddy** | [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) · `chinese-official-writing-pro-workbuddy` | **6 元一次性买断**，无订阅，本地运行不传稿件 |
+| **SkillHub / OpenClaw / Claude Code 等** | [Pro 云端直出版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) · `@user_f3d82da7/official-writing-pro` | **新设备免费试用**，后续按次或月卡；云端生成文件，涉密或未脱敏材料请用本地版 |
 
 <details>
 <summary><b>隐私安全与常见问题</b></summary>
 
 <br>
 
-- **有了专业版，免费版会缩水或停更吗？** **不会。** 免费版会继续以 MIT 协议公开持续更新，已有写稿、审校与基础国标 Word 能力全部保留，不会挪进专业版；专业版只是面向更高精度需求，提供更多轮次的深度校准与格式精校。
-- **使用本免费版 Skill 时，作者能看到我的稿件吗？** **绝对不会。** 本项目仅含开源提示规范与本地离线 Python 标准库脚本，无任何服务器、埋点或外联回传逻辑；对话内容仅发往你所选用的 AI 客户端与大模型服务商；涉密或未脱敏敏感材料切勿输入公网模型，配合内网私有模型则全程不出内网。
+- **使用本 Skill 时，作者能看到我的稿件吗？** **绝对不会。** 本项目仅含开源提示规范与本地离线 Python 标准库脚本，无任何服务器、埋点或外联回传逻辑；对话内容仅发往你所选用的 AI 客户端与大模型服务商；涉密或未脱敏敏感材料切勿输入公网模型，配合内网私有模型则全程不出内网。
 - **会自己编造数字、日期或审批结论吗？** 不会。凡提供真实材料、旧稿或具体事项，主体、数字、日期与已办/待办状态严格据实保留；仅在明确要求“参考样稿/搭框架”时才补齐示例场景并在文末注明拟生成提示。
 - **没有 Python 环境能用吗？** 可以。纯文本起草、改写、去 AI 味与人工把关完全不依赖本地脚本；具备 Python 3 时自动启用字数精算、算账核查与 `.docx` 能力。
 
