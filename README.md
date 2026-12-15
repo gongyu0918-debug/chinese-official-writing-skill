@@ -50,12 +50,14 @@
 
 ## 专业版
 
-本开源免费版会继续以 MIT 协议公开维护，已有能力全部保留、不会缩水，日常写审与基础国标 Word 导出已经够用。若需要更精确的多轮权责校准，以及 12 套红头表单、宽表横排、既有 Word 原壳精修批注、分页 PDF 等更深的格式精校，因校准轮次更多、成本更高，可按需选用同作者专业版：
+本开源免费版会继续以 MIT 协议公开维护，已有能力全部保留、不会缩水，日常写审与基础国标 Word 导出已经够用。若需要更精确的多轮权责校准，以及更专业的套红头、多机关联合红头、复杂表格与附件排版、既有 Word 原样红笔修订批注和分页 PDF，因校准轮次更多、成本更高，可按需选用同作者专业版：
 
 | 客户端 | 版本 | 价格与数据说明 |
 | --- | --- | --- |
 | **WorkBuddy** | [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) · `chinese-official-writing-pro-workbuddy` | **6 元一次性买断**，无订阅，本地运行不传稿件 |
 | **SkillHub / OpenClaw / Claude Code 等** | [Pro 云端直出版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) · `@user_f3d82da7/official-writing-pro` | **新设备免费试用**，后续按次或月卡；云端生成文件，涉密或未脱敏材料请用本地版 |
+
+![专业版实拍：多机关联合红头、专业套红签报、既有 Word 原样红笔修订批注与复杂表格附件自动横排](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.7/demo-pro-capabilities-showcase.png)
 
 <details>
 <summary><b>隐私安全与常见问题</b></summary>

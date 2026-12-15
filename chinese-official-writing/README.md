@@ -18,7 +18,7 @@
 
 ## 专业版
 
-免费版以 MIT 协议持续更新、能力不缩水，日常写审与基础 Word 导出已够用。若需更精确的多轮权责校准及 12 套红头表单、宽表横排、原壳批注修订与分页 PDF 等更深格式精校，因轮次更多、成本更高，可选专业版：
+免费版以 MIT 协议持续更新、能力不缩水，日常写审与基础 Word 导出已够用。若需更精确的多轮权责校准，以及更专业的套红头、多机关联合红头、复杂表格附件排版、既有 Word 红笔修订批注与分页 PDF，因轮次更多、成本更高，可选专业版：
 
 - **WorkBuddy**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)，`chinese-official-writing-pro-workbuddy`，**6 元买断**，本地运行。
 - **通用客户端**：[Pro 云端直出版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)，`official-writing-pro`，**新设备免费试用**，按次或月卡；云端生成，涉密材料请用本地版。
