@@ -6,7 +6,7 @@
 [![WorkBuddy installs: 9.1w](https://img.shields.io/badge/WorkBuddy%20installs-9.1w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-帮 AI 写出更规范、少修改的中文公文、工作材料和新闻稿，支持审校把关与规范 Word 导出。
+帮 AI 写出更规范、少修改的中文公文、工作材料和新闻稿，支持公文审校与规范 Word 导出。
 
 ## 核心特点
 
