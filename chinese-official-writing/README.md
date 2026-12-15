@@ -14,7 +14,7 @@
 
 ## 专业版
 
-免费版持续以 MIT 更新、能力不缩水；需多轮校准、多机关套红、复杂表格附件排版与分页 PDF 可选专业版：
+本项目持续以 MIT 协议开源维护、能力不缩水；需多轮校准、多机关套红、复杂表格附件排版与分页 PDF 可选同作者专业版：
 
 - **WorkBuddy**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) `chinese-official-writing-pro-workbuddy`，**6 元买断**，本地运行
 - **通用客户端**：[Pro 云端版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) `official-writing-pro`，**新设备免费试用**，按次/月卡，敏感材料用本地版

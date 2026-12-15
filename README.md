@@ -17,15 +17,13 @@
 - **去 AI 味、守零编造底线**：清掉职场黑话与高频套词，严格保留来料主体、数字、日期与已办待办状态，不乱补依据和审批结论。
 - **自带核校与规范 Word 导出**：自动核查字数、表格算账与公开脱敏，支持既有 Word 局部修订，并可导出符合机关公文排版标准的 `.docx` 文件。
 
-## 免费版实拍
+## 效果示例
 
-![开源免费版公文 Word 红头请示示例](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.4/demo-gbt9704-qingshi-preview.png)
-
-> 免费版按 MIT 协议持续维护、已有能力全部保留，日常写审与基础 Word 导出已够用。
+![公文 Word 红头请示示例](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.4/demo-gbt9704-qingshi-preview.png)
 
 ## 专业版
 
-若需要更精确的多轮权责校准，以及更专业的套红头、多机关联合红头、复杂表格与附件排版、既有 Word 原样红笔修订批注和分页 PDF，因校准轮次更多、成本更高，可按需选用同作者专业版：
+本项目持续以 MIT 协议开源维护、已有能力全部保留，日常写审与基础 Word 导出已够用。若需要更精确的多轮权责校准，以及更专业的套红头、多机关联合红头、复杂表格与附件排版、既有 Word 原样红笔修订批注和分页 PDF，因校准轮次更多、成本更高，可按需选用同作者专业版：
 
 | 客户端 | 版本 | 价格与运行方式 |
 | --- | --- | --- |
