@@ -18,10 +18,10 @@
 
 ## 进阶需求：专业版
 
-日常起草、改写去 AI 味与基础国标 Word 导出，**本免费版已经够用**；如果你平时任务多、涉及多类红头/机关表单怕调格式出错，或需要更严的权限利害把关、专业审校与万字长文逻辑比对，可按需了解同作者专业版：
+**本开源免费版以 MIT 协议持续更新、已有能力全部保留**，日常写稿、改稿去 AI 味与基础国标 Word 导出已经够用。专业版主要提供**更精确的多轮权责与逻辑校准、更深的国标格式精校**，覆盖 12 套机关表单模板、宽表横排、既有 Word 原壳修订批注与分页 PDF，因核校轮次更多、成本更高而付费提供：
 
-- **WorkBuddy 客户端**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)，包名 `chinese-official-writing-pro-workbuddy`，推广期 6 元一次性买断、无订阅。
-- **SkillHub / OpenClaw / Claude Code 等通用客户端**：[中文公文写作 Pro 云端直出版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)，包名 `official-writing-pro`，直出成品 Word 与分页 PDF，新设备免费体验，按次与月卡方案见 SkillHub 页面。
+- **WorkBuddy 客户端**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)，本地直出，包名 `chinese-official-writing-pro-workbuddy`，**6 元一次性买断、无订阅**。
+- **SkillHub / OpenClaw / Claude Code 等**：[中文公文写作 Pro 云端直出版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)，云端直出 Word 与分页 PDF，包名 `official-writing-pro`，**新设备免费试用，后续按次或月卡**；云端版需将文稿发至服务端生成文件，涉密或未脱敏材料请使用本地版本。
 
 ## 运行与隐私说明
 
