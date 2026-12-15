@@ -53,10 +53,51 @@ def _is_md_table_sep(line: str) -> bool:
     )
 
 
+_MD_BOLD_RE = re.compile(r"(?<!\*)\*\*([^*\n]+?)\*\*(?!\*)")
+_MD_BR_RE = re.compile(r"(?i)<br\s*/?>")
+
+
+_BOLD_CONJ_FIXED_2CHAR = frozenset({
+    "和解", "和谐", "和平", "合同", "合计", "合并", "合作", "合理", "合规", "合法", "合格", "合适", "和气", "和谈", "和顺",
+    "同事", "同行", "同意", "同步", "同时", "同等", "同级", "同类", "同学", "同志", "同胞", "同仁", "同乡", "同心", "同向",
+    "及时", "及早", "及格", "及其", "与会", "与其", "或者", "或许", "跟着", "跟踪",
+})
+_COMPOUND_SURNAMES = (
+    "欧阳|司马|诸葛|上官|皇甫|端木|慕容|公孙|夏侯|东方|尉迟|长孙|司徒|司空|令狐|宇文|南宫|闻人|百里|呼延"
+)
+_REDACT_CONJ_SURNAME_RE = re.compile(rf"^[与和及或同跟](?:{_COMPOUND_SURNAMES}|[\u4e00-\u9fff])$")
+
+
+def _is_redaction_star_span(text: str, m: re.Match[str]) -> bool:
+    """Match build_docx.py redaction protection so Markdown and exported DOCX counts stay aligned."""
+    inner = m.group(1)
+    if not inner or inner[0] in "、，,。；;：: \t）)]】》" or inner[-1] in "、，,。；;：: \t（([【《":
+        return True
+    prev_ch = text[m.start() - 1] if m.start() > 0 else ""
+    next_ch = text[m.end()] if m.end() < len(text) else ""
+    if prev_ch.isdigit() and next_ch.isdigit():
+        return True
+    if prev_ch and re.match(r"[\u4e00-\u9fff0-9]", prev_ch):
+        if re.match(r"^(?:公司|集团|有限|企业|单位|厂|所|院|店|村|乡|镇|路|号|楼|室|同志)[、，,；;]", inner):
+            return True
+        if inner not in _BOLD_CONJ_FIXED_2CHAR and _REDACT_CONJ_SURNAME_RE.fullmatch(inner):
+            return True
+    return False
+
+
 def _strip_pipe_row_syntax(line: str) -> str:
-    """Strip Markdown pipe column borders while preserving escaped literal pipes (`\\|` -> `|`)."""
+    """Split table row into cells and <br>-delimited segments before stripping non-redaction **bold** markers."""
     placeholder = "\x00PIPE\x00"
-    return line.replace("\\|", placeholder).replace("|", "").replace(placeholder, "|")
+    cells = line.replace("\\|", placeholder).split("|")
+    cleaned_cells: list[str] = []
+    for cell in cells:
+        segs = _MD_BR_RE.split(cell)
+        cleaned_segs = [
+            _MD_BOLD_RE.sub(lambda m, s=seg: m.group(0) if _is_redaction_star_span(s, m) else m.group(1), seg)
+            for seg in segs
+        ]
+        cleaned_cells.append(" ".join(cleaned_segs))
+    return "".join(cleaned_cells).replace(placeholder, "|")
 
 
 def _strip_md_table_syntax(text: str) -> str:
@@ -78,13 +119,16 @@ def _strip_md_table_syntax(text: str) -> str:
     return "\n".join(out)
 
 
+_INVISIBLE_WS_RE = re.compile(r"[\s\u200b-\u200f\u202a-\u202e\u2060\ufeff]+")
+
+
 def count_length(text: str, mode: str = "nonspace") -> int:
     """Count non-whitespace characters or CJK ideographs as a pure function."""
     if mode == "cjk":
         return len(CJK_IDEOGRAPHS.findall(text))
     if mode != "nonspace":
         raise ValueError(f"unsupported count mode: {mode}")
-    return len(re.sub(r"\s+", "", _strip_md_table_syntax(text)))
+    return len(_INVISIBLE_WS_RE.sub("", _strip_md_table_syntax(text)))
 
 
 def outline_entries(text: str, mode: str) -> list[dict]:
@@ -359,7 +403,15 @@ def _run_cli(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         if args.files and args.files != ["-"]:
             parser.error("--bundle-stdin cannot be combined with positional file arguments")
         try:
-            raw = sys.stdin.read().lstrip("\ufeff")
+            if hasattr(sys.stdin, "buffer"):
+                try:
+                    raw = sys.stdin.buffer.read().decode("utf-8-sig")
+                except UnicodeDecodeError as exc:
+                    raise ValueError("标准输入包含非法 UTF-8 字节序列，请转换编码后重试") from exc
+            else:
+                raw = sys.stdin.read().lstrip("\ufeff")
+                if any(0xD800 <= ord(ch) <= 0xDFFF for ch in raw):
+                    raise ValueError("标准输入包含非法 UTF-8 字节序列，请转换编码后重试")
             payload = json.loads(raw)
             report = run_bundle_audit(payload, args)
         except BrokenPipeError:

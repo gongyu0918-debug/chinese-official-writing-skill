@@ -40,12 +40,12 @@ def _is_md_table_sep(line: str) -> bool:
 
 
 def _has_dtd_payload(raw: bytes) -> bool:
-    lower = raw[:8192].lower()
+    lower = raw.lower()
     if b"<!doctype" in lower or b"<!entity" in lower:
         return True
     if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
         try:
-            decoded = raw[:16384].decode("utf-16", errors="ignore").lower()
+            decoded = raw.decode("utf-16", errors="ignore").lower()
             if "<!doctype" in decoded or "<!entity" in decoded:
                 return True
         except UnicodeError:
@@ -78,10 +78,37 @@ _FOOTNOTE_RE = re.compile(r"^(?:注(?:\d+)?|备注)[：:]")
 _HDR_PAREN_RE = re.compile(r"\(([^()]{1,12})\)")
 _HDR_UNIT_RE = re.compile(r"[（(](?:单位[：:]\s*)?([^）)]{1,14})[）)]")
 _SEQ_HDR_RE = re.compile(r"^(?:序号|编号|项次|代码|年份|年度|期号|组别|批次)$")
-_MEAN_OR_INTENSITY_HDR_RE = re.compile(r"(?:均值|平均|人均|户均|场均|案均|亩均|日均|月均|年均|车均)")
+_MEAN_OR_INTENSITY_HDR_RE = re.compile(
+    r"(?:均值|均价|单价|平均|人均|户均|场均|案均|亩均|日均|月均|年均|车均|生均|师均|床均|店均|企均|"
+    r"次均|例均|件均|笔均|台均|项均|"
+    r"每(?:人|户|家|亩|场|案|车|生|师|床|店|企|台|套|件|次|日|天|月|年|吨|公里|平方米|㎡|位|名|项|个)|"
+    r"强度|密度|指数|系数|PUE|得分|评分|单位(?:面积|能耗|成本|造价))"
+)
+
+
+def _is_non_additive_metric(header: str, eff_unit: str = "") -> bool:
+    """Detect mean/intensity/per-unit ratio columns whose rows cannot be summed for an aggregate total or overall rate."""
+    if _MEAN_OR_INTENSITY_HDR_RE.search(header):
+        return True
+    u = eff_unit.strip()
+    if "/" in u or "／" in u or u.startswith("每"):
+        return True
+    for raw_hu in _HDR_UNIT_RE.findall(header):
+        hu = raw_hu.strip()
+        if "/" in hu or "／" in hu or hu.startswith("每"):
+            return True
+    return False
 _NON_PCT_RATE_HDR_RE = re.compile(r"(?:功率|频率|速率|分辨率|刷新率|采样率|波特率|心率|汇率|倍率|斜率|曲率|折射率|热导率|电导率)")
 _NON_SUM_HDR_RE = re.compile(
-    r"(?:序号|单价|均价|占比|比例|比重|百分比|完成率|执行率|增长率|净利率|毛利率|成功率|可靠率|满意率|合格率|达标率|覆盖率|整改率|销号率|办结率|%|同比|环比|增幅|均值|平均|人均|户均|场均|案均|亩均|日均|月均|年均|车均|标准|编码|编号|年份|日期|时间|周期|年限|电话|PUE)"
+    r"(?:序号|单价|均价|占比|比例|比重|百分比|完成率|执行率|增长率|净利率|毛利率|成功率|可靠率|满意率|合格率|达标率|覆盖率|整改率|销号率|办结率|%|同比|环比|增幅|均值|平均|人均|户均|场均|案均|亩均|日均|月均|年均|车均|次均|例均|件均|笔均|台均|项均|标准|编码|编号|年份|日期|时间|周期|年限|电话|PUE)"
+)
+_BOUNDED_RATE_HDR_RE = re.compile(
+    r"(?:占比|比重|比例|百分比|住院率|缺编率|空置率|入住率|上线率|在岗率|出勤率|"
+    r"合格率|满意率|达标率|覆盖率|办结率|销号率|整改率|通过率|签约率|开工率|竣工率|"
+    r"应用率|普及率|参保率|就业率|升学率|治愈率|好转率|有效率|准确率|完整率|及时率|知晓率|参与率)"
+)
+_UNBOUNDED_RATE_HDR_RE = re.compile(
+    r"(?:增长率|增速|同比|环比|增幅|降幅|完成率|执行率|进度|倍率|倍数|收益率|回报率|负债率|周转率|利用效率|翻番)"
 )
 _PCT_HDR_RE = re.compile(r"(?:占比|比例|比重|百分比)")
 _RATE_HDR_RE = re.compile(r"(?:完成率|执行率|增长率|净利率|毛利率|成功率|可靠率|满意率|合格率|达标率|覆盖率|整改率|销号率|办结率|通过率|签约率|开工率|竣工率|率|%|％|同比|环比|增幅)")
@@ -119,7 +146,7 @@ _NUM_RE = re.compile(
 )
 _CELL_REF_RE = re.compile(r"^([A-Z]{1,3})(\d{1,7})$")
 _PLAN_HDR_RE = re.compile(r"(?:年初预算|计划|目标|预算额|预算|核准)")
-_ACTUAL_HDR_RE = re.compile(r"(?:实际执行|实际完成|实际|已完成|已完工|执行|支出|拨付)")
+_ACTUAL_HDR_RE = re.compile(r"(?:实际执行|实际完成|实际|已完成|已完工|完成(?!率)|落实(?!率)|执行(?!率)|支出|拨付)")
 _PREV_HDR_RE = re.compile(r"(?:上年|去年|同期|上期|上月|上季度|改造前|基期|20\d{2})")
 _CURR_HDR_RE = re.compile(r"(?:本年|今年|本期|本月|本季度|改造后|现期|20\d{2})")
 
@@ -251,8 +278,31 @@ def _header_metric_stem(header: str) -> str:
     return re.sub(r"[\s（）()：:、,，\-—]+", "", s)
 
 
+def _header_relative_period(header: str) -> str:
+    """Detect relative time bucket (prev vs curr) so 上年计划 vs 本年实际 is never paired."""
+    h = _HDR_UNIT_RE.sub("", header)
+    if re.search(r"上年同期|去年同期|上年|去年|同期|上期|基期|上月|上季度|改造前", h):
+        return "PREV"
+    if re.search(r"本年|今年|本期|现期|本月|本季度|改造后", h):
+        return "CURR"
+    return ""
+
+
 def _plan_actual_compatible(plan_hdr: str, actual_hdr: str) -> bool:
-    """Verify plan and actual columns describe the same underlying metric (blocking e.g. 计划收入 vs 实际支出)."""
+    """Verify plan and actual columns share compatible time period and underlying metric (blocking cross-year/cross-period or metric mismatch)."""
+    p_years = re.findall(r"20\d{2}", plan_hdr)
+    a_years = re.findall(r"20\d{2}", actual_hdr)
+    if p_years and a_years and p_years != a_years:
+        return False
+    p_rel = _header_relative_period(plan_hdr)
+    a_rel = _header_relative_period(actual_hdr)
+    if p_rel and a_rel and p_rel != a_rel:
+        return False
+    p_win = _header_period_window(plan_hdr)
+    a_win = _header_period_window(actual_hdr)
+    if p_win != a_win and (p_win != "FULL" or a_win != "FULL"):
+        # Allow e.g. 年初预算 vs 实际支出 (both FULL), block mismatched sub-year windows like Q1 vs FULL or H1 vs Q1
+        return False
     p_base = _header_metric_stem(plan_hdr)
     a_base = _header_metric_stem(actual_hdr)
     p_stem = re.sub(r"(?:年初预算|预算额|预算|计划|目标|核准|拟定|指标|额度|任务)", "", p_base)
@@ -351,10 +401,10 @@ def _parse_number(raw: str) -> tuple[float, str, bool] | None:
 
 
 def _header_unit(header: str) -> str:
-    m = _HDR_UNIT_RE.search(header)
-    if not m:
+    matches = _HDR_UNIT_RE.findall(header)
+    if not matches:
         return ""
-    return m.group(1).strip().replace("％", "%")
+    return matches[-1].strip().replace("％", "%")
 
 
 def _split_pipe_row(line: str) -> list[str]:
@@ -626,7 +676,7 @@ def load_csv(path: Path) -> dict[str, Any]:
 
 def load_text_table(raw_text: str) -> dict[str, Any]:
     """Parse Markdown pipe tables or messy pasted pipe/TSV tables (auto-strips chat noise & <br>)."""
-    lines = [ln.rstrip() for ln in raw_text.replace("\r\n", "\n").replace("\r", "\n").splitlines()]
+    lines = [ln.rstrip("\r\n") for ln in raw_text.replace("\r\n", "\n").replace("\r", "\n").splitlines()]
     caption: str | None = None
     unit: str | None = None
     footnotes: list[str] = []
@@ -644,7 +694,7 @@ def load_text_table(raw_text: str) -> dict[str, Any]:
             if m_u:
                 unit = m_u.group(1).strip()
                 continue
-            if _CAPTION_RE.match(s) and "|" not in s and "\t" not in s:
+            if _CAPTION_RE.match(s) and "|" not in s and "\t" not in ln:
                 caption = s
                 continue
         if "|" in s:
@@ -655,9 +705,9 @@ def load_text_table(raw_text: str) -> dict[str, Any]:
                 mode = "pipe"
                 table_lines.append(s)
                 continue
-        if "\t" in s and mode in {None, "tsv"}:
+        if "\t" in ln and mode in {None, "tsv"}:
             mode = "tsv"
-            table_lines.append(s)
+            table_lines.append(ln)
             continue
         if table_lines and _FOOTNOTE_RE.match(s):
             footnotes.append(s)
@@ -768,6 +818,24 @@ def audit_table(table: dict[str, Any]) -> dict[str, Any]:
                     inv["accounting_negatives"] += 1
                 if u_str:
                     col_units[c_i].add(u_str)
+                hdr_c = headers[c_i]
+                hdr_u_c = _header_unit(hdr_c)
+                if (
+                    _BOUNDED_RATE_HDR_RE.search(hdr_c)
+                    and not _UNBOUNDED_RATE_HDR_RE.search(hdr_c)
+                    and (u_str == "%" or hdr_u_c == "%" or hdr_c.endswith("率"))
+                ):
+                    tol_hi = 100.5 if (is_sum_r and _PCT_HDR_RE.search(hdr_c)) else 100.0 + 1e-6
+                    if v_num > tol_hi or v_num < -1e-6:
+                        issues.append({
+                            "severity": "high",
+                            "code": "bounded-rate-out-of-range",
+                            "row": r_i,
+                            "column": c_i + 1,
+                            "header": hdr_c,
+                            "value": v_num,
+                            "message": f"第{r_i}行/{hdr_c} 数值为 {val}，超出 0%–100% 合理区间，疑似小数点或单位错位。",
+                        })
 
     if blank_coords:
         sample = "、".join(blank_coords[:5]) + ("等" if len(blank_coords) > 5 else "")
@@ -828,7 +896,8 @@ def audit_table(table: dict[str, Any]) -> dict[str, Any]:
                 continue
             claimed, tot_u, _ = parsed_tot
             is_pct = bool(_PCT_HDR_RE.search(hdr)) or tot_u == "%"
-            if not is_pct and _NON_SUM_HDR_RE.search(hdr):
+            hdr_u_eff = tot_u or _header_unit(hdr) or str(table.get("unit") or "").strip()
+            if not is_pct and (_NON_SUM_HDR_RE.search(hdr) or _is_non_additive_metric(hdr, hdr_u_eff)):
                 continue
             if is_pct and (desc != "合计行" or abs(claimed - 100.0) > 1.0):
                 continue
@@ -984,15 +1053,33 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
         else:
             row_labels.append(base_ent)
 
+    unit_col_idx: int | None = None
+    for cand_u in range(ncols):
+        if re.fullmatch(r"(?:计量)?单位", headers[cand_u].strip()):
+            unit_col_idx = cand_u
+            break
+    has_mixed_row_units = False
+    if unit_col_idx is not None:
+        row_u_vals = {
+            r[unit_col_idx].strip()
+            for r in detail_rows
+            if unit_col_idx < len(r) and r[unit_col_idx].strip() and not _PLACEHOLDER_RE.fullmatch(r[unit_col_idx].strip())
+        }
+        has_mixed_row_units = len(row_u_vals) > 1
+
     for c_i in range(ncols):
         hdr = headers[c_i]
         if c_i == entity_col or _SEQ_HDR_RE.match(hdr.strip()):
             continue
         vals: list[tuple[int, str, float, str]] = []
+        skipped_pending = 0
         for r_i, r in enumerate(detail_rows):
             ent = row_labels[r_i]
             cs = r[c_i].strip() if c_i < len(r) else ""
-            if not cs or _PLACEHOLDER_RE.fullmatch(cs) or _PENDING_RE.search(cs):
+            if not cs or _PLACEHOLDER_RE.fullmatch(cs):
+                continue
+            if _PENDING_RE.search(cs):
+                skipped_pending += 1
                 continue
             pv = _parse_number(cs)
             if pv is not None:
@@ -1022,7 +1109,7 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
                 continue
             unit_disp = target_u
         is_rate = _is_percentage_col(hdr, unit_disp)
-        is_mean_col = bool(_MEAN_OR_INTENSITY_HDR_RE.search(hdr))
+        is_mean_col = _is_non_additive_metric(hdr, unit_disp)
         nums = [v for _, _, v, _ in norm_vals]
         total_v = sum(nums)
         mean_v = total_v / len(nums)
@@ -1030,16 +1117,23 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
         _, min_ent, min_v, _ = min(norm_vals, key=lambda x: x[2])
         parsed_col_rows[c_i] = {r_i: (ent, v, u) for r_i, ent, v, u in norm_vals}
         col_eff_unit[c_i] = unit_disp
+        is_mixed_qty = bool(has_mixed_row_units and _QTY_HDR_RE.search(hdr) and not _header_unit(hdr))
+        is_non_add = is_rate or is_mean_col or bool(_PRICE_HDR_RE.search(hdr)) or is_mixed_qty
         stat: dict[str, Any] = {
             "column": c_i + 1,
             "header": hdr,
             "unit": unit_disp,
             "count": len(nums),
-            "mean": round(mean_v, 4),
             "max": {"entity": max_ent, "value": round(max_v, 4)},
             "min": {"entity": min_ent, "value": round(min_v, 4)},
         }
-        if not is_rate and not is_mean_col and not _PRICE_HDR_RE.search(hdr):
+        if not is_rate:
+            stat["mean"] = round(mean_v, 4)
+        if is_non_add:
+            stat["non_additive"] = True
+        if skipped_pending > 0:
+            stat["skipped_pending_rows"] = skipped_pending
+        if not is_non_add:
             stat["sum"] = round(total_v, 4)
             if total_v > 0 and all(v >= 0 for v in nums):
                 stat["shares"] = [
@@ -1081,6 +1175,8 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
                         f_str = f"{av_val:g}/{pv_val:g}*100%={av_val / pv_val * 100.0:.2f}%"
                     items.append({"entity": ent, "rate_pct": rate, "formula": f_str})
                 full_coverage = len(paired_rows) == len(detail_rows)
+                is_non_additive_comp = _is_non_additive_metric(headers[pc], p_unit) or _is_non_additive_metric(headers[ac], a_unit)
+                allow_overall_comp = full_coverage and tot_p > 0 and not is_non_additive_comp
                 comp_entry: dict[str, Any] = {
                     "kind": "completion_rate",
                     "base_header": headers[pc],
@@ -1089,11 +1185,13 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
                     "covered_rows": len(paired_rows),
                     "total_rows": len(detail_rows),
                     "partial_coverage": not full_coverage,
-                    "overall_rate_pct": round(tot_a / tot_p * 100.0, 2) if (full_coverage and tot_p > 0) else None,
-                    "overall_formula": f"{tot_a:g}/{tot_p:g}*100%={tot_a / tot_p * 100.0:.2f}%" if (full_coverage and tot_p > 0) else "",
+                    "overall_rate_pct": round(tot_a / tot_p * 100.0, 2) if allow_overall_comp else None,
+                    "overall_formula": f"{tot_a:g}/{tot_p:g}*100%={tot_a / tot_p * 100.0:.2f}%" if allow_overall_comp else "",
                     "items": items,
                 }
-                if not full_coverage and tot_p > 0:
+                if is_non_additive_comp:
+                    comp_entry["non_additive_note"] = "均值/强度类指标各行不可直接加总，不输出总体完成率，仅保留分项执行比。"
+                elif not full_coverage and tot_p > 0:
                     comp_entry["covered_only_rate_pct"] = round(tot_a / tot_p * 100.0, 2)
                     comp_entry["covered_only_formula"] = f"{tot_a:g}/{tot_p:g}*100%={tot_a / tot_p * 100.0:.2f}%"
                     comp_entry["coverage_note"] = f"仅 {len(paired_rows)}/{len(detail_rows)} 行计划与实际数据齐全，整体完成率留空以防将局部已填报比例误作全盘完成率。"
@@ -1132,7 +1230,7 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
         rows2 = parsed_col_rows[c2]
         u1_eff, u2_eff = col_eff_unit.get(c1, ""), col_eff_unit.get(c2, "")
         is_pct_pair = _is_percentage_col(headers[c1], u1_eff) and _is_percentage_col(headers[c2], u2_eff)
-        is_non_additive_pair = bool(_MEAN_OR_INTENSITY_HDR_RE.search(headers[c1]) or _MEAN_OR_INTENSITY_HDR_RE.search(headers[c2]) or _PRICE_HDR_RE.search(headers[c1]) or _PRICE_HDR_RE.search(headers[c2]))
+        is_non_additive_pair = _is_non_additive_metric(headers[c1], u1_eff) or _is_non_additive_metric(headers[c2], u2_eff)
         paired_rows = [r_i for r_i in range(len(detail_rows)) if r_i in rows1 and r_i in rows2]
         if not paired_rows:
             continue
@@ -1309,7 +1407,7 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", nargs="?", default="-", help="输入文件路径（.xlsx/.csv/.tsv/.md/.txt），或传 '-' 从 stdin 读取。")
+    parser.add_argument("input", nargs="?", default=None, help="输入文件路径（.xlsx/.csv/.tsv/.md/.txt），或传 '-' 从 stdin 读取。")
     parser.add_argument("--stdin", action="store_true", help="显式从 UTF-8 stdin 读取表格文本（零落盘）。")
     parser.add_argument("--sheet", help=".xlsx 目标工作表名称或 0 基序号（默认首个工作表）。")
     parser.add_argument("--to-markdown", action="store_true", help="仅输出清洗后的标准 Markdown 管道表。")
@@ -1317,8 +1415,19 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        if args.stdin or args.input == "-":
-            raw = sys.stdin.read().lstrip("\ufeff")
+        if not args.stdin and args.input is None and sys.stdin.isatty():
+            raise ValueError("必须提供输入文件路径，或通过管道 / --stdin / '-' 传入表格文本")
+        if args.stdin or args.input is None or args.input == "-":
+            if hasattr(sys.stdin, "buffer"):
+                raw_bytes = sys.stdin.buffer.read()
+                try:
+                    raw = raw_bytes.decode("utf-8-sig")
+                except UnicodeDecodeError as exc:
+                    raise ValueError("stdin 包含非法 UTF-8 字节序列，请转换编码后重试") from exc
+            else:
+                raw = sys.stdin.read().lstrip("\ufeff")
+                if any(0xD800 <= ord(ch) <= 0xDFFF for ch in raw):
+                    raise ValueError("stdin 包含非法 UTF-8 字节序列，请转换编码后重试")
             table = load_text_table(raw)
         else:
             p = Path(args.input)
@@ -1330,7 +1439,17 @@ def main(argv: list[str] | None = None) -> int:
             elif suf in {".csv", ".tsv"}:
                 table = load_csv(p)
             else:
-                table = load_text_table(p.read_bytes().decode("utf-8-sig", errors="replace"))
+                raw_b = p.read_bytes()
+                raw_txt = None
+                for enc in ("utf-8-sig", "utf-8", "gb18030"):
+                    try:
+                        raw_txt = raw_b.decode(enc)
+                        break
+                    except UnicodeDecodeError:
+                        continue
+                if raw_txt is None:
+                    raise ValueError(f"无法按 UTF-8/GB18030 解码文本表格: {p}")
+                table = load_text_table(raw_txt)
 
         if args.to_markdown:
             print(to_markdown(table))

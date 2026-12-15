@@ -15,11 +15,13 @@ from __future__ import annotations
 import argparse
 import copy
 from datetime import datetime, timezone
+import difflib
 import io
 import json
 from pathlib import Path
 import re
 import sys
+from typing import Any
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -373,10 +375,16 @@ def _collect_visible_segments(p: ET.Element) -> list[tuple[int, ET.Element, str,
             segs.append((child_idx, child, "r", offset, offset + len(text), text))
             offset += len(text)
         elif child.tag == _w("ins"):
-            text = "".join(t.text or "" for r in child.findall(_w("r")) for t in r.findall(_w("t")))
+            text = _para_visible_text(child)
             if not text:
                 continue
             segs.append((child_idx, child, "ins", offset, offset + len(text), text))
+            offset += len(text)
+        elif child.tag == _w("moveTo"):
+            text = _para_visible_text(child)
+            if not text:
+                continue
+            segs.append((child_idx, child, "moveTo", offset, offset + len(text), text))
             offset += len(text)
         elif child.tag == _w("sdt"):
             sdt_content = child.find(_w("sdtContent"))
@@ -415,11 +423,11 @@ _DOCX_MAX_HF_PARTS = 50
 
 
 def _has_dtd_payload(raw: bytes) -> bool:
-    head = raw[:8192].lower()
-    if b"<!doctype" in head or b"<!entity" in head:
+    lower = raw.lower()
+    if b"<!doctype" in lower or b"<!entity" in lower:
         return True
     if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        decoded = raw[:16384].decode("utf-16", errors="ignore").lower()
+        decoded = raw.decode("utf-16", errors="ignore").lower()
         if "<!doctype" in decoded or "<!entity" in decoded:
             return True
     return False
@@ -458,6 +466,69 @@ def _make_text_run(text: str, rpr: ET.Element | None, *, deleted: bool = False) 
     t.set(f"{{{XML_NS}}}space", "preserve")
     t.text = _sanitize_xml_text(text)
     return r
+
+
+def _rpr_key(rpr: ET.Element | None) -> bytes:
+    return ET.tostring(rpr, encoding="utf-8") if rpr is not None else b""
+
+
+def _build_styled_runs(
+    matched_runs: list[ET.Element],
+    old_txt: str,
+    new_txt: str,
+    first_rpr: ET.Element | None,
+) -> tuple[list[ET.Element], list[ET.Element], bool]:
+    """Build deleted runs (preserving exact per-run rPr) and replacement runs (preserving cross-format boundaries)."""
+    run_specs: list[tuple[str, ET.Element | None, bytes]] = []
+    for r_el in matched_runs:
+        r_txt = "".join(t.text or "" for t in r_el.findall(_w("t")))
+        rpr = _clone_rpr(r_el)
+        run_specs.append((r_txt, rpr, _rpr_key(rpr)))
+
+    del_runs = [_make_text_run(txt, rpr, deleted=True) for txt, rpr, _ in run_specs if txt]
+    if not del_runs and old_txt:
+        del_runs = [_make_text_run(old_txt, first_rpr, deleted=True)]
+
+    if not new_txt:
+        return del_runs, [], False
+
+    distinct_keys = {k for _, _, k in run_specs}
+    joined_old = "".join(txt for txt, _, _ in run_specs)
+    if len(distinct_keys) <= 1 or joined_old != old_txt or not old_txt:
+        return del_runs, [_make_text_run(new_txt, first_rpr, deleted=False)], False
+
+    char_styles: list[tuple[ET.Element | None, bytes]] = []
+    for txt, rpr, key in run_specs:
+        char_styles.extend([(rpr, key)] * len(txt))
+
+    out_chars: list[tuple[str, ET.Element | None, bytes]] = []
+    ambiguous = False
+    sm = difflib.SequenceMatcher(None, old_txt, new_txt, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            for idx_off, ch in enumerate(new_txt[j1:j2]):
+                rpr, key = char_styles[i1 + idx_off]
+                out_chars.append((ch, rpr, key))
+        elif tag == "replace":
+            span_keys = {char_styles[k][1] for k in range(i1, i2)}
+            if len(span_keys) > 1:
+                ambiguous = True
+            rpr, key = char_styles[i1]
+            for ch in new_txt[j1:j2]:
+                out_chars.append((ch, rpr, key))
+        elif tag == "insert":
+            ref_idx = i1 if i1 < len(char_styles) else len(char_styles) - 1
+            rpr, key = char_styles[ref_idx]
+            for ch in new_txt[j1:j2]:
+                out_chars.append((ch, rpr, key))
+
+    ins_runs: list[ET.Element] = []
+    for ch, rpr, key in out_chars:
+        if ins_runs and ins_runs[-1][2] == key:
+            ins_runs[-1][0].append(ch)
+        else:
+            ins_runs.append(([ch], rpr, key))
+    return del_runs, [_make_text_run("".join(chars), rpr, deleted=False) for chars, rpr, _ in ins_runs], ambiguous
 
 
 def _split_runs_at_span(p: ET.Element, start: int, end: int) -> tuple[list[ET.Element], ET.Element | None]:
@@ -1008,26 +1079,30 @@ def patch_docx(
                 for r_el in m_runs:
                     fb_p.remove(r_el)
                 if tracked:
+                    del_runs, ins_runs, _ = _build_styled_runs(m_runs, old_txt, new_txt, f_rpr)
                     nodes: list[ET.Element] = []
-                    if old_txt:
+                    if del_runs:
                         d_el = ET.Element(_w("del"))
                         d_el.set(_w("id"), str(_alloc_id()))
                         d_el.set(_w("author"), author)
                         d_el.set(_w("date"), iso_now)
-                        d_el.append(_make_text_run(old_txt, f_rpr, deleted=True))
+                        for dr in del_runs:
+                            d_el.append(dr)
                         nodes.append(d_el)
-                    if new_txt:
+                    if ins_runs:
                         i_el = ET.Element(_w("ins"))
                         i_el.set(_w("id"), str(_alloc_id()))
                         i_el.set(_w("author"), author)
                         i_el.set(_w("date"), iso_now)
-                        i_el.append(_make_text_run(new_txt, f_rpr, deleted=False))
+                        for ir in ins_runs:
+                            i_el.append(ir)
                         nodes.append(i_el)
                     for off_i, n in enumerate(nodes):
                         fb_p.insert(ins_idx + off_i, n)
                 else:
-                    if new_txt:
-                        fb_p.insert(ins_idx, _make_text_run(new_txt, f_rpr, deleted=False))
+                    _, ins_runs, _ = _build_styled_runs(m_runs, old_txt, new_txt, f_rpr)
+                    for off_i, ir in enumerate(ins_runs):
+                        fb_p.insert(ins_idx + off_i, ir)
                 return
             # Second-pass fallback inside existing <w:ins> of <mc:Fallback>
             seen_fb_ins = 0
@@ -1044,38 +1119,45 @@ def patch_docx(
                         p_pos = list(fb_p).index(fb_ins)
                         orig_a = fb_ins.get(_w("author")) or author
                         orig_d = fb_ins.get(_w("date")) or iso_now
-                        trailing = list(fb_ins)[ip:]
-                        for tc in trailing:
-                            fb_ins.remove(tc)
-                        sibs: list[ET.Element] = []
-                        if old_txt:
-                            d_el = ET.Element(_w("del"))
-                            d_el.set(_w("id"), str(_alloc_id()))
-                            d_el.set(_w("author"), author)
-                            d_el.set(_w("date"), iso_now)
-                            d_el.append(_make_text_run(old_txt, f_rpr, deleted=True))
-                            sibs.append(d_el)
-                        if new_txt:
-                            ni_el = ET.Element(_w("ins"))
-                            ni_el.set(_w("id"), str(_alloc_id()))
-                            ni_el.set(_w("author"), author)
-                            ni_el.set(_w("date"), iso_now)
-                            ni_el.append(_make_text_run(new_txt, f_rpr, deleted=False))
-                            sibs.append(ni_el)
-                        if trailing:
-                            ti_el = ET.Element(_w("ins"))
-                            ti_el.set(_w("id"), str(_alloc_id()))
-                            ti_el.set(_w("author"), orig_a)
-                            ti_el.set(_w("date"), orig_d)
+                        if orig_a == author:
+                            if new_txt:
+                                fb_ins.insert(ip, _make_text_run(new_txt, f_rpr, deleted=False))
+                                fb_ins.set(_w("date"), iso_now)
+                            if len(list(fb_ins)) == 0:
+                                fb_p.remove(fb_ins)
+                        else:
+                            trailing = list(fb_ins)[ip:]
                             for tc in trailing:
-                                ti_el.append(tc)
-                            sibs.append(ti_el)
-                        at_idx = p_pos + 1
-                        if len(list(fb_ins)) == 0:
-                            fb_p.remove(fb_ins)
-                            at_idx = p_pos
-                        for off_i, n in enumerate(sibs):
-                            fb_p.insert(at_idx + off_i, n)
+                                fb_ins.remove(tc)
+                            if old_txt:
+                                d_el = ET.Element(_w("del"))
+                                d_el.set(_w("id"), str(_alloc_id()))
+                                d_el.set(_w("author"), author)
+                                d_el.set(_w("date"), iso_now)
+                                d_el.append(_make_text_run(old_txt, f_rpr, deleted=True))
+                                fb_ins.insert(ip, d_el)
+                            sibs: list[ET.Element] = []
+                            if new_txt:
+                                ni_el = ET.Element(_w("ins"))
+                                ni_el.set(_w("id"), str(_alloc_id()))
+                                ni_el.set(_w("author"), author)
+                                ni_el.set(_w("date"), iso_now)
+                                ni_el.append(_make_text_run(new_txt, f_rpr, deleted=False))
+                                sibs.append(ni_el)
+                            if trailing:
+                                ti_el = ET.Element(_w("ins"))
+                                ti_el.set(_w("id"), str(_alloc_id()))
+                                ti_el.set(_w("author"), orig_a)
+                                ti_el.set(_w("date"), orig_d)
+                                for tc in trailing:
+                                    ti_el.append(tc)
+                                sibs.append(ti_el)
+                            at_idx = p_pos + 1
+                            if len(list(fb_ins)) == 0:
+                                fb_p.remove(fb_ins)
+                                at_idx = p_pos
+                            for off_i, n in enumerate(sibs):
+                                fb_p.insert(at_idx + off_i, n)
                     else:
                         if new_txt:
                             fb_ins.insert(ip, _make_text_run(new_txt, f_rpr, deleted=False))
@@ -1110,29 +1192,34 @@ def patch_docx(
             nodes_to_remove = matched_runs
         for r_el in nodes_to_remove:
             container.remove(r_el)
+        del_runs, ins_runs, cross_fmt_ambiguous = _build_styled_runs(matched_runs, old_txt, new_txt, first_rpr)
+        if cross_fmt_ambiguous:
+            warnings.append(f"替换项“{old_txt[:24]}”跨多种字符格式边界且变更段含格式切换，新文本变更部分已沿用起始格式，建议核对视觉效果")
         if tracked:
             nodes_to_insert: list[ET.Element] = []
-            if old_txt:
+            if del_runs:
                 del_el = ET.Element(_w("del"))
                 del_el.set(_w("id"), str(_alloc_id()))
                 del_el.set(_w("author"), author)
                 del_el.set(_w("date"), iso_now)
-                del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
+                for dr in del_runs:
+                    del_el.append(dr)
                 nodes_to_insert.append(del_el)
-            if new_txt:
+            if ins_runs:
                 ins_el = ET.Element(_w("ins"))
                 ins_el.set(_w("id"), str(_alloc_id()))
                 ins_el.set(_w("author"), author)
                 ins_el.set(_w("date"), iso_now)
-                ins_el.append(_make_text_run(new_txt, first_rpr, deleted=False))
+                for ir in ins_runs:
+                    ins_el.append(ir)
                 nodes_to_insert.append(ins_el)
             for offset_i, node in enumerate(nodes_to_insert):
                 container.insert(insert_pos + offset_i, node)
             applied_tracked += 1
             applied_details.append({"kind": "track_change", "old": old_txt, "new": new_txt})
         else:
-            if new_txt:
-                container.insert(insert_pos, _make_text_run(new_txt, first_rpr, deleted=False))
+            for offset_i, ir in enumerate(ins_runs):
+                container.insert(insert_pos + offset_i, ir)
             applied_plain += 1
             applied_details.append({"kind": "replacement", "old": old_txt, "new": new_txt})
         return True
@@ -1159,38 +1246,47 @@ def patch_docx(
             parent_pos = list(ins_p).index(ins_el)
             orig_author = ins_el.get(_w("author")) or author
             orig_date = ins_el.get(_w("date")) or iso_now
-            trailing_children = list(ins_el)[ins_pos:]
-            for tc in trailing_children:
-                ins_el.remove(tc)
-            new_siblings: list[ET.Element] = []
-            if old_txt:
-                del_el = ET.Element(_w("del"))
-                del_el.set(_w("id"), str(_alloc_id()))
-                del_el.set(_w("author"), author)
-                del_el.set(_w("date"), iso_now)
-                del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
-                new_siblings.append(del_el)
-            if new_txt:
-                new_ins = ET.Element(_w("ins"))
-                new_ins.set(_w("id"), str(_alloc_id()))
-                new_ins.set(_w("author"), author)
-                new_ins.set(_w("date"), iso_now)
-                new_ins.append(_make_text_run(new_txt, first_rpr, deleted=False))
-                new_siblings.append(new_ins)
-            if trailing_children:
-                tail_ins = ET.Element(_w("ins"))
-                tail_ins.set(_w("id"), str(_alloc_id()))
-                tail_ins.set(_w("author"), orig_author)
-                tail_ins.set(_w("date"), orig_date)
+            if orig_author == author:
+                # Same author revising their own unaccepted insertion: never emit a sibling <w:del> that would corrupt Reject-All baseline
+                if new_txt:
+                    ins_el.insert(ins_pos, _make_text_run(new_txt, first_rpr, deleted=False))
+                    ins_el.set(_w("date"), iso_now)
+                if len(list(ins_el)) == 0:
+                    ins_p.remove(ins_el)
+            else:
+                # Different author deleting inserted text: nest <w:del> inside original <w:ins> per OOXML so Reject-All restores true baseline
+                trailing_children = list(ins_el)[ins_pos:]
                 for tc in trailing_children:
-                    tail_ins.append(tc)
-                new_siblings.append(tail_ins)
-            insert_at = parent_pos + 1
-            if len(list(ins_el)) == 0:
-                ins_p.remove(ins_el)
-                insert_at = parent_pos
-            for offset_i, node in enumerate(new_siblings):
-                ins_p.insert(insert_at + offset_i, node)
+                    ins_el.remove(tc)
+                if old_txt:
+                    del_el = ET.Element(_w("del"))
+                    del_el.set(_w("id"), str(_alloc_id()))
+                    del_el.set(_w("author"), author)
+                    del_el.set(_w("date"), iso_now)
+                    del_el.append(_make_text_run(old_txt, first_rpr, deleted=True))
+                    ins_el.insert(ins_pos, del_el)
+                new_siblings: list[ET.Element] = []
+                if new_txt:
+                    new_ins = ET.Element(_w("ins"))
+                    new_ins.set(_w("id"), str(_alloc_id()))
+                    new_ins.set(_w("author"), author)
+                    new_ins.set(_w("date"), iso_now)
+                    new_ins.append(_make_text_run(new_txt, first_rpr, deleted=False))
+                    new_siblings.append(new_ins)
+                if trailing_children:
+                    tail_ins = ET.Element(_w("ins"))
+                    tail_ins.set(_w("id"), str(_alloc_id()))
+                    tail_ins.set(_w("author"), orig_author)
+                    tail_ins.set(_w("date"), orig_date)
+                    for tc in trailing_children:
+                        tail_ins.append(tc)
+                    new_siblings.append(tail_ins)
+                insert_at = parent_pos + 1
+                if len(list(ins_el)) == 0:
+                    ins_p.remove(ins_el)
+                    insert_at = parent_pos
+                for offset_i, node in enumerate(new_siblings):
+                    ins_p.insert(insert_at + offset_i, node)
             applied_tracked += 1
             applied_details.append({"kind": "track_change", "old": old_txt, "new": new_txt})
         else:
@@ -1233,146 +1329,162 @@ def patch_docx(
             raise ValueError("replacement 不可同时指定 replace_all=true 与 occurrence")
 
         candidates = [paragraphs[p_index]] if p_index is not None else paragraphs
-        existing_ins_ids = {id(ins_el) for _, _, _, p in candidates for ins_el in p.findall(_w("ins"))}
+        existing_ins_ids = {id(ins_el) for _, _, _, p in candidates for ins_el in p.iter(_w("ins"))}
 
-        def _collect_unified_matches(needle: str) -> list[tuple[str, str, ET.Element, ET.Element, int, int]]:
-            """Collect all occurrences in true XML document order across direct/sdt/link/ins/GongwenTitle-<w:br/> layers."""
-            hits: list[tuple[str, str, ET.Element, ET.Element, int, int]] = []
-
-            def _scan_inline_container(
-                kind_c: str,
-                part_c: str,
-                p_c: ET.Element,
-                container: ET.Element,
-                out_list: list[tuple[str, str, ET.Element, ET.Element, int, int]],
-            ) -> None:
-                # Walk children of <w:sdtContent> / <w:hyperlink> / <w:fldSimple> / <w:ins> in XML order
-                dir_offset = 0
-                cur_start = 0
-                cur_parts: list[str] = []
-
-                def _flush_sub() -> None:
-                    nonlocal cur_parts
-                    if not cur_parts:
-                        return
-                    chunk_txt = "".join(cur_parts)
-                    pos = 0
-                    while True:
-                        h = chunk_txt.find(needle, pos)
-                        if h == -1:
-                            break
-                        out_list.append((kind_c, part_c, p_c, container, cur_start + h, cur_start + h + len(needle)))
-                        pos = h + len(needle)
-                    cur_parts = []
-
-                for sub in list(container):
-                    local = _local_tag(sub.tag)
-                    if sub.tag == _w("r"):
-                        payload = [rc for rc in list(sub) if rc.tag != _w("rPr")]
-                        if not payload:
-                            continue
-                        for rc in payload:
-                            if rc.tag == _w("t"):
-                                txt = rc.text or ""
-                                if txt:
-                                    if not cur_parts:
-                                        cur_start = dir_offset
-                                    cur_parts.append(txt)
-                                    dir_offset += len(txt)
-                            else:
-                                _flush_sub()
-                    elif local in NON_BREAKING_PARA_META_TAGS:
-                        continue
-                    elif kind_c == "sdt" and sub.tag == _w("sdt"):
-                        _flush_sub()
-                        nested_sc = sub.find(_w("sdtContent"))
-                        if nested_sc is not None:
-                            _scan_inline_container("sdt", part_c, p_c, nested_sc, out_list)
-                    elif kind_c == "sdt" and sub.tag in {_w("hyperlink"), _w("fldSimple")}:
-                        _flush_sub()
-                        _scan_inline_container("link", part_c, p_c, sub, out_list)
-                    else:
-                        _flush_sub()
-                _flush_sub()
+        def _collect_unified_matches(needle: str) -> list[tuple[str, str, ET.Element, Any, int, int]]:
+            """Collect all occurrences in true visible document order across direct/sdt/link/ins/GongwenTitle-<w:br/> layers,
+            preserving sentinel entries for cross-container matches so occurrence indices never silently shift."""
+            hits: list[tuple[str, str, ET.Element, Any, int, int]] = []
 
             for _, part_name, _, p in candidates:
-                para_hits: list[tuple[str, str, ET.Element, ET.Element, int, int]] = []
+                para_entries: list[tuple[int, int, tuple[str, str, ET.Element, Any, int, int]]] = []
                 direct_spans: list[tuple[int, int]] = []
-                dir_offset = 0
-                cur_start = 0
-                cur_parts: list[str] = []
+                vis_chunks: list[tuple[int, str]] = []
+                vis_cur_start = 0
+                vis_cur_parts: list[str] = []
+                vis_offset = 0
 
-                def _flush_p_direct() -> None:
-                    nonlocal cur_parts
-                    if not cur_parts:
-                        return
-                    chunk_txt = "".join(cur_parts)
-                    pos = 0
-                    while True:
-                        h = chunk_txt.find(needle, pos)
-                        if h == -1:
-                            break
-                        s_i, e_i = cur_start + h, cur_start + h + len(needle)
-                        direct_spans.append((s_i, e_i))
-                        para_hits.append(("direct", part_name, p, p, s_i, e_i))
-                        pos = h + len(needle)
-                    cur_parts = []
+                def _flush_vis() -> None:
+                    nonlocal vis_cur_parts
+                    if vis_cur_parts:
+                        vis_chunks.append((vis_cur_start, "".join(vis_cur_parts)))
+                        vis_cur_parts = []
 
-                for child in list(p):
-                    local = _local_tag(child.tag)
-                    if child.tag == _w("r"):
-                        payload = [rc for rc in list(child) if rc.tag != _w("rPr")]
-                        if not payload:
+                def _add_vis(txt: str) -> int:
+                    nonlocal vis_offset, vis_cur_start
+                    if not txt:
+                        return vis_offset
+                    if not vis_cur_parts:
+                        vis_cur_start = vis_offset
+                    start_here = vis_offset
+                    vis_cur_parts.append(txt)
+                    vis_offset += len(txt)
+                    return start_here
+
+                def _scan_container(
+                    kind_c: str,
+                    part_c: str,
+                    p_c: ET.Element,
+                    container: ET.Element,
+                    parent_c: ET.Element | None = None,
+                ) -> None:
+                    dir_offset = 0
+                    cur_start = 0
+                    cur_vis_start = 0
+                    cur_parts: list[str] = []
+
+                    def _flush_sub() -> None:
+                        nonlocal cur_parts
+                        if not cur_parts:
+                            return
+                        chunk_txt = "".join(cur_parts)
+                        pos = 0
+                        while True:
+                            h = chunk_txt.find(needle, pos)
+                            if h == -1:
+                                break
+                            s_i, e_i = cur_start + h, cur_start + h + len(needle)
+                            vs, ve = cur_vis_start + h, cur_vis_start + h + len(needle)
+                            if kind_c == "direct":
+                                direct_spans.append((s_i, e_i))
+                                para_entries.append((vs, ve, ("direct", part_c, p_c, container, s_i, e_i)))
+                            elif kind_c == "nested_ins":
+                                para_entries.append((vs, ve, ("nested_ins", part_c, p_c, (parent_c, container), s_i, e_i)))
+                            elif kind_c != "vis_only":
+                                para_entries.append((vs, ve, (kind_c, part_c, p_c, container, s_i, e_i)))
+                            pos = h + len(needle)
+                        cur_parts = []
+
+                    editable_wrapper = kind_c in {"direct", "sdt", "link"}
+                    for sub in list(container):
+                        local = _local_tag(sub.tag)
+                        if sub.tag == _w("r"):
+                            payload = [rc for rc in list(sub) if rc.tag != _w("rPr")]
+                            if not payload:
+                                continue
+                            for rc in payload:
+                                if rc.tag == _w("t"):
+                                    txt = rc.text or ""
+                                    if txt:
+                                        v_pos = _add_vis(txt)
+                                        if not cur_parts:
+                                            cur_start = dir_offset
+                                            cur_vis_start = v_pos
+                                        cur_parts.append(txt)
+                                        dir_offset += len(txt)
+                                elif _local_tag(rc.tag) in {
+                                    "commentReference",
+                                    "lastRenderedPageBreak",
+                                    "proofErr",
+                                    "permStart",
+                                    "permEnd",
+                                }:
+                                    # Non-visual run markers break local run contiguity without splitting visible prose flow
+                                    _flush_sub()
+                                else:
+                                    _flush_sub()
+                                    _flush_vis()
+                        elif local in NON_BREAKING_PARA_META_TAGS:
                             continue
-                        for rc in payload:
-                            if rc.tag == _w("t"):
-                                txt = rc.text or ""
-                                if txt:
-                                    if not cur_parts:
-                                        cur_start = dir_offset
-                                    cur_parts.append(txt)
-                                    dir_offset += len(txt)
+                        elif sub.tag in {_w("del"), _w("moveFrom")}:
+                            # Invisible in final visible text; break local run contiguity without splitting visible flow
+                            _flush_sub()
+                        elif sub.tag == _w("sdt"):
+                            _flush_sub()
+                            nested_sc = sub.find(_w("sdtContent"))
+                            if nested_sc is not None:
+                                _scan_container("sdt" if editable_wrapper else "vis_only", part_c, p_c, nested_sc, parent_c=container)
+                        elif sub.tag in {_w("hyperlink"), _w("fldSimple")}:
+                            _flush_sub()
+                            _scan_container("link" if editable_wrapper else "vis_only", part_c, p_c, sub, parent_c=container)
+                        elif sub.tag == _w("ins"):
+                            _flush_sub()
+                            if kind_c == "direct" and id(sub) in existing_ins_ids:
+                                _scan_container("ins", part_c, p_c, sub, parent_c=container)
+                            elif kind_c in {"sdt", "link"} and id(sub) in existing_ins_ids:
+                                _scan_container("nested_ins", part_c, p_c, sub, parent_c=container)
                             else:
-                                _flush_p_direct()
-                    elif local in NON_BREAKING_PARA_META_TAGS:
-                        continue
-                    elif child.tag == _w("sdt"):
-                        _flush_p_direct()
-                        sc = child.find(_w("sdtContent"))
-                        if sc is not None:
-                            _scan_inline_container("sdt", part_name, p, sc, para_hits)
-                    elif child.tag in {_w("hyperlink"), _w("fldSimple")}:
-                        _flush_p_direct()
-                        _scan_inline_container("link", part_name, p, child, para_hits)
-                    elif child.tag == _w("ins"):
-                        _flush_p_direct()
-                        if id(child) in existing_ins_ids:
-                            _scan_inline_container("ins", part_name, p, child, para_hits)
-                    else:
-                        _flush_p_direct()
-                _flush_p_direct()
+                                _scan_container("vis_only", part_c, p_c, sub, parent_c=container)
+                        elif sub.tag == _w("moveTo"):
+                            _flush_sub()
+                            _scan_container("vis_only", part_c, p_c, sub, parent_c=container)
+                        else:
+                            _flush_sub()
+                            _flush_vis()
+                    _flush_sub()
 
-                # Soft trapezoid <w:br/>-split GongwenTitle matches: merge with direct hits in strict (s_i, e_i) document order!
+                _scan_container("direct", part_name, p, p)
+                _flush_vis()
+
+                # Soft trapezoid <w:br/>-split GongwenTitle matches: merge in strict visible order
                 if _is_gongwen_title_para(p) and any(r.find(_w("br")) is not None for r in p.findall(_w("r"))):
                     full_txt = "".join(r[4] for r in _collect_direct_text_runs(p))
-                    br_extra: list[tuple[str, str, ET.Element, ET.Element, int, int]] = []
                     pos = 0
                     while True:
                         h = full_txt.find(needle, pos)
                         if h == -1:
                             break
                         s_i, e_i = h, h + len(needle)
-                        # Skip if already covered by or overlapping an existing direct-run match
                         if not any(not (e_i <= ds or s_i >= de) for ds, de in direct_spans):
-                            br_extra.append(("title_br", part_name, p, p, s_i, e_i))
+                            para_entries.append((s_i, e_i, ("title_br", part_name, p, p, s_i, e_i)))
                         pos = h + len(needle)
-                    if br_extra:
-                        direct_and_br = [m for m in para_hits if m[0] == "direct"] + br_extra
-                        direct_and_br.sort(key=lambda item: (item[4], item[5]))
-                        non_direct = [m for m in para_hits if m[0] != "direct"]
-                        para_hits = direct_and_br + non_direct
 
-                hits.extend(para_hits)
+                # Detect any visible match spanning container boundaries (e.g., <w:hyperlink> + sibling <w:r>)
+                covered_vis = [(vs, ve) for vs, ve, _ in para_entries]
+                for chunk_vs, chunk_txt in vis_chunks:
+                    pos = 0
+                    while True:
+                        h = chunk_txt.find(needle, pos)
+                        if h == -1:
+                            break
+                        vs, ve = chunk_vs + h, chunk_vs + h + len(needle)
+                        if not any(not (ve <= cvs or vs >= cve) for cvs, cve in covered_vis):
+                            para_entries.append((vs, ve, ("cross_container", part_name, p, p, vs, ve)))
+                            covered_vis.append((vs, ve))
+                        pos = h + len(needle)
+
+                para_entries.sort(key=lambda item: (item[0], item[1]))
+                hits.extend(item[2] for item in para_entries)
             return hits
 
         def _tag_last_detail(p_m: ET.Element) -> None:
@@ -1381,7 +1493,7 @@ def patch_docx(
                 applied_details[-1]["p_index"] = meta[0]
                 applied_details[-1]["location"] = meta[1]
 
-        def _apply_match_entry(entry: tuple[str, str, ET.Element, ET.Element, int, int]) -> bool:
+        def _apply_match_entry(entry: tuple[str, str, ET.Element, Any, int, int]) -> bool:
             kind_m, part_m, p_m, cont_m, s_m, e_m = entry
             if kind_m == "direct":
                 loc_occ = _local_occurrence_at(p_m, old_txt, s_m)
@@ -1409,6 +1521,13 @@ def patch_docx(
                 _sync_mc_fallback(p_m, old_txt, new_txt, tracked=tracked, author=author, local_occ=loc_occ)
                 mutated_parts.add(part_m)
                 return True
+            if kind_m == "nested_ins":
+                parent_m, ins_m = cont_m
+                if not _apply_ins_span(parent_m, ins_m, s_m, e_m, old_txt, new_txt, tracked=tracked, author=author):
+                    return False
+                _tag_last_detail(p_m)
+                mutated_parts.add(part_m)
+                return True
             if kind_m == "title_br":
                 if not _apply_container_span(
                     p_m, s_m, e_m, old_txt, new_txt, tracked=tracked, author=author, remove_intervening_br=True
@@ -1424,11 +1543,23 @@ def patch_docx(
 
         if replace_all:
             hit_any = False
+            cross_skipped = 0
             # Apply in strict reverse document/offset order so replacements (even when new_txt contains old_txt) never shift earlier offsets
             for entry in reversed(all_matches):
+                if entry[0] == "cross_container":
+                    cross_skipped += 1
+                    continue
                 if _apply_match_entry(entry):
                     hit_any = True
-            if not hit_any:
+            if cross_skipped > 0:
+                missed.append(
+                    {
+                        "kind": "replacement",
+                        "old": old_txt[:60],
+                        "reason": f"有 {cross_skipped} 处目标文本跨超链接/内容控件/修订边界，未执行跨容器替换；请拆分替换或分别定位",
+                    }
+                )
+            elif not hit_any:
                 reason = (
                     "目标文本跨软换行(<w:br/>)，未执行跨换行替换；请分段替换或拆为单行片段"
                     if _matches_across_br_in_body(old_txt, p_index)
@@ -1444,7 +1575,16 @@ def patch_docx(
 
         want_idx = (occurrence - 1) if occurrence is not None else 0
         if 0 <= want_idx < total_matches:
-            if not _apply_match_entry(all_matches[want_idx]):
+            target_entry = all_matches[want_idx]
+            if target_entry[0] == "cross_container":
+                missed.append(
+                    {
+                        "kind": "replacement",
+                        "old": old_txt[:60],
+                        "reason": "目标文本跨超链接/内容控件/修订边界，未执行跨容器替换；请拆分替换或分别定位",
+                    }
+                )
+            elif not _apply_match_entry(target_entry):
                 missed.append({"kind": "replacement", "old": old_txt[:60], "reason": "run 拆分失败"})
             continue
 

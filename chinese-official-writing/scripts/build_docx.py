@@ -67,6 +67,10 @@ RECIPIENT_RE = re.compile(r"^[^。！？；\n]{1,42}[：:]$")
 DOCNO_LINE_RE = re.compile(
     r"^[\u4e00-\u9fffA-Za-z0-9（）()]{1,18}[〔\[\(【（](?:19|20)\d{2}[〕\]\)】）]第?\d{1,5}号$"
 )
+SUBTITLE_LINE_RE = re.compile(
+    r"^(?:[（(](?:征求意见稿|讨论稿|送审稿|审议稿|修改稿|修订草案|草案|试行|暂行|初稿|二稿|三稿|节选|摘要|"
+    r"\d{4}年\d{1,2}月\d{1,2}日(?:[^）)\n]{0,16})?)[）)]|——.{2,36})$"
+)
 NON_UNIT_PREFIX_RE = re.compile(r"^(?:附件|特此|妥否|当否|以上|此复|此致|请予|请[将各于把按]|现[将就]|一、|（一）|第[一二三四五六七八九十百零〇]+[条章]|文后提示|（?联系人|（?此件)")
 JOINT_ORG_SUFFIX_RE = re.compile(
     r"(?:委员会|办公厅|办公室|人民政府|政府|管委会|管委|管理局|指挥部|指挥所|领导小组|联席会议|专班|工作组|"
@@ -537,6 +541,12 @@ def parse_document(
         inline_doc_no = non_empty[idx]
         idx += 1
 
+    # Peel optional standalone subtitle line immediately after title (e.g. （征求意见稿） / （2026年12月15日） / ——在……上的讲话)
+    subtitle: str | None = None
+    if idx < end and SUBTITLE_LINE_RE.match(non_empty[idx]):
+        subtitle = non_empty[idx]
+        idx += 1
+
     def _parse_body_and_attachments(lines_slice: list[str]) -> tuple[list[tuple[str, object]], list[str]]:
         items_out: list[tuple[str, object]] = []
         atts_out: list[str] = []
@@ -554,13 +564,21 @@ def parse_document(
                 headers = _split_md_table_row(ln)
                 aligns = _parse_md_table_aligns(lines_slice[cur + 1])
                 cur += 2
-                rows: list[list[str]] = []
+                raw_rows: list[list[str]] = []
+                ragged_overflow = False
                 while cur < limit and "|" in lines_slice[cur] and not _is_md_table_sep(lines_slice[cur]):
                     row_cells = _split_md_table_row(lines_slice[cur])
-                    if len(row_cells) < len(headers):
-                        row_cells.extend([""] * (len(headers) - len(row_cells)))
-                    rows.append(row_cells[: len(headers)])
+                    if len(row_cells) > len(headers) and any(c.strip() for c in row_cells[len(headers) :]):
+                        ragged_overflow = True
+                    raw_rows.append(row_cells)
                     cur += 1
+                max_cols = max([len(headers)] + [len(r) for r in raw_rows]) if raw_rows else len(headers)
+                if max_cols > len(headers):
+                    headers = headers + [""] * (max_cols - len(headers))
+                    aligns = aligns + ["auto"] * (max_cols - len(aligns))
+                rows = [r + [""] * (max_cols - len(r)) for r in raw_rows]
+                if ragged_overflow:
+                    warnings.append("表格存在列数超过表头的行，已自动补齐列数避免截断非空内容，请核对原文表格列数")
                 items_out.append(("table", {"headers": headers, "aligns": aligns, "rows": rows}))
                 continue
 
@@ -762,6 +780,7 @@ def parse_document(
 
     return {
         "title": title,
+        "subtitle": subtitle,
         "inline_doc_no": inline_doc_no,
         "recipient": recipient,
         "body_items": body_items,
@@ -776,20 +795,56 @@ def parse_document(
     }
 
 
-MD_INLINE_BOLD_RE = re.compile(r"\*\*([^*\n]+?)\*\*")
+MD_INLINE_BOLD_RE = re.compile(r"(?<!\*)\*\*([^*\n]+?)\*\*(?!\*)")
+
+
+_BOLD_CONJ_FIXED_2CHAR = frozenset({
+    "和解", "和谐", "和平", "合同", "合计", "合并", "合作", "合理", "合规", "合法", "合格", "合适", "和气", "和谈", "和顺",
+    "同事", "同行", "同意", "同步", "同时", "同等", "同级", "同类", "同学", "同志", "同胞", "同仁", "同乡", "同心", "同向",
+    "及时", "及早", "及格", "及其", "与会", "与其", "或者", "或许", "跟着", "跟踪",
+})
+_COMPOUND_SURNAMES = (
+    "欧阳|司马|诸葛|上官|皇甫|端木|慕容|公孙|夏侯|东方|尉迟|长孙|司徒|司空|令狐|宇文|南宫|闻人|百里|呼延"
+)
+_REDACT_CONJ_SURNAME_RE = re.compile(rf"^[与和及或同跟](?:{_COMPOUND_SURNAMES}|[\u4e00-\u9fff])$")
+
+
+def _is_redaction_star_span(text: str, m: re.Match[str]) -> bool:
+    """Protect redaction masks like `张**、李**`, `张**与李**`, `张**同李**签订协议`, `138****2198`
+    without breaking real bold phrases like `签订**和解协议**` or `责任单位为**和平街道**`."""
+    inner = m.group(1)
+    if not inner or inner[0] in "、，,。；;：: \t）)]】》" or inner[-1] in "、，,。；;：: \t（([【《":
+        return True
+    prev_ch = text[m.start() - 1] if m.start() > 0 else ""
+    next_ch = text[m.end()] if m.end() < len(text) else ""
+    if prev_ch.isdigit() and next_ch.isdigit():
+        return True
+    if prev_ch and re.match(r"[\u4e00-\u9fff0-9]", prev_ch):
+        if re.match(r"^(?:公司|集团|有限|企业|单位|厂|所|院|店|村|乡|镇|路|号|楼|室|同志)[、，,；;]", inner):
+            return True
+        if inner not in _BOLD_CONJ_FIXED_2CHAR and _REDACT_CONJ_SURNAME_RE.fullmatch(inner):
+            return True
+    return False
 
 
 def _strip_inline_bold_markers(text: str) -> str:
-    return MD_INLINE_BOLD_RE.sub(r"\1", text)
+    if "**" not in text:
+        return text
+    return "\n".join(
+        MD_INLINE_BOLD_RE.sub(lambda m, s=seg: m.group(0) if _is_redaction_star_span(s, m) else m.group(1), seg)
+        for seg in text.split("\n")
+    )
 
 
 def _runs_from_inline_md(text: str, font_name: str, size_half_pt: int, *, base_bold: bool = False) -> str:
-    """Convert inline Markdown **bold** spans inside table cells into real OOXML bold runs."""
+    """Convert inline Markdown **bold** spans inside table cells into real OOXML bold runs while preserving redaction masks."""
     if "**" not in text:
         return _run(text, font_name, size_half_pt, bold=base_bold)
     parts: list[str] = []
     pos = 0
     for m in MD_INLINE_BOLD_RE.finditer(text):
+        if _is_redaction_star_span(text, m):
+            continue
         if m.start() > pos:
             parts.append(_run(text[pos : m.start()], font_name, size_half_pt, bold=base_bold))
         parts.append(_run(m.group(1), font_name, size_half_pt, bold=True))
@@ -1101,6 +1156,7 @@ def _render_markdown_table(tbl_data: dict, *, table_style: str = "grid", keep_wi
         "<w:tbl><w:tblPr>"
         f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/>'
         '<w:jc w:val="center"/>'
+        '<w:tblInd w:w="0" w:type="dxa"/>'
         f"<w:tblBorders>{tbl_borders}</w:tblBorders>"
         '<w:tblLayout w:type="fixed"/>'
         f'<w:tblCellMar><w:top w:w="70" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:left w:w="{lr_each}" w:type="dxa"/><w:right w:w="{lr_each}" w:type="dxa"/></w:tblCellMar>'
@@ -1405,6 +1461,8 @@ def build_docx(
         blocks.append(_blank_p())
     elif profile == "formal-digital":
         banner_text = (org or parsed["sign_unit"] or "").strip()
+        if not org and parsed["sign_unit"]:
+            warnings.append("formal-digital 版式未显式传 --org，已临时借用落款单位作版头；正式红头通常须以“……文件”结尾，请显式传入 --org")
         if banner_text:
             blocks.append(
                 _p(_run(banner_text, FONT_TITLE, 72, color=RED_HEX), jc="center", line_twips=860, before=100, after=240)
@@ -1459,8 +1517,21 @@ def build_docx(
                 keep_next=True,
             )
         )
+        if parsed.get("subtitle"):
+            blocks.append(
+                _p(
+                    _run(parsed["subtitle"], FONT_H2, 32),
+                    jc="center",
+                    line_twips=520,
+                    before=40,
+                    after=0,
+                    keep_next=True,
+                )
+            )
         if profile == "ordinary" and effective_doc_no:
             blocks.append(_p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=80, keep_next=True))
+        if profile == "ordinary" and signer:
+            warnings.append("ordinary 版式不含红头签发人栏，传入的 --signer 未排入正文；正式上行红头请改用 formal-preprinted 或 formal-digital")
         blocks.append(_blank_p())
 
     # 3. Main Recipient
@@ -1798,7 +1869,7 @@ def build_docx(
             f'<w:pgSz w:w="{A4_W}" w:h="{A4_H}"/>'
             f'<w:pgMar w:top="{M_TOP}" w:right="{M_RIGHT}" w:bottom="{M_BOT}" w:left="{M_LEFT}" '
             f'w:header="{M_HEADER}" w:footer="{M_FOOTER}" w:gutter="0"/>'
-            '<w:docGrid w:type="lines" w:linePitch="560" w:charSpace="0"/>'
+            '<w:docGrid w:type="linesAndChars" w:linePitch="560" w:charSpace="-841"/>'
             "</w:sectPr>"
         )
 
@@ -1972,7 +2043,11 @@ def build_docx(
 
     verify_report = verify_docx(output_path, profile=profile, page_numbers=effective_pn)
     if not verify_report["zip_ok"]:
-        raise OSError(f"DOCX ZIP CRC 校验失败: {verify_report.get('error')}")
+        try:
+            output_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise OSError(f"DOCX 自检失败: {verify_report.get('error')}")
 
     docx_fmt_findings: list = []
     extracted = read_docx(output_path, scope="main-document", format_findings=docx_fmt_findings)
@@ -1984,6 +2059,10 @@ def build_docx(
         delivery_mode="draft-body",
     )
     lint_items.extend(docx_fmt_findings)
+    if parsed.get("title"):
+        title_lint = scan(str(output_path), parsed["title"], include_format=False, include_structure=False, delivery_mode="draft-body")
+        if any(it.label in {"delivery-explanation", "delivery-boilerplate", "delivery-metadata"} for it in title_lint):
+            warnings.append("首行疑似对话或交付外壳，已阻断成稿校验，请去掉开场白后再生成正式 Word 文档")
     lint_labels = [item.label for item in lint_items]
     blocking_lint_labels = [item.label for item in lint_items if item.severity == "high"]
     content_ok = len(blocking_lint_labels) == 0
@@ -2099,11 +2178,11 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
         raw = zf.read(name)
         if len(raw) > 20 * 1024 * 1024:
             raise ValueError(f"DOCX 部件实际大小超过限制: {name}")
-        head = raw[:8192].lower()
-        if b"<!doctype" in head or b"<!entity" in head:
+        raw_lower = raw.lower()
+        if b"<!doctype" in raw_lower or b"<!entity" in raw_lower:
             raise ValueError(f"DOCX XML 含不安全 DTD 声明: {name}")
         if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
-            decoded = raw[:16384].decode("utf-16", errors="ignore").lower()
+            decoded = raw.decode("utf-16", errors="ignore").lower()
             if "<!doctype" in decoded or "<!entity" in decoded:
                 raise ValueError(f"DOCX XML 含不安全 DTD 声明: {name}")
         return raw.decode("utf-8", errors="replace")
@@ -2175,8 +2254,24 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
         for sp in root_el.iter(_w("spacing"))
     )
 
-    checks.append(("a4-page-size", has_a4, "A4 (210mm×297mm)"))
-    checks.append(("gbt9704-margins", has_margins, "上37mm/下35mm/左28mm/右26mm"))
+    actual_sz = ""
+    actual_mar = ""
+    if sect_prs:
+        pgsz0 = sect_prs[0].find(_w("pgSz"))
+        if pgsz0 is not None:
+            w0, h0 = pgsz0.get(_w("w")) or "", pgsz0.get(_w("h")) or ""
+            if w0.isdigit() and h0.isdigit():
+                actual_sz = f"（实测 {int(w0) * 25.4 / 1440.0:.1f}mm×{int(h0) * 25.4 / 1440.0:.1f}mm）"
+        pgmar0 = sect_prs[0].find(_w("pgMar"))
+        if pgmar0 is not None:
+            mt, mb, ml, mr = (pgmar0.get(_w(k)) or "" for k in ("top", "bottom", "left", "right"))
+            if all(v.isdigit() for v in (mt, mb, ml, mr)):
+                actual_mar = (
+                    f"（实测上{int(mt) * 25.4 / 1440.0:.1f}mm/下{int(mb) * 25.4 / 1440.0:.1f}mm"
+                    f"/左{int(ml) * 25.4 / 1440.0:.1f}mm/右{int(mr) * 25.4 / 1440.0:.1f}mm）"
+                )
+    checks.append(("a4-page-size", has_a4, "A4 (210mm×297mm)" if has_a4 else f"A4 (210mm×297mm){actual_sz}"))
+    checks.append(("gbt9704-margins", has_margins, "上37mm/下35mm/左28mm/右26mm" if has_margins else f"上37mm/下35mm/左28mm/右26mm{actual_mar}"))
     checks.append(("body-font-fangsong", has_body_font, "正文三号仿宋_GB2312"))
     checks.append(("title-font-xiaobiaosong", has_title_font, "标题二号方正小标宋简体"))
     checks.append(("exact-28pt-line-spacing", has_28pt_spacing, "28磅固定行距"))
@@ -2377,13 +2472,35 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if v_res["ok"] else 1
         if not args.input or not args.output:
             raise ValueError("生成模式必须同时提供 --input 和 --output（核验既有文件请用 --verify <docx>）")
+        out_path = Path(args.output)
+        if out_path.suffix.lower() != ".docx":
+            raise ValueError(f"输出文件扩展名必须为 .docx: {out_path}")
+        if args.input != "-" and Path(args.input).resolve() == out_path.resolve():
+            raise ValueError("禁止原地覆盖输入文件，请将 --output 指向新的 .docx 路径")
         if args.input == "-":
-            raw = sys.stdin.read().lstrip("\ufeff")
+            if hasattr(sys.stdin, "buffer"):
+                try:
+                    raw = sys.stdin.buffer.read().decode("utf-8-sig")
+                except UnicodeDecodeError as exc:
+                    raise ValueError("标准输入包含非法 UTF-8 字节序列，请转换编码后重试") from exc
+            else:
+                raw = sys.stdin.read().lstrip("\ufeff")
+                if any(0xD800 <= ord(ch) <= 0xDFFF for ch in raw):
+                    raise ValueError("标准输入包含非法 UTF-8 字节序列，请转换编码后重试")
         else:
-            raw = Path(args.input).read_bytes().decode("utf-8-sig")
+            raw_bytes = Path(args.input).read_bytes()
+            raw = None
+            for enc in ("utf-8-sig", "utf-8", "gb18030"):
+                try:
+                    raw = raw_bytes.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            if raw is None:
+                raise ValueError(f"无法按 UTF-8 或 GB18030 解码输入文件: {args.input}")
         result = build_docx(
             raw,
-            Path(args.output),
+            out_path,
             profile=args.profile,
             title=args.title,
             org=args.org,
