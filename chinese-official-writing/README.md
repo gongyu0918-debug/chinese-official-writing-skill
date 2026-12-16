@@ -36,7 +36,7 @@
 日常写稿、改稿和常规排版已经够用；如果需要更专业的写稿、逻辑审校和正式排版能力，可了解同作者专业版：
 
 - **WorkBuddy**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) `chinese-official-writing-pro-workbuddy`，**6 元买断**，本地运行
-- **其他客户端**：[Pro 云端版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) `official-writing-pro`，**新设备免费试用**，按次或月卡，敏感材料建议用本地版
+- **OpenClaw / Claude Code / Codex / Cursor / Antigravity 等智能体**：[SkillHub Pro 云端版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) `official-writing-pro`，**新设备免费试用**，按次或月卡，敏感材料建议用本地版
 
 ## 版本与许可
 

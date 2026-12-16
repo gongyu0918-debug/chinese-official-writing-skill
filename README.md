@@ -23,14 +23,14 @@
 
 ## 专业版
 
-本项目持续以 MIT 协议开源维护、已有能力全部保留，日常写审与基础 Word 导出已够用。若需要更精确的多轮权责校准，以及更专业的套红头、多机关联合红头、复杂表格与附件排版、既有 Word 原样红笔修订批注和分页 PDF，因校准轮次更多、成本更高，可按需选用同作者专业版：
+本项目持续以 MIT 协议开源维护，日常写稿、审校和常规 Word 导出已经够用。如果需要更专业的写稿质量、更严密的逻辑审校和更完善的正式排版能力，因校对轮次更多、成本更高，可按需选用同作者专业版，排版效果见下图：
 
-| 客户端 | 版本 | 价格与运行方式 |
+| 智能体 | 版本 | 价格与运行方式 |
 | --- | --- | --- |
 | **WorkBuddy** | [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) · `chinese-official-writing-pro-workbuddy` | **6 元一次性买断**，无订阅，本地运行 |
-| **SkillHub / OpenClaw / Claude Code 等** | [Pro 云端版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) · `@user_f3d82da7/official-writing-pro` | **新设备免费试用**，按次或月卡；云端生成，敏感材料用本地版 |
+| **OpenClaw / Claude Code / Codex / Cursor / Antigravity 等** | [SkillHub Pro 云端版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) · `@user_f3d82da7/official-writing-pro` | **新设备免费试用**，按次或月卡；云端生成，敏感材料用本地版 |
 
-![专业版实拍：多机关联合红头、专业套红签报、既有 Word 原样红笔修订批注与复杂表格附件自动横排](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.7/demo-pro-capabilities-showcase.png)
+![专业版实拍：单机关正式红头、多机关联合红头、套红签报呈批单与复杂表格附件横排](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.7/demo-pro-capabilities-showcase.png)
 
 ---
 
