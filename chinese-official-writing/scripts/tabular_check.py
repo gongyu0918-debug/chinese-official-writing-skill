@@ -1334,10 +1334,12 @@ def advise_placement(table: dict[str, Any]) -> dict[str, Any]:
         rec = "inline_body"
         reason = f"共 {ncols} 列 × {n_entities} 行，符合正文嵌表范围（≤5列且≤15行）。"
 
-    # Check whether all numeric headers share one identical unit
+    # Check whether >=2 numeric headers share one identical unit
     hdr_units = [_header_unit(h) for h in headers if _header_unit(h)]
     if len(hdr_units) >= 2 and len(set(hdr_units)) == 1:
-        unit_strategy = f"全表计量单位一致（{hdr_units[0]}），可置于表右上角单列“单位：{hdr_units[0]}”。"
+        unit_strategy = f"全表多列计量单位一致（{hdr_units[0]}），可置于表右上角单列“单位：{hdr_units[0]}”。"
+    elif len(hdr_units) == 1:
+        unit_strategy = f"仅 1 个数值列带单位（{hdr_units[0]}），建议保留在对应列头括注（如“金额（{hdr_units[0]}）”），无需另在表顶单列“单位：{hdr_units[0]}”。"
     else:
         unit_strategy = "各列计量单位不同或无统一单位，建议在对应列头括注单位（如“金额（万元）”）。"
 

@@ -1,8 +1,8 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.3.8-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.8)
-[![ClawHub downloads: 14,164](https://img.shields.io/badge/ClawHub%20downloads-14%2C164-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 577,745](https://img.shields.io/badge/SkillHub%20downloads-577%2C745-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![Version](https://img.shields.io/badge/version-2.3.9-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.9)
+[![ClawHub downloads: 14,221](https://img.shields.io/badge/ClawHub%20downloads-14%2C221-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 580,694](https://img.shields.io/badge/SkillHub%20downloads-580%2C694-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 [![WorkBuddy installs: 9.1w](https://img.shields.io/badge/WorkBuddy%20installs-9.1w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -50,4 +50,4 @@
 
 ---
 
-**声明与许可**：本工具仅作起草与核稿辅助，正式发文前请自行完成事实、权责与保密审查。技能目录 `chinese-official-writing` · 当前版本 **2.3.8** · 1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) · [MIT License](LICENSE) · [Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)
+**声明与许可**：本工具仅作起草与核稿辅助，正式发文前请自行完成事实、权责与保密审查。技能目录 `chinese-official-writing` · 当前版本 **2.3.9** · 1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) · [MIT License](LICENSE) · [Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)

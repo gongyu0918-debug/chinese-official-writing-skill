@@ -112,7 +112,17 @@ def _is_md_table_sep(line: str) -> bool:
     )
 MD_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 TABLE_CAPTION_RE = re.compile(r"^(?:附?表\s*[\d一二三四五六七八九十]+|表[：:])")
-TABLE_UNIT_LINE_RE = re.compile(r"^单位[：:]\s*\S.{0,24}$")
+TABLE_UNNUMBERED_CAPTION_RE = re.compile(
+    r"^(?!附件|附表|注[：:]|备注[：:]|说明[：:]|[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）|\d+[\.．、])"
+    r"[^。！？；;：:，,\n]{3,38}(?:表|清单|台账|目录|一览|名册|明细)(?:[（(][^）)\n]{1,10}[）)])?$"
+)
+TABLE_UNIT_LINE_RE = re.compile(r"^[（(]?单位[：:]\s*[^。！？\n]{1,24}[）)]?$")
+
+
+def _is_table_caption_text(txt_s: str) -> bool:
+    return len(txt_s) <= 44 and bool(
+        TABLE_CAPTION_RE.match(txt_s) or TABLE_UNNUMBERED_CAPTION_RE.match(txt_s)
+    )
 TABLE_FOOTNOTE_RE = re.compile(r"^(?:注(?:\d+)?|备注)[：:]")
 _TBL_SEQ_HDR_RE = re.compile(r"^(?:序号|编号|项次|代码|年份|年度|期号|组别|批次)$")
 _TBL_SUMMARY_RE = re.compile(
@@ -1592,8 +1602,7 @@ def build_docx(
             is_tbl_caption = (
                 kind in {"body", "h2", "h3", "h4"}
                 and (next_is_table or next_is_unit_before_tbl)
-                and len(txt_s) <= 44
-                and bool(TABLE_CAPTION_RE.match(txt_s))
+                and _is_table_caption_text(txt_s)
             )
             is_tbl_unit = (
                 kind == "body"
@@ -1624,8 +1633,7 @@ def build_docx(
                 prev_was_cap = (
                     prev_item is not None
                     and prev_item[0] in {"body", "h2", "h3", "h4"}
-                    and len(str(prev_item[1]).strip()) <= 44
-                    and bool(TABLE_CAPTION_RE.match(str(prev_item[1]).strip()))
+                    and _is_table_caption_text(str(prev_item[1]).strip())
                 )
                 blocks.append(
                     _p(
