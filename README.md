@@ -37,11 +37,11 @@
 
 </details>
 
-## 专业版与支持
+## 专业版
 
-本项目持续以 MIT 协议开源维护，日常写稿、审校与常规 Word 导出已经够用。如对 12 套国标红头模板、复杂表格横排与双轮审校有更高要求，可按需了解同作者专业版：
+本项目持续以 MIT 协议开源维护，日常写稿、审校和常规 Word 导出已经够用。如果需要更专业的写稿质量、更严密的逻辑审校和更完善的正式排版能力，因校对轮次更多、成本更高，可按需选用同作者专业版：
 
-- **通用智能体云端版（OpenClaw / Claude Code / Codex / Cursor 等）**：完整功能介绍、实拍效果与安装见 [official-writing-pro-client](https://github.com/gongyu0918-debug/official-writing-pro-client)（亦可前往 [爱发电](https://afdian.com/a/gongwenpro) 赞助支持项目维护）
+- **通用智能体云端版（OpenClaw / Claude Code / Codex / Cursor 等）**：功能介绍、实拍效果与安装见 [official-writing-pro-client](https://github.com/gongyu0918-debug/official-writing-pro-client)（亦可前往 [爱发电](https://afdian.com/a/gongwenpro) 赞助支持开发）
 - **WorkBuddy 本地版**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)
 
 ## 使用反馈
