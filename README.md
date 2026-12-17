@@ -53,4 +53,4 @@
 
 ---
 
-**声明与许可**：本工具仅作起草与核稿辅助，正式发文前请自行完成事实、权责与保密审查。技能目录 `chinese-official-writing` · 当前版本 **2.3.10** · 1.x 归档见 [legacy/1.x](https://github.com/gongyu0918-debug/chinese-official-writing-skill/tree/legacy/1.x) · [MIT License](LICENSE) · [Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)
+**声明与许可**：本工具仅作起草与核稿辅助，正式发文前请自行完成事实、权责与保密审查。技能目录 `chinese-official-writing` · 当前版本 **2.3.10** · [MIT License](LICENSE)
