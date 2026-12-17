@@ -41,7 +41,7 @@
 
 本项目持续以 MIT 协议开源维护，日常写稿、审校和常规 Word 导出已经够用。如果对成稿质量、逻辑审校和正式公文格式有更严谨的要求，可按需选用同作者专业版：
 
-- **通用智能体云端版（OpenClaw / Claude Code / Codex / Cursor 等）**：功能介绍、实拍效果与安装见 [official-writing-pro-client](https://github.com/gongyu0918-debug/official-writing-pro-client)（亦可前往 [爱发电](https://afdian.com/a/gongwenpro) 赞助支持开发）
+- **通用 PaySkill（OpenClaw / Claude Code / Codex / Cursor 等）**：功能介绍、实拍效果与安装见 [official-writing-pro-client](https://github.com/gongyu0918-debug/official-writing-pro-client)（亦可前往 [爱发电](https://afdian.com/a/gongwenpro) 赞助支持开发）
 - **WorkBuddy 本地版**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)
 
 ## 使用反馈
