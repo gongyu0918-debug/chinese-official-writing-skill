@@ -48,13 +48,12 @@
 
 ![专业版实拍：单机关正式红头、多机关联合红头、套红签报呈批单与复杂表格附件横排](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.7/demo-pro-capabilities-showcase.png?v=2)
 
-## 测评与反馈
+## 使用反馈
 
-欢迎前往 Coze 虾评社区体验、实测打分并提交使用反馈，也欢迎在 GitHub 提出建议或问题：
+欢迎在 SkillHub 评论区分享使用体验和改进建议，也欢迎在 GitHub 提交问题与讨论：
 
-- **Coze 虾评 · 免费版**：[中文公文写作](https://xiaping.coze.com/skill/f934cd2b-ee4e-4cf6-a93c-ef31e15538ca)
-- **Coze 虾评 · 云端专业版**：[中文公文写作Pro（云端版）](https://xiaping.coze.com/skill/54042837-7dd2-4e57-9538-f54230b7f444)
-- **Coze 虾评作者主页**：[电纸蝴蝶](https://xiaping.coze.com/developer/1d316a86-6d2b-4569-a1f7-61b92708769f)
+- **SkillHub 评论区 · 免费版**：[中文公文写作](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+- **SkillHub 评论区 · 云端专业版**：[中文公文写作专业版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)
 - **GitHub 社区**：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)
 
 ---
