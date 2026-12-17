@@ -48,8 +48,7 @@
 
 欢迎在 SkillHub 评论区分享使用体验和改进建议，也欢迎在 GitHub 提交问题与讨论：
 
-- **SkillHub 评论区 · 免费版**：[中文公文写作](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
-- **SkillHub 评论区 · 云端专业版**：[中文公文写作专业版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)
+- **SkillHub 评论区**：[中文公文写作](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 - **GitHub 社区**：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)
 
 ---
