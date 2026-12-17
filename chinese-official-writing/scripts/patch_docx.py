@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 import difflib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -145,9 +146,32 @@ def _iter_paragraphs(body: ET.Element, *, part_prefix: str = "body") -> list[tup
                 cur_t = tbl_idx
                 tbl_idx += 1
                 r_idx = 0
-                for tr in child.findall(_w("tr")):
+
+                def _iter_table_rows(tbl_container: ET.Element) -> list[ET.Element]:
+                    out_rows: list[ET.Element] = []
+                    for tc_node in list(tbl_container):
+                        if tc_node.tag == _w("tr"):
+                            out_rows.append(tc_node)
+                        elif tc_node.tag == _w("sdt"):
+                            sc = tc_node.find(_w("sdtContent"))
+                            if sc is not None:
+                                out_rows.extend(_iter_table_rows(sc))
+                    return out_rows
+
+                def _iter_row_cells(row_container: ET.Element) -> list[ET.Element]:
+                    out_cells: list[ET.Element] = []
+                    for rc_node in list(row_container):
+                        if rc_node.tag == _w("tc"):
+                            out_cells.append(rc_node)
+                        elif rc_node.tag == _w("sdt"):
+                            sc = rc_node.find(_w("sdtContent"))
+                            if sc is not None:
+                                out_cells.extend(_iter_row_cells(sc))
+                    return out_cells
+
+                for tr in _iter_table_rows(child):
                     c_idx = 0
-                    for tc in tr.findall(_w("tc")):
+                    for tc in _iter_row_cells(tr):
                         walk_container(tc, f"{prefix}.table[{cur_t}].r[{r_idx}].c[{c_idx}]" if prefix != "body" else f"table[{cur_t}].r[{r_idx}].c[{c_idx}]")
                         c_idx += 1
                     r_idx += 1
@@ -201,7 +225,7 @@ def _explode_compound_runs(p: ET.Element) -> None:
             new_r = ET.Element(_w("r"))
             if rpr is not None:
                 new_r.append(copy.deepcopy(rpr))
-            new_r.append(copy.deepcopy(sub))
+            new_r.append(sub)
             p.insert(idx + offset_i, new_r)
 
 
@@ -229,6 +253,18 @@ ALLOWED_COMMENT_KEYS = frozenset({"anchor", "text", "author", "p_index", "occurr
 ALL_DOC_ID_TAGS = (
     "ins",
     "del",
+    "moveFrom",
+    "moveTo",
+    "moveFromRangeStart",
+    "moveFromRangeEnd",
+    "moveToRangeStart",
+    "moveToRangeEnd",
+    "cellIns",
+    "cellDel",
+    "cellMerge",
+    "tblGridChange",
+    "tblPrExChange",
+    "numberingChange",
     "bookmarkStart",
     "bookmarkEnd",
     "rPrChange",
@@ -239,8 +275,15 @@ ALL_DOC_ID_TAGS = (
     "sectPrChange",
     "commentRangeStart",
     "commentRangeEnd",
+    "commentReference",
     "comment",
 )
+NON_BREAKING_RUN_META_TAGS = frozenset({
+    "lastRenderedPageBreak",
+    "proofErr",
+    "permStart",
+    "permEnd",
+})
 
 
 def _collect_direct_text_chunks(container: ET.Element) -> list[tuple[int, str]]:
@@ -270,6 +313,8 @@ def _collect_direct_text_chunks(container: ET.Element) -> list[tuple[int, str]]:
                             cur_start = offset
                         cur_parts.append(txt)
                         offset += len(txt)
+                elif _local_tag(sub.tag) in NON_BREAKING_RUN_META_TAGS:
+                    continue
                 else:
                     # Non-text payload (<w:br>, <w:tab>, <w:drawing>, <w:fldChar>, etc.) breaks contiguity
                     _flush()
@@ -415,10 +460,11 @@ def _clone_rpr(run_el: ET.Element) -> ET.Element | None:
     return copy.deepcopy(rpr) if rpr is not None else None
 
 
-_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffe\uffff]")
+_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
 _DOCX_MAX_XML_PART_BYTES = 20 * 1024 * 1024
 _DOCX_MAX_PACKAGE_BYTES = 100 * 1024 * 1024
 _DOCX_MAX_COMPRESSION_RATIO = 100
+_DOCX_RATIO_FLOOR_BYTES = 512 * 1024
 _DOCX_MAX_HF_PARTS = 50
 
 
@@ -430,6 +476,11 @@ def _has_dtd_payload(raw: bytes) -> bool:
         decoded = raw.decode("utf-16", errors="ignore").lower()
         if "<!doctype" in decoded or "<!entity" in decoded:
             return True
+    elif b"\x00" in raw[:128]:
+        for enc in ("utf-16-le", "utf-16-be"):
+            decoded = raw[:65536].decode(enc, errors="ignore").lower()
+            if "<!doctype" in decoded or "<!entity" in decoded:
+                return True
     return False
 
 
@@ -437,14 +488,17 @@ def _safe_read_zip_member(zf: zipfile.ZipFile, name: str, total_budget: list[int
     info = zf.getinfo(name)
     if info.file_size > max_bytes:
         raise ValueError(f"DOCX 部件过大: {name}")
-    if info.compress_size > 0 and (info.file_size / info.compress_size) > _DOCX_MAX_COMPRESSION_RATIO:
+    if info.compress_size > 0 and info.file_size > _DOCX_RATIO_FLOOR_BYTES and (info.file_size / info.compress_size) > _DOCX_MAX_COMPRESSION_RATIO:
         raise ValueError(f"DOCX 部件压缩比异常: {name}")
-    total_budget[0] += info.file_size
-    if total_budget[0] > _DOCX_MAX_PACKAGE_BYTES:
-        raise ValueError("DOCX 累计解压体积超过安全上限")
-    raw = zf.read(name)
+    with zf.open(info, "r") as stream:
+        raw = stream.read(max_bytes + 1)
     if len(raw) > max_bytes:
         raise ValueError(f"DOCX 部件实际大小超过限制: {name}")
+    if info.compress_size > 0 and len(raw) > _DOCX_RATIO_FLOOR_BYTES and (len(raw) / info.compress_size) > _DOCX_MAX_COMPRESSION_RATIO:
+        raise ValueError(f"DOCX 部件压缩比异常: {name}")
+    total_budget[0] += len(raw)
+    if total_budget[0] > _DOCX_MAX_PACKAGE_BYTES:
+        raise ValueError("DOCX 累计解压体积超过安全上限")
     return raw
 
 
@@ -462,9 +516,23 @@ def _make_text_run(text: str, rpr: ET.Element | None, *, deleted: bool = False) 
     r = ET.Element(_w("r"))
     if rpr is not None:
         r.append(copy.deepcopy(rpr))
-    t = ET.SubElement(r, _w("delText" if deleted else "t"))
-    t.set(f"{{{XML_NS}}}space", "preserve")
-    t.text = _sanitize_xml_text(text)
+    clean = _sanitize_xml_text(text).replace("\r\n", "\n").replace("\r", "\n")
+    t_tag = _w("delText" if deleted else "t")
+    if "\n" not in clean and "\t" not in clean:
+        t = ET.SubElement(r, t_tag)
+        t.set(f"{{{XML_NS}}}space", "preserve")
+        t.text = clean
+        return r
+    parts = re.split(r"(\n|\t)", clean)
+    for part in parts:
+        if part == "\n":
+            ET.SubElement(r, _w("br"))
+        elif part == "\t":
+            ET.SubElement(r, _w("tab"))
+        elif part:
+            t = ET.SubElement(r, t_tag)
+            t.set(f"{{{XML_NS}}}space", "preserve")
+            t.text = part
     return r
 
 
@@ -746,7 +814,7 @@ def inspect_docx(docx_path: Path) -> dict:
 
 def _register_comments_content_type(ct_bytes: bytes) -> bytes:
     ET.register_namespace("", CT_NS)
-    root = ET.fromstring(ct_bytes)
+    root = _safe_parse_xml(ct_bytes, "[Content_Types].xml")
     for ov in root.findall(f"{{{CT_NS}}}Override"):
         if ov.get("PartName") == "/word/comments.xml":
             return ct_bytes
@@ -758,7 +826,7 @@ def _register_comments_content_type(ct_bytes: bytes) -> bytes:
 
 def _register_comments_relationship(rels_bytes: bytes) -> bytes:
     ET.register_namespace("", REL_NS)
-    root = ET.fromstring(rels_bytes)
+    root = _safe_parse_xml(rels_bytes, "word/_rels/document.xml.rels")
     max_num = 0
     for rel in root.findall(f"{{{REL_NS}}}Relationship"):
         if rel.get("Type") == COMMENTS_REL_TYPE or rel.get("Target") == "comments.xml":
@@ -777,9 +845,11 @@ def _register_comments_relationship(rels_bytes: bytes) -> bytes:
 def _build_or_append_comments_xml(existing_bytes: bytes | None, new_comments: list[tuple[int, str, str, str]]) -> bytes:
     ET.register_namespace("w", W_NS)
     ET.register_namespace("w15", W15_NS)
+    orig_xmlns: list[tuple[str, str]] = []
     if existing_bytes:
+        orig_xmlns = _extract_root_xmlns(existing_bytes)
         _register_namespaces_from_xml(existing_bytes)
-        root = ET.fromstring(existing_bytes)
+        root = _safe_parse_xml(existing_bytes, "word/comments.xml")
     else:
         root = ET.Element(_w("comments"))
 
@@ -794,7 +864,8 @@ def _build_or_append_comments_xml(existing_bytes: bytes | None, new_comments: li
             t = ET.SubElement(r, _w("t"))
             t.set(f"{{{XML_NS}}}space", "preserve")
             t.text = line
-    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    serialized = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    return _restore_missing_root_xmlns(serialized, orig_xmlns) if orig_xmlns else serialized
 
 
 def patch_docx(
@@ -807,7 +878,9 @@ def patch_docx(
     """Apply surgical replacements, Track Changes, and/or Comments while preserving all other DOCX parts."""
     if not input_path.is_file():
         raise FileNotFoundError(f"源文件不存在: {input_path}")
-    if input_path.resolve() == output_path.resolve():
+    if input_path.resolve() == output_path.resolve() or (
+        output_path.exists() and os.path.samefile(input_path, output_path)
+    ):
         raise ValueError("禁止原地覆盖原稿，请将 --output 指向新文件路径")
     if output_path.exists() and not overwrite:
         raise FileExistsError(f"目标文件已存在（如需覆盖请显式传 --overwrite）: {output_path}")
@@ -1412,14 +1485,10 @@ def patch_docx(
                                             cur_vis_start = v_pos
                                         cur_parts.append(txt)
                                         dir_offset += len(txt)
-                                elif _local_tag(rc.tag) in {
-                                    "commentReference",
-                                    "lastRenderedPageBreak",
-                                    "proofErr",
-                                    "permStart",
-                                    "permEnd",
-                                }:
-                                    # Non-visual run markers break local run contiguity without splitting visible prose flow
+                                elif _local_tag(rc.tag) in NON_BREAKING_RUN_META_TAGS:
+                                    # Layout/proofing hints (e.g. Word's <w:lastRenderedPageBreak/>) do not break prose contiguity
+                                    continue
+                                elif _local_tag(rc.tag) == "commentReference":
                                     _flush_sub()
                                 else:
                                     _flush_sub()
@@ -1699,6 +1768,12 @@ def patch_docx(
             entries["[Content_Types].xml"] = _register_comments_content_type(entries["[Content_Types].xml"])
         if "word/_rels/document.xml.rels" in entries:
             entries["word/_rels/document.xml.rels"] = _register_comments_relationship(entries["word/_rels/document.xml.rels"])
+        else:
+            minimal_rels = (
+                f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                f'<Relationships xmlns="{REL_NS}"/>'
+            ).encode("utf-8")
+            entries["word/_rels/document.xml.rels"] = _register_comments_relationship(minimal_rels)
 
     # 4. Build ZIP and self-verify CRC & XML well-formedness IN MEMORY before writing to disk
     buf = io.BytesIO()
@@ -1736,8 +1811,9 @@ def patch_docx(
 
 
 def main(argv: list[str] | None = None) -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inspect", help="只读检查既有 .docx，列出正文和表格中的全部非空段落及索引。")
     parser.add_argument("--input", help="源 .docx 模板或原稿路径。")

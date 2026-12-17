@@ -73,7 +73,11 @@ def _safe_read_zip_xml(zf: zipfile.ZipFile, name: str, total_budget: list[int]) 
 _BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _CHAT_NOISE_RE = re.compile(r"^(?:【[^】]{1,24}(?:群|记录|回复|转发|微信|钉钉)[^】]{0,16}】|收到回复.*|OK\s*)$", re.IGNORECASE)
 _CAPTION_RE = re.compile(r"^(?:附?表\s*[\d一二三四五六七八九十]+|表[：:])")
-_UNIT_LINE_RE = re.compile(r"^单位[：:]\s*(\S.{0,24})$")
+_UNNUMBERED_CAPTION_RE = re.compile(
+    r"^(?!附件|附表|注[：:]|备注[：:]|说明[：:]|[一二三四五六七八九十]+、|（[一二三四五六七八九十\d]+）|\(\d+\)|\d+[\.．、])"
+    r"[^。！？；;：:，,\n]{3,38}(?:表|清单|台账|目录|一览|名册|明细)(?:[（(][^）)\n]{1,10}[）)])?$"
+)
+_UNIT_LINE_RE = re.compile(r"^[（(]?[ \t]*单位[ \t]*[：:][ \t]*([^。！？\n]{1,24}?)[ \t]*[）)]?$")
 _FOOTNOTE_RE = re.compile(r"^(?:注(?:\d+)?|备注)[：:]")
 _HDR_PAREN_RE = re.compile(r"\(([^()]{1,12})\)")
 _HDR_UNIT_RE = re.compile(r"[（(](?:单位[：:]\s*)?([^）)]{1,14})[）)]")
@@ -683,6 +687,7 @@ def load_text_table(raw_text: str) -> dict[str, Any]:
     table_lines: list[str] = []
     mode: str | None = None  # "pipe" or "tsv"
 
+    csv_candidates: list[str] = []
     for ln in lines:
         s = ln.strip()
         if not s:
@@ -694,7 +699,12 @@ def load_text_table(raw_text: str) -> dict[str, Any]:
             if m_u:
                 unit = m_u.group(1).strip()
                 continue
-            if _CAPTION_RE.match(s) and "|" not in s and "\t" not in ln:
+            if (
+                (_CAPTION_RE.match(s) or (len(s) <= 44 and _UNNUMBERED_CAPTION_RE.match(s)))
+                and "|" not in s
+                and "\t" not in ln
+                and "," not in s
+            ):
                 caption = s
                 continue
         if "|" in s:
@@ -711,6 +721,32 @@ def load_text_table(raw_text: str) -> dict[str, Any]:
             continue
         if table_lines and _FOOTNOTE_RE.match(s):
             footnotes.append(s)
+            continue
+        if mode is None and not table_lines:
+            if _FOOTNOTE_RE.match(s) and csv_candidates:
+                footnotes.append(s)
+            elif "," in s:
+                csv_candidates.append(ln)
+
+    if not table_lines and len(csv_candidates) >= 2:
+        parsed_csv = [
+            [_BR_RE.sub("\n", c.strip()) for c in row]
+            for row in csv.reader(io.StringIO("\n".join(csv_candidates)))
+            if any(c.strip() for c in row)
+        ]
+        if len(parsed_csv) >= 2 and max(len(r) for r in parsed_csv) >= 2:
+            g_cap, g_unit, headers, body, g_fn = _extract_grid_meta_and_header(parsed_csv)
+            return {
+                "source_type": "csv-text",
+                "sheet": None,
+                "available_sheets": [],
+                "merged_cells": [],
+                "caption": caption or g_cap,
+                "unit": unit or g_unit,
+                "headers": headers,
+                "rows": body,
+                "footnotes": footnotes + g_fn,
+            }
 
     if not table_lines:
         return {
@@ -1334,12 +1370,42 @@ def advise_placement(table: dict[str, Any]) -> dict[str, Any]:
         rec = "inline_body"
         reason = f"共 {ncols} 列 × {n_entities} 行，符合正文嵌表范围（≤5列且≤15行）。"
 
-    # Check whether >=2 numeric headers share one identical unit
-    hdr_units = [_header_unit(h) for h in headers if _header_unit(h)]
-    if len(hdr_units) >= 2 and len(set(hdr_units)) == 1:
-        unit_strategy = f"全表多列计量单位一致（{hdr_units[0]}），可置于表右上角单列“单位：{hdr_units[0]}”。"
-    elif len(hdr_units) == 1:
-        unit_strategy = f"仅 1 个数值列带单位（{hdr_units[0]}），建议保留在对应列头括注（如“金额（{hdr_units[0]}）”），无需另在表顶单列“单位：{hdr_units[0]}”。"
+    # Check numeric columns only (ignore parenthetical remarks on text columns like "备注（不含税）")
+    tbl_unit = str(table.get("unit") or "").strip()
+    num_col_units: list[str] = []
+    num_col_count = 0
+    for c_i, h in enumerate(headers):
+        if _SEQ_HDR_RE.match(h.strip()) or (c_i == 0 and first_col_is_seq):
+            continue
+        vals = [
+            r[c_i].strip()
+            for r in data_rows
+            if c_i < len(r) and r[c_i].strip() and not _PLACEHOLDER_RE.fullmatch(r[c_i].strip()) and not _PENDING_RE.search(r[c_i].strip())
+        ]
+        parsed_vals = [_parse_number(v) for v in vals]
+        num_hits = [pv for pv in parsed_vals if pv is not None]
+        if not vals or len(num_hits) * 5 < len(vals) * 3:
+            continue
+        num_col_count += 1
+        hu = _header_unit(h)
+        if not hu:
+            cell_us = {pv[1] for pv in num_hits if pv[1]}
+            if len(cell_us) == 1:
+                hu = next(iter(cell_us))
+            elif tbl_unit and not _is_percentage_col(h, ""):
+                hu = tbl_unit
+        if hu:
+            num_col_units.append(hu)
+
+    if len(num_col_units) >= 2 and len(num_col_units) == num_col_count and len(set(num_col_units)) == 1:
+        u0 = num_col_units[0]
+        if tbl_unit and u0 == tbl_unit:
+            unit_strategy = f"全表多列计量单位一致（{u0}），已于表右上角单列“单位：{u0}”，列头与单元格无需重复标注。"
+        else:
+            unit_strategy = f"全表多列计量单位一致（{u0}），可置于表右上角单列“单位：{u0}”。"
+    elif len(num_col_units) == 1 and num_col_count <= 1:
+        u0 = num_col_units[0]
+        unit_strategy = f"仅 1 个数值列带单位（{u0}），建议保留在对应列头括注（如“金额（{u0}）”），无需另在表顶单列“单位：{u0}”。"
     else:
         unit_strategy = "各列计量单位不同或无统一单位，建议在对应列头括注单位（如“金额（万元）”）。"
 
@@ -1454,6 +1520,8 @@ def main(argv: list[str] | None = None) -> int:
                 table = load_text_table(raw_txt)
 
         if args.to_markdown:
+            if not table.get("headers"):
+                raise ValueError("未识别到有效表格（支持 Markdown 管道表、Tab 分隔表或 CSV）")
             print(to_markdown(table))
             return 0
 

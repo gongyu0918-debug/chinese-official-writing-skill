@@ -17,6 +17,7 @@ import posixpath
 import re
 import sys
 import zipfile
+import zlib
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Iterable
@@ -538,12 +539,12 @@ MARKUP_COMPATIBILITY_NAMESPACE = "{http://schemas.openxmlformats.org/markup-comp
 
 FORMAT_PATTERNS: list[PatternSpec] = [
     ("medium", "halfwidth-punctuation", r"[\u4e00-\u9fff][,;:!?][\u4e00-\u9fff]", "中文正文中通常改用全角标点。"),
-    ("medium", "mixed-brackets", r"（[^（）\n]{1,30}\)|\([^()\n]{1,30}）", "括号全半角混配，正式中文正文应统一使用全角括号“（）”。"),
+    ("medium", "mixed-brackets", r"（[^（）()\n]{1,30}\)|\([^（）()\n]{1,30}）", "括号全半角混配，正式中文正文应统一使用全角括号“（）”。"),
     ("medium", "non-hex-docno-brackets", r"[\u4e00-\u9fff]{1,6}\s*[\[(【（]20\d{2}[\])】）]\s*第?0?\d+号|〔20\d{2}〕(?:第\d+|0\d+)号", "发文字号年份应使用六角括号“〔〕”，序号不加“第”且不补零（如“××发〔2026〕5号”）。"),
     ("low", "ascii-ellipsis-dash", r"[\u4e00-\u9fff]\s*(?:\.{3,}|-{3,})\s*[\u4e00-\u9fff]", "中文正文中省略号应使用“……”，破折号应使用“——”，避免使用半角“...”或“---”。"),
     ("medium", "jiezhi-date-misuse", r"截止(?=(?:20\d{2}年|\d{1,2}月|\d{1,2}日|目前|当前|年底|月底|今日))", "“截止”后一般不直接接时间点；表截至某时点改用“截至”，或改为“××日截止”。"),
     ("medium", "jiezhi-redundancy", r"截至到", "“截至”已含“到”义，请改用“截至……”或“截止到……”。"),
-    ("medium", "approx-number-stack", r"(?:约|大约|近|将近|超过|不足|多达)[ \t]{0,2}[一二三四五六七八九十百千万亿\d]{1,16}(?:\.\d{1,4})?[ \t]{0,2}(?:(?:人次|个|项|名|人|家|户|件|次|处|台|套|年|月|日|天|小时|万|亿|万元|亿元|元|公里|平方米|吨|%|％)[ \t]{0,2})?(?:左右|上下(?!游|级|限|午|文|半|班|车|岗|船|楼|梯|台|山|坡|水|岸|道)|余(?!额|款|量|热|粮|地|缺|震|波|党|毒|生|力|隙|温|威|音|韵|暇|存|留))", "概数词“约/近/超过”与“左右/上下/余”不宜叠用（如忌“约100万元左右”），请保留其一。"),
+    ("medium", "approx-number-stack", r"(?:(?<![节签预履违])约|大约|近|将近|超过|不足|多达)[ \t]{0,2}[一二三四五六七八九十百千万亿\d]{1,16}(?:\.\d{1,4})?[ \t]{0,2}(?:(?:人次|个|项|名|人|家|户|件|次|处|台|套|年|月|日|天|小时|万|亿|万元|亿元|元|公里|平方米|吨|%|％)[ \t]{0,2})?(?:左右|上下(?!游|级|限|午|文|半|班|车|岗|船|楼|梯|台|山|坡|水|岸|道)|余(?!额|款|量|热|粮|地|缺|震|波|党|毒|生|力|隙|温|威|音|韵|暇|存|留))", "概数词“约/近/超过”与“左右/上下/余”不宜叠用（如忌“约100万元左右”），请保留其一。"),
     ("medium", "multiple-decrease", r"(?:减少|下降|降低|缩减|压缩|回落|减幅|降幅)(?:了|达|超|约|近)?[ \t]{0,2}[一二三四五六七八九十\d]{1,12}(?:\.\d{1,4})?[ \t]{0,2}倍", "公文中倍数只能用于增加，下降或减少应改用百分数或分数（如“下降50%”或“减半”）。"),
     ("low", "reversed-doc-citation", r"[\u4e00-\u9fff]{1,8}〔\d{4}〕\d{1,6}号[）)]?[ \t]{0,2}《[^》\n]{2,40}》", "正式公文援引文件通常先引标题全称再括注发文字号（如“《……》（××〔2026〕×号）”）。"),
     ("medium", "confusable-bushu", r"布署", "公文规范用词为“部署”，请将“布署”改为“部署”。"),
@@ -729,6 +730,37 @@ def run_is_hidden(run: ElementTree.Element) -> bool:
     return hidden is not None and hidden.get(f"{namespace}val", "true").lower() not in {"0", "false", "off"}
 
 
+def _safe_read_docx_part(
+    zf: zipfile.ZipFile,
+    name: str,
+    total_budget: list[int] | None,
+    *,
+    label: str = "DOCX 部件",
+) -> bytes:
+    """Bounded streaming read of a DOCX ZIP member, immune to spoofed Central Directory sizes."""
+    info = zf.getinfo(name)
+    if info.file_size > DOCX_MAX_PART_BYTES or (
+        info.compress_size and info.file_size / info.compress_size > DOCX_MAX_COMPRESSION_RATIO
+    ):
+        raise InputReadError(f"{label}过大或压缩比异常: {name}")
+    try:
+        with zf.open(info, "r") as stream:
+            raw = stream.read(DOCX_MAX_PART_BYTES + 1)
+    except (zipfile.BadZipFile, zlib.error, RuntimeError, EOFError, OSError) as exc:
+        raise InputReadError(f"{label}解压损坏或受加密保护: {name}") from exc
+    if len(raw) > DOCX_MAX_PART_BYTES:
+        raise InputReadError(f"{label}实际大小超过限制: {name}")
+    if info.compress_size and len(raw) / info.compress_size > DOCX_MAX_COMPRESSION_RATIO:
+        raise InputReadError(f"{label}压缩比异常: {name}")
+    if total_budget is not None:
+        total_budget[0] += len(raw)
+        if total_budget[0] > DOCX_MAX_TOTAL_BYTES:
+            raise InputReadError(f"{label}解压总量超过上限: {name}")
+    if dtd_payload_present(raw):
+        raise InputReadError(f"{label}含不安全 DTD 声明，拒绝解析: {name}")
+    return raw
+
+
 def _resolve_docx_rel_parts(zf: zipfile.ZipFile, part_names: set[str]) -> dict[str, list[str]]:
     """Discover DOCX story parts (comments/header/footer/footnotes/endnotes) from OOXML relationships plus default names."""
     buckets: dict[str, list[str]] = {
@@ -757,17 +789,9 @@ def _resolve_docx_rel_parts(zf: zipfile.ZipFile, part_names: set[str]) -> dict[s
     rel_files = priority_rels + [n for n in rel_files if n not in priority_rels]
     if len(rel_files) > 200:
         raise InputReadError(f"DOCX 关系部件数量超过安全上限（>200），拒绝静默截断跳过: {len(rel_files)}")
+    rel_budget = [0]
     for rel_name in rel_files:
-        info = zf.getinfo(rel_name)
-        if info.file_size > DOCX_MAX_PART_BYTES or (
-            info.compress_size and info.file_size / info.compress_size > DOCX_MAX_COMPRESSION_RATIO
-        ):
-            raise InputReadError(f"DOCX 关系部件过大或压缩比异常，拒绝静默跳过: {rel_name}")
-        raw = zf.read(rel_name)
-        if len(raw) > DOCX_MAX_PART_BYTES:
-            raise InputReadError(f"DOCX 关系部件实际大小超过限制: {rel_name}")
-        if dtd_payload_present(raw):
-            raise InputReadError(f"DOCX 关系部件含不安全 DTD 声明，拒绝解析: {rel_name}")
+        raw = _safe_read_docx_part(zf, rel_name, rel_budget, label="DOCX 关系部件")
         try:
             rel_root = ElementTree.fromstring(raw)
         except ElementTree.ParseError as exc:
@@ -843,21 +867,11 @@ def read_docx(
                 xml_names.extend(rel_parts["comments"])
             elif count_residue and rel_parts["comments"]:
                 xml_names.extend(rel_parts["comments"])
+            total_budget = [0]
             for name in dict.fromkeys(xml_names):
                 if name not in part_names:
                     continue
-                info = zf.getinfo(name)
-                if info.file_size > DOCX_MAX_PART_BYTES or (
-                    info.compress_size
-                    and info.file_size / info.compress_size > DOCX_MAX_COMPRESSION_RATIO
-                ):
-                    raise InputReadError(f"DOCX 部件过大或压缩比异常: {name}")
-                total_bytes += info.file_size
-                if total_bytes > DOCX_MAX_TOTAL_BYTES:
-                    raise InputReadError("DOCX 解压总量超过上限")
-                data = zf.read(name)
-                if dtd_payload_present(data):
-                    raise InputReadError(f"DOCX 部件含 DTD，拒绝解析: {name}")
+                data = _safe_read_docx_part(zf, name, total_budget, label="DOCX 部件")
                 root = ElementTree.fromstring(data)
                 if format_findings is not None and name == "word/document.xml":
                     format_findings.extend(_scan_docx_tables_from_root(root, str(path)))
@@ -872,11 +886,22 @@ def read_docx(
                 run_number = 0
                 hidden_run_children: set[ElementTree.Element] = set()
                 in_table_cell_elems: set[ElementTree.Element] = set()
+                gongwen_title_br_elems: set[ElementTree.Element] = set()
                 if name == "word/document.xml":
                     for tbl_elem in root.iter():
                         if tbl_elem.tag.rsplit("}", 1)[-1] == "tbl":
                             for sub in tbl_elem.iter():
                                 in_table_cell_elems.add(sub)
+                    for p_elem in root.iter():
+                        if p_elem.tag.rsplit("}", 1)[-1] != "p":
+                            continue
+                        p_ns = p_elem.tag.rsplit("}", 1)[0] + "}" if "}" in p_elem.tag else ""
+                        ppr = p_elem.find(f"{p_ns}pPr")
+                        pstyle = ppr.find(f"{p_ns}pStyle") if ppr is not None else None
+                        if pstyle is not None and pstyle.get(f"{p_ns}val") == "GongwenTitle":
+                            for sub in p_elem.iter():
+                                if sub.tag.rsplit("}", 1)[-1] == "br":
+                                    gongwen_title_br_elems.add(sub)
                 for elem in docx_content_elements(root):
                     tag = elem.tag.rsplit("}", 1)[-1]
                     namespace = elem.tag.rsplit("}", 1)[0] + "}" if "}" in elem.tag else ""
@@ -906,6 +931,8 @@ def read_docx(
                     elif tag == "br":
                         if skip_hidden and elem in hidden_run_children:
                             continue
+                        if elem in gongwen_title_br_elems:
+                            continue
                         pieces.append("\n")
                         line_number += 1
                     elif tag == "tr":
@@ -927,7 +954,7 @@ def read_docx(
                         if skip_hidden and elem in hidden_run_children:
                             continue
                         pieces.append("\t")
-    except zipfile.BadZipFile as exc:
+    except (zipfile.BadZipFile, zlib.error, RuntimeError, EOFError) as exc:
         raise InputReadError(f"文件损坏或不是有效 DOCX: {path}") from exc
     except ElementTree.ParseError as exc:
         raise InputReadError(f"DOCX 内部 XML 无法解析: {path}") from exc
@@ -966,7 +993,7 @@ def scan_docx_public_aux_parts(
         cleaned = raw_text.strip()
         if not cleaned:
             return
-        part_source = prepare_scan_source(cleaned, "generic")
+        part_source = prepare_scan_source(cleaned, "draft-body")
         for hit in public_release_leak_findings(str(path), part_source):
             dedup_key = (hit.label, hit.match)
             if dedup_key in seen_aux:
@@ -1053,25 +1080,12 @@ def scan_docx_public_aux_parts(
                 aux_parts.append((prop_name, prop_zh))
 
             parsed_cache: dict[str, ElementTree.Element] = {}
-            total_aux_bytes = 0
+            total_aux_budget = [0]
 
             def _read_xml_part(part_name: str) -> ElementTree.Element:
-                nonlocal total_aux_bytes
                 if part_name in parsed_cache:
                     return parsed_cache[part_name]
-                info = zf.getinfo(part_name)
-                if info.file_size > DOCX_MAX_PART_BYTES or (
-                    info.compress_size and info.file_size / info.compress_size > DOCX_MAX_COMPRESSION_RATIO
-                ):
-                    raise InputReadError(f"DOCX 辅助部件过大或压缩比异常，无法完成公开脱敏核查: {part_name}")
-                if total_aux_bytes + info.file_size > DOCX_MAX_TOTAL_BYTES:
-                    raise InputReadError(f"DOCX 辅助部件累计解压体积超过安全上限，无法完成公开脱敏核查: {part_name}")
-                total_aux_bytes += info.file_size
-                data = zf.read(part_name)
-                if len(data) > DOCX_MAX_PART_BYTES:
-                    raise InputReadError(f"DOCX 辅助部件实际大小超过限制，无法完成公开脱敏核查: {part_name}")
-                if dtd_payload_present(data):
-                    raise InputReadError(f"DOCX 辅助部件含不安全 DTD 声明，拒绝解析: {part_name}")
+                data = _safe_read_docx_part(zf, part_name, total_aux_budget, label="DOCX 辅助部件")
                 try:
                     parsed_cache[part_name] = ElementTree.fromstring(data)
                 except ElementTree.ParseError as exc:
@@ -1079,11 +1093,11 @@ def scan_docx_public_aux_parts(
                 return parsed_cache[part_name]
 
             # 1. Scan auxiliary XML parts (comments / notes / headers / footers / docProps — relationship-aware, no fixed filename lock-in)
-            seen_aux: set[str] = set()
+            seen_part_names: set[str] = set()
             for name, label_zh in aux_parts:
-                if name in seen_aux:
+                if name in seen_part_names:
                     continue
-                seen_aux.add(name)
+                seen_part_names.add(name)
                 root = _read_xml_part(name)
                 part_pieces: list[str] = []
                 if name.startswith("docProps/"):
@@ -1135,7 +1149,7 @@ def scan_docx_public_aux_parts(
                             author_vals.append(attr_v.strip())
                 if author_vals:
                     _scan_labeled_text("\n".join(dict.fromkeys(author_vals)) + "\n", "批注/修订作者", Path(name).name)
-    except (zipfile.BadZipFile, OSError) as exc:
+    except (zipfile.BadZipFile, zlib.error, RuntimeError, EOFError, OSError) as exc:
         raise InputReadError(f"无法读取 DOCX 辅助部件进行公开脱敏核查: {path}") from exc
     return findings
 
@@ -1519,8 +1533,8 @@ def external_note_heading(line: str) -> re.Match[str] | None:
     )
     wrapped_standard_note_start = re.compile(
         heading_prefix
-        + r"(?P<emphasis>\*{1,3}|_{1,3})文后提示(?P=emphasis)"
-        r"(?:[ \t]{0,4}[）)】\]])?[ \t]{0,4}[：:]?$"
+        + r"(?P<emphasis>\*{1,3}|_{1,3})文后提示[：:]?(?P=emphasis)"
+        r"(?:[ \t]{0,4}[）)】\]])?(?:[ \t]{0,4}[：:]|$)"
     )
     hit = (
         explicit_note_start.search(stripped)
@@ -3232,6 +3246,11 @@ def chinese_numeral_to_int(text: str) -> int | None:
     return total if total > 0 else None
 
 
+_NON_HEADING_ENUM_PREFIX_RE = re.compile(
+    r"^\s*(?:一、二(?:季度|月份|年级|批次|阶段|期|等奖|类)|1、2(?:月份|季度))"
+)
+
+
 def numbering_sequence_findings(path_label: str, lines: list[str]) -> list[Finding]:
     """检测一级标题（一、）、二级标题（（一））、三级序号（1.）、条款（第一条）及章节（第一章）的跳号或重号。"""
 
@@ -3250,6 +3269,8 @@ def numbering_sequence_findings(path_label: str, lines: list[str]) -> list[Findi
     ):
         prev_num: int | None = None
         for idx, line in enumerate(lines):
+            if pattern is heading_re and _NON_HEADING_ENUM_PREFIX_RE.match(line):
+                continue
             m = pattern.match(line)
             if not m:
                 continue
@@ -3342,7 +3363,10 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
 
     findings: list[Finding] = []
     lines = source.lines_to_scan
-    # 1. 标题语意重复（仅查首个非空行，同时记录题名供文种错配核对）
+    # 1. 标题语意重复（仅查首个非空行；自动拼接外部 Word 梯形断行形成的两行主标题）
+    _title_genre_tail_re = re.compile(
+        r"(?:通知|请示|报告|意见|批复|通报|决定|决议|办法|方案|通告|公告|公示|纪要|函|说明|预案|细则|规程|规定|启事|启示|初报|续报|终报)(?:[（(][^）)]{1,8}[）)])?$"
+    )
     first_title = ""
     title_idx = -1
     for idx, line in enumerate(lines):
@@ -3351,6 +3375,17 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
             continue
         first_title = s
         title_idx = idx
+        if not _title_genre_tail_re.search(s) and not s.endswith(("。", "！", "？", "：", ":", "；")) and idx + 1 < len(lines):
+            nxt = lines[idx + 1].strip()
+            if (
+                nxt
+                and len(nxt) <= 22
+                and not re.search(r"[。！？!?；;：:,，|]", nxt)
+                and not re.match(r"^(?:[一二三四五六七八九十]+、|第[一二三四五六七八九十百]+[章节条])", nxt)
+                and _title_genre_tail_re.search(nxt)
+            ):
+                first_title = s + nxt
+                s = first_title
         if len(s) <= 64 and re.search(
             r"关于(?:请求(?:批准)?|请示)[^。\n]{0,60}的请示$|关于(?:上报|呈报)[^。\n]{0,60}的报告$|关于[^。\n]{0,60}的报告的请示$|的(通知|请示|报告|意见|决定|函|批复|通报)的\1$",
             s,
@@ -3455,6 +3490,8 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
     bad_marker_re = re.compile(r"^\s*(?:\d+、\S|[一二三四五六七八九十]+\.\s*[\u4e00-\u9fff]|（[一二三四五六七八九十]+）、)")
     standalone_h1_period_re = re.compile(r"^\s*[一二三四五六七八九十]+、[^。！？；;\n]{2,26}。\s*$")
     for idx, line in enumerate(lines):
+        if _NON_HEADING_ENUM_PREFIX_RE.match(line):
+            continue
         if bad_marker_re.match(line):
             findings.append(
                 Finding(
@@ -3894,7 +3931,7 @@ def arithmetic_deadline_and_authority_findings(path_label: str, source: ScanSour
         r"|(?:原任职?|此前|先前|之前)?试用期(?:已满|满|期满|考核合格|结束|届满)"
     )
     enterprise_only_re = re.compile(r"(?:集团|公司|有限公司|股份|企业|厂|矿|银行|分行|支行)")
-    party_gov_organ_re = re.compile(r"(?:市委|省委|区委|县委|党委|党组|人民政府|市政府|省政府|区政府|县政府|组织部|人事处|机关|厅|局|委|办)")
+    party_gov_organ_re = re.compile(r"(?:市委|省委|区委|县委|党委|党组|人民政府|市政府|省政府|区政府|县政府|组织部|人事处|机关|厅|局|委|办公厅|办公室|市委办|市政府办|区委办|区政府办|县委办|县政府办|党办|政办)")
     is_enterprise_internal_doc = bool(enterprise_only_re.search(full_text[:300])) and not bool(
         party_gov_organ_re.search(full_text[:300])
     )
@@ -3949,15 +3986,24 @@ def arithmetic_deadline_and_authority_findings(path_label: str, source: ScanSour
             sub_m = re.search(r"(?:[，,：:]\s*其中|中[，,：:])([^。！？；;\n]{4,160})", tail)
             if not sub_m:
                 continue
-            breakdown = re.split(r"[，,]\s*(?:已(?:完成|整改|办结|销号|完工|建成|解决|投运|处置)|目前|另有|其余)", sub_m.group(1), maxsplit=1)[0]
+            raw_sub = sub_m.group(1)
+            split_parts = re.split(
+                r"[，,]\s*(?:已(?:完成|整改|办结|销号|完工|建成|解决|投运|处置)|目前|另有|其余|(?:[两三四五六七八九十\d]+项|上述|以上)?(?:合计|共计))",
+                raw_sub,
+                maxsplit=1,
+            )
+            was_truncated = len(split_parts) > 1
+            breakdown = split_parts[0]
             if partial_guard_re.search(breakdown) or "其中" in breakdown:
                 continue
+            # 剔除括号内二级子项细分（如“财政资金600万元（省级补助400万元、市级配套200万元）”），避免父子项重复累加
+            breakdown_flat = re.sub(r"[（(][^（）()\n]{1,48}[）)]", "", breakdown)
             currency_units = ("亿元", "万元", "元")
             if total_unit in currency_units:
                 tot_norm, _, tot_scale = _normalize_table_unit_val(total_val, total_unit)
                 conv_vals = [
                     _normalize_table_unit_val(float(v), u)[0]
-                    for v, u in qty_item_re.findall(breakdown)
+                    for v, u in qty_item_re.findall(breakdown_flat)
                     if u in currency_units
                 ]
                 if len(conv_vals) < 2:
@@ -3966,13 +4012,13 @@ def arithmetic_deadline_and_authority_findings(path_label: str, source: ScanSour
                 subtotal = subtotal_norm / tot_scale
                 tol = max(0.05, 0.005 * total_val)
             else:
-                same_unit_vals = [float(v) for v, u in qty_item_re.findall(breakdown) if u == total_unit]
+                same_unit_vals = [float(v) for v, u in qty_item_re.findall(breakdown_flat) if u == total_unit]
                 if len(same_unit_vals) < 2:
                     continue
                 subtotal = sum(same_unit_vals)
                 tol = max(0.05, 0.005 * total_val)
-            # 仅显式穷尽表述（分别/构成/其余/全部为等）才检查 subtotal < total_val；非穷尽列举仅拦 subtotal > total_val
-            is_exhaustive = bool(re.search(r"(?:分别|具体为|其余|剩余|构成|共分|分为|全部为|依次为)", breakdown))
+            # 仅显式穷尽表述（分别/构成/其余/全部为等）且未被截断“其余/另有”子句时才检查 subtotal < total_val
+            is_exhaustive = (not was_truncated) and bool(re.search(r"(?:分别|具体为|其余|剩余|构成|共分|分为|全部为|依次为)", breakdown_flat))
             if subtotal > total_val + tol or (is_exhaustive and subtotal < total_val - tol):
                 findings.append(
                     Finding(
@@ -4043,6 +4089,7 @@ def arithmetic_deadline_and_authority_findings(path_label: str, source: ScanSour
             m_lead = lead_base_split_re.match(prefix.strip())
             if m_lead:
                 prefix = prefix.strip()[m_lead.end() :]
+            prefix_flat = re.sub(r"[（(][^（）()\n]{1,48}[）)]", "", prefix)
             total_val = float(m.group(2))
             total_unit = m.group(3)
             # 同义量词归一（人/名视作同单位）；金额支持万元/元混合归一
@@ -4050,12 +4097,12 @@ def arithmetic_deadline_and_authority_findings(path_label: str, source: ScanSour
                 _, _, tot_scale = _normalize_table_unit_val(total_val, total_unit)
                 items = [
                     _normalize_table_unit_val(float(v), u)[0] / tot_scale
-                    for v, u in qty_item_re.findall(prefix)
+                    for v, u in qty_item_re.findall(prefix_flat)
                     if u in ("亿元", "万元", "元")
                 ]
             else:
                 compat = {"人", "名"} if total_unit in ("人", "名") else {total_unit}
-                items = [float(v) for v, u in qty_item_re.findall(prefix) if u in compat]
+                items = [float(v) for v, u in qty_item_re.findall(prefix_flat) if u in compat]
             if len(items) >= 2:
                 subtotal = sum(items)
                 tol = max(0.05, 0.005 * total_val)
@@ -4075,8 +4122,11 @@ def arithmetic_deadline_and_authority_findings(path_label: str, source: ScanSour
         if signoff_date is not None:
             _completed_task_re = re.compile(r"已完成|已办结|已报送|已销号|已通过|已验收|已竣工|已落实|已归档|已按期")
             is_table_row = masked.lstrip().startswith("|") or ("\t" in masked)
+            prev_deadline_ref_re = re.compile(r"(?:按照|根据|依|按)?(?:此前|原定)(?:通知|文件|要求|安排|计划)?[^。！？；;\n]{0,16}$")
             for m in future_deadline_re.finditer(masked):
                 if past_tense_guard_re.search(m.group(0)):
+                    continue
+                if prev_deadline_ref_re.search(masked[max(0, m.start() - 28) : m.start()]):
                     continue
                 if is_table_row:
                     if _completed_task_re.search(masked):
@@ -4197,8 +4247,14 @@ def arithmetic_deadline_and_authority_findings(path_label: str, source: ScanSour
                     )
                 )
 
-        # 5. 非市场监管部门规范性文件擅设吊销营业执照
-        if is_non_amr_doc and "吊销" in masked and "营业执照" in masked and not amr_or_law_re.search(masked):
+        # 5. 非市场监管部门规范性文件擅设吊销营业执照（依法援引上位法律/行政法规不误拦）
+        if (
+            is_non_amr_doc
+            and "吊销" in masked
+            and "营业执照" in masked
+            and not amr_or_law_re.search(masked)
+            and not re.search(r"(?:依照|依据|按照)《[^》\n]{2,32}(?:法|条例|规定)》", line)
+        ):
             m_ov = re.search(r"[^。！？；;\n]{0,24}吊销(?:其)?营业执照", masked)
             findings.append(
                 Finding(
@@ -4211,8 +4267,11 @@ def arithmetic_deadline_and_authority_findings(path_label: str, source: ScanSour
                 )
             )
 
-        # 6. 同段状态自相矛盾
-        if not re.search(r"除[^。；\n]{0,20}(?:外|以外)", masked):
+        # 6. 同段状态自相矛盾（排除分期/跨期显式对照，如“一期已竣工，二期预计开工”）
+        if not re.search(
+            r"除[^。；\n]{0,20}(?:外|以外)|一期[^。\n]{0,20}二期|上季度[^。\n]{0,30}本季度|首批[^。\n]{0,20}二批|前阶段[^。\n]{0,20}现阶段|同时[，,]?(?:本季度|新发现|新增)",
+            masked,
+        ):
             m_pend = pending_cue_re.search(masked)
             m_done = all_done_re.search(masked)
             if m_pend and m_done:
@@ -4271,7 +4330,7 @@ _TABLE_NON_ADDITIVE_HDR_RE = re.compile(
     r"强度|密度|PUE|单位(?:面积|能耗|成本|造价)|标准|得分|评分|分值|指数|系数|排名|名次|等级|"
     r"电话|手机号|备注|说明|负责人|型号|规格|来源|状态|进度)"
 )
-_TABLE_UNIT_LINE_RE = re.compile(r"^\s*单位[：:]\s*(\S.{0,24})\s*$")
+_TABLE_UNIT_LINE_RE = re.compile(r"^\s*[（(]?单位[：:]\s*([^。！？\n]{1,24}?)[）)]?\s*$")
 _TABLE_PARENT_TIER_RE = re.compile(r"^[一二三四五六七八九十]+、")
 _TABLE_CHILD_TIER_RE = re.compile(r"^(?:\d+[.、]|（[一二三四五六七八九十]+）|\(\d+\))")
 _TABLE_QTY_HDR_RE = re.compile(r"(?:^数量$|数量[（(]|采购数量|拟购数量|件数|台数|套数|人数|购置数量)")
@@ -4370,8 +4429,17 @@ def _audit_table_rows(
     if ncols < 2 or len(rows) < 1:
         return findings
 
-    header_units = [_extract_table_header_unit(h) for h in clean_headers]
     table_unit_non_additive = bool(table_unit and ("/" in table_unit or "／" in table_unit or table_unit.startswith("每")))
+    tbl_fallback_unit = ""
+    if table_unit and not table_unit_non_additive:
+        m_tu = _TABLE_HDR_UNIT_RE.search(f"（{table_unit}）")
+        if m_tu:
+            tbl_fallback_unit = m_tu.group(1)
+    header_units = [
+        _extract_table_header_unit(h)
+        or (tbl_fallback_unit if (tbl_fallback_unit and not _TABLE_NON_ADDITIVE_HDR_RE.search(h)) else "")
+        for h in clean_headers
+    ]
 
     # A. 纵向列汇总核验（小计 / 合计 / 总计）
     detail_since_subtotal: list[list[str]] = []
@@ -4650,7 +4718,7 @@ def _scan_docx_tables_from_root(root: ElementTree.Element, path_label: str) -> l
                     gs = tc_pr.find(f"{ns}gridSpan")
                     if gs is not None:
                         val = gs.get(f"{ns}val") or ""
-                        if val.isdigit() and int(val) >= 1:
+                        if val.isascii() and val.isdigit() and 1 <= int(val) <= 256:
                             span = int(val)
                 row_texts.append(_docx_cell_visible_text(tc))
                 row_spans.append(span)
@@ -4672,7 +4740,7 @@ def _scan_docx_tables_from_root(root: ElementTree.Element, path_label: str) -> l
             for c_i, (txt, sp) in enumerate(zip(r_texts, r_spans)):
                 expanded.append(txt)
                 if sp > 1:
-                    if c_i == 0 and _TABLE_SUMMARY_LABEL_RE.match(_clean_table_cell(txt)):
+                    if c_i == 0 and sp <= ncols and _TABLE_SUMMARY_LABEL_RE.match(_clean_table_cell(txt)):
                         expanded.extend([""] * (sp - 1))
                     else:
                         invalid_merge = True
@@ -4695,18 +4763,9 @@ def scan_docx_tables(path: Path, *, path_label: str | None = None) -> list[Findi
         with zipfile.ZipFile(path, "r") as zf:
             if "word/document.xml" not in set(zf.namelist()):
                 return []
-            info = zf.getinfo("word/document.xml")
-            if info.file_size > DOCX_MAX_PART_BYTES or (
-                info.compress_size and info.file_size / info.compress_size > DOCX_MAX_COMPRESSION_RATIO
-            ):
-                raise InputReadError("DOCX 部件过大或压缩比异常: word/document.xml")
-            data = zf.read("word/document.xml")
-            if len(data) > DOCX_MAX_PART_BYTES:
-                raise InputReadError("DOCX 部件过大: word/document.xml")
-            if dtd_payload_present(data):
-                raise InputReadError("DOCX 部件含 DTD，拒绝解析: word/document.xml")
+            data = _safe_read_docx_part(zf, "word/document.xml", None, label="DOCX 表格主文档")
             root = ElementTree.fromstring(data)
-    except (zipfile.BadZipFile, ElementTree.ParseError, OSError) as exc:
+    except (zipfile.BadZipFile, zlib.error, RuntimeError, EOFError, ElementTree.ParseError, OSError) as exc:
         raise InputReadError(f"无法解析 DOCX 表格: {path}") from exc
     return _scan_docx_tables_from_root(root, label)
 
@@ -5059,15 +5118,36 @@ def cross_paragraph_data_conflict_findings(path_label: str, source: ScanSource) 
                 while cur < len(lines) and "|" in lines[cur] and not _is_md_table_sep(lines[cur]):
                     t_rows.append((cur + 1, _split_md_pipe_row(lines[cur])))
                     cur += 1
-                md_tables.append((hdrs, t_rows))
+                tbl_unit_cp = ""
+                look_b = 0
+                for prev_i in range(t_idx - 1, max(-1, t_idx - 5), -1):
+                    prev_s = lines[prev_i].strip()
+                    if not prev_s:
+                        continue
+                    look_b += 1
+                    m_tu_cp = _TABLE_UNIT_LINE_RE.match(prev_s)
+                    if m_tu_cp:
+                        raw_tu = m_tu_cp.group(1).strip()
+                        if "/" not in raw_tu and "／" not in raw_tu and not raw_tu.startswith("每"):
+                            m_hu_cp = _TABLE_HDR_UNIT_RE.search(f"（{raw_tu}）")
+                            if m_hu_cp:
+                                tbl_unit_cp = m_hu_cp.group(1)
+                        break
+                    if look_b >= 2:
+                        break
+                md_tables.append((hdrs, t_rows, tbl_unit_cp))
                 t_idx = cur
                 continue
         t_idx += 1
 
     all_money_tbl_totals: list[tuple[int, float, str]] = []
-    for hdrs, t_rows in md_tables:
+    for hdrs, t_rows, tbl_unit_cp in md_tables:
         clean_h = [_clean_table_cell(h) for h in hdrs]
-        h_units = [_extract_table_header_unit(h) for h in clean_h]
+        h_units = [
+            _extract_table_header_unit(h)
+            or (tbl_unit_cp if (tbl_unit_cp and not _TABLE_NON_ADDITIVE_HDR_RE.search(h)) else "")
+            for h in clean_h
+        ]
         amt_cols = [
             c_i for c_i, h in enumerate(clean_h)
             if _TABLE_AMT_HDR_RE.search(h) and not _TABLE_AMT_GUARD_HDR_RE.search(h)
@@ -5080,6 +5160,8 @@ def cross_paragraph_data_conflict_findings(path_label: str, source: ScanSource) 
             if not r_cells:
                 continue
             rlab = _clean_table_cell(r_cells[0])
+            if (not rlab or _TABLE_ZERO_PLACEHOLDER_RE.match(rlab)) and len(r_cells) > 1:
+                rlab = _clean_table_cell(r_cells[1])
             if _TABLE_SUMMARY_LABEL_RE.match(rlab) and not _TABLE_SUBTOTAL_LABEL_RE.match(rlab) and ac < len(r_cells):
                 k, v, u = _parse_table_number(r_cells[ac], clean_h[ac], h_units[ac])
                 if k == "num" and u in ("元", "万元", "亿元"):
@@ -5166,8 +5248,14 @@ def cross_paragraph_data_conflict_findings(path_label: str, source: ScanSource) 
 
 def _numbered_h1_positions(lines: list[str]) -> tuple[list[tuple[int, str]], list[int]]:
     h1_re = re.compile(r"^\s*[一二三四五六七八九十]+、\S")
+    h1_inline_re = re.compile(r"^\s*[一二三四五六七八九十]+、[^。！？；;\n]{2,50}。")
     non_empty = [(idx + 1, line.strip()) for idx, line in enumerate(lines) if line.strip()]
-    h1_positions = [pos for pos, (_, s) in enumerate(non_empty) if h1_re.match(s) and len(s) <= 45]
+    h1_positions = [
+        pos
+        for pos, (_, s) in enumerate(non_empty)
+        if not _NON_HEADING_ENUM_PREFIX_RE.match(s)
+        and ((h1_re.match(s) and len(s) <= 45) or h1_inline_re.match(s))
+    ]
     return non_empty, h1_positions
 
 
@@ -5218,6 +5306,10 @@ def hierarchy_balance_findings(path_label: str, lines: list[str]) -> list[Findin
         line_no, title_txt = non_empty[pos]
         end_pos = h1_positions[k + 1] if k + 1 < len(h1_positions) else len(non_empty)
         content_chars = 0
+        # 若为“一、……。”同段紧接正文（SPEC-HEADING-01），计入同行句号后的实质正文，避免误判空壳节
+        m_inline_h1 = re.match(r"^[一二三四五六七八九十]+、[^。！？；;\n]{2,50}。(.+)$", title_txt)
+        if m_inline_h1:
+            content_chars += len(re.sub(r"\s+", "", m_inline_h1.group(1)))
         for _, seg in non_empty[pos + 1 : end_pos]:
             if tail_meta_re.match(seg):
                 break
@@ -5312,7 +5404,7 @@ def public_release_leak_findings(path_label: str, source: ScanSource) -> list[Fi
     """对外公开发布稿件（--public）的常见未脱敏隐私与显式密级标头线索辅助检查。"""
 
     findings: list[Finding] = []
-    phone_re = re.compile(r"(?<!\d)1[3-9]\d(?:[\s-]?\d{4}){2}(?!\d)")
+    phone_re = re.compile(r"(?<!\d)(?:\+?86[\s-]?)?1[3-9]\d(?:[\s-]?\d{4}){2}(?!\d)")
     idcard_re = re.compile(r"(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)")
     addr_re = re.compile(r"[\u4e00-\u9fff]{2,8}\d+(?:号|栋|幢|楼)(?:\d+(?:栋|幢|楼))?(?:\d+单元)?\d+室")
     public_office_addr_re = re.compile(
@@ -5330,7 +5422,7 @@ def public_release_leak_findings(path_label: str, source: ScanSource) -> list[Fi
     non_id_code_ctx_re = re.compile(
         r"(?:统一社会信用代码|信用代码|项目代码|项目编号|办件编号|受理编号|备案号|登记号|批准文号|许可证号|证书编号|流水号|订单号|合同编号|银行账号|账号|卡号)[ \t]{0,4}[：:为是]?[ \t]{0,4}$"
     )
-    for idx, line in enumerate(source.lines_to_scan):
+    for idx, line in enumerate(source.lines):
         line_no = idx + 1
         norm_line = _normalize_for_public_scan(line)
         for severity, label, pat, msg in (
@@ -5339,7 +5431,7 @@ def public_release_leak_findings(path_label: str, source: ScanSource) -> list[Fi
             ("medium", "public-leak-address", addr_re, "对外公开稿件疑似包含精确到户室的个人住址，请核对是否需要脱敏。"),
             ("high", "public-leak-internal-marker", internal_re, "对外公开稿件疑似残留内部掌握/密级标记，请剥离并按保密流程人工复核。"),
         ):
-            scan_target = norm_line if label in ("public-leak-idcard", "public-leak-phone") else line
+            scan_target = norm_line
             for m in pat.finditer(scan_target):
                 if label == "public-leak-idcard":
                     prefix = scan_target[max(0, m.start() - 16) : m.start()]

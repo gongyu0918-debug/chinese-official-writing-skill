@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 import zipfile
@@ -113,10 +115,11 @@ def _is_md_table_sep(line: str) -> bool:
 MD_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 TABLE_CAPTION_RE = re.compile(r"^(?:附?表\s*[\d一二三四五六七八九十]+|表[：:])")
 TABLE_UNNUMBERED_CAPTION_RE = re.compile(
-    r"^(?!附件|附表|注[：:]|备注[：:]|说明[：:]|[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）|\d+[\.．、])"
+    r"^(?!附件|附表|注[：:]|备注[：:]|说明[：:]|[一二三四五六七八九十]+、|（[一二三四五六七八九十\d]+）|\(\d+\)|\d+[\.．、])"
     r"[^。！？；;：:，,\n]{3,38}(?:表|清单|台账|目录|一览|名册|明细)(?:[（(][^）)\n]{1,10}[）)])?$"
 )
 TABLE_UNIT_LINE_RE = re.compile(r"^[（(]?单位[：:]\s*[^。！？\n]{1,24}[）)]?$")
+H1_NON_HEADING_PREFIX_RE = re.compile(r"^一、二(?:季度|月份|年级|批次|阶段|期|等奖|类)")
 
 
 def _is_table_caption_text(txt_s: str) -> bool:
@@ -283,7 +286,7 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
         "管理办法", "实施方案", "安全生产", "高质量发展", "财政资金", "应急管理", "数据安全", "工作进展",
         "加装电梯", "生态环境", "营商环境", "乡村振兴", "城市更新", "医疗卫生", "社会保障", "人工智能",
         "大数据", "云计算", "新能源", "制造业", "供应链", "产业链", "服务业", "集中供暖", "消防隐患",
-        "技能大师", "数据中心", "隐患排查", "终端安全", "公共资源", "资源交易", "交易平台", "数据共享",
+        "技能大师", "数据中心", "隐患排查", "终端安全", "公共资源", "资源交易", "交易平台", "数据共享", "监测站",
         "共享开放", "共享", "开放", "公共", "资源", "交易", "平台", "扩容", "加固", "升级", "预算",
         "调整", "采购", "项目", "建设", "工程", "系统", "服务", "工作", "方案", "办法", "通知", "请示",
         "报告", "意见", "批复", "通报", "决定", "纪要", "细则", "规程", "规定", "进一步", "加快", "推进",
@@ -293,6 +296,9 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
         "深化", "强化", "完善", "统筹", "协同", "创新", "发展", "改革", "企业", "产业", "市场", "基层",
         "社区", "农村", "农业", "教育", "医疗", "养老", "就业", "住房", "交通", "水利", "能源", "环保",
         "消防", "应急", "财政", "审计", "统计", "科技", "人才", "一期", "二期", "三期",
+        "智能", "审核", "医保", "基金", "运行", "情况", "监管", "整治", "执法", "流动", "摊点", "占道",
+        "经营", "规范管理", "专项整治", "低空", "经济", "专班", "供热", "管网", "春运", "道路", "冬季",
+        "联合", "协调", "评估", "审批", "帮办", "代办", "涉企", "便民", "疏导", "长效", "常态化",
     )
     protected_suffix = re.search(r"的(?:通知|请示|报告|意见|批复|通报|决定|办法|方案|通告|公告|纪要|函|说明|预案|细则|规程|规定)$", t)
     protect_start = protected_suffix.start() if protected_suffix else len(t)
@@ -351,6 +357,12 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
                     score += 3.5
                 if next_ch == "的":
                     score -= 2.5
+                if (
+                    next_ch in "站局委厅部司处科股室院所队馆校镇乡区市省县村路街桥网库场厂矿点线面"
+                    and "\u4e00" <= prev_ch <= "\u9fff"
+                    and prev_ch not in "的与和及省市区县镇乡"
+                ):
+                    score -= 10.0
                 if score > best_score:
                     best_score = score
                     best_pos = pos
@@ -614,8 +626,15 @@ def parse_document(
 
             if CHAPTER_RE.match(ln):
                 items_out.append(("chapter", ln))
-            elif H1_RE.match(ln) and len(ln) <= 42 and not ln.endswith("。"):
-                items_out.append(("h1", ln))
+            elif H1_RE.match(ln) and not H1_NON_HEADING_PREFIX_RE.match(ln):
+                if len(ln) <= 42 and not ln.endswith(("。", "：", ":")):
+                    items_out.append(("h1", ln))
+                else:
+                    h1_split = _split_inline_lead(ln)
+                    if h1_split and h1_split[0].endswith("。") and len(h1_split[0]) <= 50:
+                        items_out.append(("h1_inline", ln))
+                    else:
+                        items_out.append(("body", ln))
             elif H2_RE.match(ln):
                 items_out.append(("h2", ln))
             elif H3_RE.match(ln):
@@ -631,9 +650,11 @@ def parse_document(
             cur += 1
         return items_out, atts_out
 
-    # Detect composite official document (印发/转发/批转通知 + 附件办法/方案正文) before trailing sign-off check
+    # Detect composite official document (印发/转发/批转通知) OR any official doc with explicit 附件/附件1 separate-page attachment(s) after sign-off
     appended_docs: list[dict] = []
-    if COMPOSITE_NOTICE_TITLE_RE.search(title):
+    is_composite_notice = bool(COMPOSITE_NOTICE_TITLE_RE.search(title))
+    has_main_att_ref = any(ATTACHMENT_START_RE.match(non_empty[j]) for j in range(idx, end))
+    if is_composite_notice or has_main_att_ref:
         for pos in range(idx + 1, end - 1):
             if not DATE_LINE_RE.match(non_empty[pos]):
                 continue
@@ -654,6 +675,9 @@ def parse_document(
                 after_pos += 1
             rem = non_empty[after_pos:end]
             if len(rem) < 3:
+                continue
+            # Non-composite official docs (e.g. 请示/报告/常规通知) require an explicit 附件/附件1 marker after sign-off
+            if not is_composite_notice and not APPENDED_LABEL_RE.match(rem[0]):
                 continue
             # Split rem into one or more appended docs (supporting single 附件 or multiple 附件1 / 附件2 ...)
             chunks: list[list[str]] = []
@@ -1233,6 +1257,13 @@ def _render_inline_heading_or_body(
         return _p(_run(text, FONT_H1, 32), jc="center", before=max(120, before), after=max(80, after), style_id="Heading1", outline_lvl=0, keep_next=True)
     if kind == "h1":
         return _p(_run(text, FONT_H1, 32), before=before, after=after, first_line_chars=200, style_id="Heading1", outline_lvl=0, keep_next=True)
+    if kind == "h1_inline":
+        split = _split_inline_lead(text)
+        if split:
+            lead, rest = split
+            runs = _run(lead, FONT_H1, 32) + _run(rest, FONT_BODY, 32)
+            return _p(runs, before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+        return _p(_run(text, FONT_BODY, 32), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
     if kind == "h2":
         if in_article_doc or text.endswith(("；", ";")):
             # Enumerated sub-clauses under 第X条 or semicolon-terminated list items stay normal FangSong body
@@ -1391,6 +1422,69 @@ def _build_footer_xml(align: str, *, right_chars: int = 0, left_chars: int = 0) 
     )
 
 
+def _redhead_banner_spec(banner_text: str, *, minutes: bool = False) -> tuple[list[str], int, int]:
+    """按版心宽度 156mm (442.2pt) 自适应红头字号与折行，防 13+ 字机构名折出孤字或劈词。"""
+    t = banner_text.strip()
+    if not t:
+        return [], 56 if minutes else 72, 720 if minutes else 860
+    if "\n" in t:
+        lines = [seg.strip() for seg in t.splitlines() if seg.strip()]
+        max_w = max((_display_width_chars(seg) for seg in lines), default=0.0)
+        sz = 56 if minutes else (72 if max_w <= 12.0 else 62 if max_w <= 14.0 else 54 if max_w <= 16.0 else 48)
+        return lines, sz, int(sz * 12)
+    w = _display_width_chars(t)
+    if minutes:
+        if w <= 15.0:
+            return [t], 56, 720
+        if w <= 18.0:
+            return [t], 48, 620
+        lines = _wrap_trapezoid_title(t, max_chars_per_line=15.0)
+        return lines, 48, 620
+    if w <= 12.0:
+        return [t], 72, 860
+    if w <= 14.0:
+        return [t], 62, 760
+    if w <= 16.0:
+        return [t], 54, 680
+    if w <= 18.0:
+        return [t], 48, 620
+    # > 18 字（如超长机构名或联合发文红头）：优先按空格/顿号分两行，否则避免拆断“文件”或机构后缀
+    for sep in (" ", "　", "、"):
+        if sep in t:
+            parts = [p.strip() for p in t.split(sep) if p.strip()]
+            if len(parts) >= 2:
+                best_k = min(
+                    range(1, len(parts)),
+                    key=lambda k: abs(_display_width_chars(sep.join(parts[:k])) - _display_width_chars(sep.join(parts[k:]))),
+                )
+                l1 = sep.join(parts[:best_k]) + ("" if sep in (" ", "　") else sep)
+                l2 = sep.join(parts[best_k:])
+                max_w = max(_display_width_chars(l1), _display_width_chars(l2))
+                sz = 56 if max_w <= 15.5 else 48
+                return [l1, l2], sz, int(sz * 12)
+    # 无分隔符超长单机构：确保“文件”紧跟前词且两行均衡
+    core = t[:-2] if t.endswith("文件") else t
+    suffix = "文件" if t.endswith("文件") else ""
+    lines = _wrap_trapezoid_title(core, max_chars_per_line=14.0)
+    if suffix:
+        if lines and _display_width_chars(lines[-1]) + 2.0 <= 16.0:
+            lines[-1] = lines[-1] + suffix
+        else:
+            lines.append(suffix)
+    max_w = max((_display_width_chars(seg) for seg in lines), default=0.0)
+    sz = 54 if max_w <= 16.0 else 48
+    return lines, sz, int(sz * 12)
+
+
+def _render_banner_runs(lines: list[str], sz: int) -> str:
+    parts: list[str] = []
+    for idx_l, seg in enumerate(lines):
+        if idx_l > 0:
+            parts.append("<w:r><w:br/></w:r>")
+        parts.append(_run(seg, FONT_TITLE, sz, color=RED_HEX))
+    return "".join(parts)
+
+
 def build_docx(
     raw_text: str,
     output_path: Path,
@@ -1474,8 +1568,9 @@ def build_docx(
         if not org and parsed["sign_unit"]:
             warnings.append("formal-digital 版式未显式传 --org，已临时借用落款单位作版头；正式红头通常须以“……文件”结尾，请显式传入 --org")
         if banner_text:
+            b_lines, b_sz, b_line_twips = _redhead_banner_spec(banner_text, minutes=False)
             blocks.append(
-                _p(_run(banner_text, FONT_TITLE, 72, color=RED_HEX), jc="center", line_twips=860, before=100, after=240)
+                _p(_render_banner_runs(b_lines, b_sz), jc="center", line_twips=b_line_twips, before=100, after=240)
             )
         if effective_doc_no and signer:
             blocks.append(_doc_no_signer_table(effective_doc_no, signer, red_rule=False))
@@ -1501,7 +1596,8 @@ def build_docx(
         blocks.append(_blank_p())
     elif profile == "minutes":
         if org:
-            blocks.append(_p(_run(org, FONT_TITLE, 56, color=RED_HEX), jc="center", line_twips=720, after=120))
+            m_lines, m_sz, m_line_twips = _redhead_banner_spec(org, minutes=True)
+            blocks.append(_p(_render_banner_runs(m_lines, m_sz), jc="center", line_twips=m_line_twips, after=120))
         if effective_doc_no:
             blocks.append(_p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=120, bottom_border=("single", 12, RED_HEX)))
         elif org:
@@ -1564,8 +1660,6 @@ def build_docx(
         added_headings = 0
         n_items = len(items_seq)
         for s_idx, (kind, text) in enumerate(items_seq):
-            if _item_has_outline(kind, text, in_article_doc=seq_in_article):
-                added_headings += 1
             prev_item = items_seq[s_idx - 1] if s_idx > 0 else None
             next_item = items_seq[s_idx + 1] if s_idx + 1 < n_items else None
             next2_item = items_seq[s_idx + 2] if s_idx + 2 < n_items else None
@@ -1600,9 +1694,11 @@ def build_docx(
                 and bool(TABLE_UNIT_LINE_RE.match(str(next_item[1]).strip()))
             )
             is_tbl_caption = (
-                kind in {"body", "h2", "h3", "h4"}
-                and (next_is_table or next_is_unit_before_tbl)
-                and _is_table_caption_text(txt_s)
+                (next_is_table or next_is_unit_before_tbl)
+                and (
+                    (kind == "body" and _is_table_caption_text(txt_s))
+                    or (kind in {"h2", "h3", "h4"} and len(txt_s) <= 44 and bool(TABLE_CAPTION_RE.match(txt_s)))
+                )
             )
             is_tbl_unit = (
                 kind == "body"
@@ -1632,8 +1728,10 @@ def build_docx(
                 u_sz, _ = _table_font_size_and_pad(max(1, next_tbl_cols))
                 prev_was_cap = (
                     prev_item is not None
-                    and prev_item[0] in {"body", "h2", "h3", "h4"}
-                    and _is_table_caption_text(str(prev_item[1]).strip())
+                    and (
+                        (prev_item[0] == "body" and _is_table_caption_text(str(prev_item[1]).strip()))
+                        or (prev_item[0] in {"h2", "h3", "h4"} and len(str(prev_item[1]).strip()) <= 44 and bool(TABLE_CAPTION_RE.match(str(prev_item[1]).strip())))
+                    )
                 )
                 blocks.append(
                     _p(
@@ -1660,6 +1758,9 @@ def build_docx(
                     )
                 )
                 continue
+
+            if _item_has_outline(kind, text, in_article_doc=seq_in_article):
+                added_headings += 1
 
             if kind == "attendance" and s_idx > 0 and items_seq[s_idx - 1][0] != "attendance":
                 blocks.append(_blank_p(keep_next=True))
@@ -2024,59 +2125,87 @@ def build_docx(
     )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("[Content_Types].xml", content_types_xml.encode("utf-8"))
-        zf.writestr("_rels/.rels", root_rels_xml.encode("utf-8"))
-        zf.writestr("word/_rels/document.xml.rels", doc_rels_xml.encode("utf-8"))
-        zf.writestr("word/document.xml", document_xml.encode("utf-8"))
-        zf.writestr("word/styles.xml", styles_xml.encode("utf-8"))
-        zf.writestr("word/settings.xml", settings_xml.encode("utf-8"))
-        for part_name, part_xml in extra_parts.items():
-            zf.writestr(part_name, part_xml.encode("utf-8"))
+    had_existing_output = output_path.exists()
+    fd, tmp_name = tempfile.mkstemp(prefix=".build_docx_", suffix=".docx", dir=str(output_path.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("[Content_Types].xml", content_types_xml.encode("utf-8"))
+            zf.writestr("_rels/.rels", root_rels_xml.encode("utf-8"))
+            zf.writestr("word/_rels/document.xml.rels", doc_rels_xml.encode("utf-8"))
+            zf.writestr("word/document.xml", document_xml.encode("utf-8"))
+            zf.writestr("word/styles.xml", styles_xml.encode("utf-8"))
+            zf.writestr("word/settings.xml", settings_xml.encode("utf-8"))
+            for part_name, part_xml in extra_parts.items():
+                zf.writestr(part_name, part_xml.encode("utf-8"))
 
-    # Self-verify ZIP integrity, GB/T 9704 OpenXML compliance, pagination estimate, and prose_lint
-    est_pages, tail_lines = _estimate_pagination(
-        profile=profile,
-        letterhead_reserve_mm=letterhead_reserve_mm,
-        has_org=bool(org or (profile == "formal-digital" and parsed["sign_unit"])),
-        has_doc_no=bool(effective_doc_no),
-        title_line_count=len(title_lines),
-        parsed=parsed,
-        has_colophon=bool(cc or print_org or print_date),
-        seal_mode=seal_mode,
-    )
-    pagination_note = ""
-    if est_pages >= 2 and 1 <= tail_lines <= 3:
-        pagination_note = f"按国标22行/页粗略估算约{est_pages}页、末页余约{tail_lines}行（仅供参考，非实际渲染页数），供用户印制前在 Word/WPS 核对分页，无需调用本机办公软件探针"
+        # Self-verify ZIP integrity, GB/T 9704 OpenXML compliance, pagination estimate, and prose_lint
+        has_colophon = bool(cc or print_org or print_date)
+        est_pages, tail_lines = _estimate_pagination(
+            profile=profile,
+            letterhead_reserve_mm=letterhead_reserve_mm,
+            has_org=bool(org or (profile == "formal-digital" and parsed["sign_unit"])),
+            has_doc_no=bool(effective_doc_no),
+            title_line_count=len(title_lines),
+            parsed=parsed,
+            has_colophon=has_colophon,
+            seal_mode=seal_mode,
+        )
+        pagination_note = ""
+        if est_pages >= 2 and 1 <= tail_lines <= 3:
+            colophon_tip = (
+                "；若版记单独挤落末页，可在核页后改用 --colophon-separate-page 分节不编页码"
+                if (has_colophon and not colophon_separate_page)
+                else ""
+            )
+            pagination_note = (
+                f"按国标22行/页粗略估算约{est_pages}页、末页余约{tail_lines}行（仅供参考，非实际渲染页数），"
+                f"供用户印制前在 Word/WPS 核对分页{colophon_tip}，无需调用本机办公软件探针"
+            )
 
-    verify_report = verify_docx(output_path, profile=profile, page_numbers=effective_pn)
-    if not verify_report["zip_ok"]:
-        try:
-            output_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise OSError(f"DOCX 自检失败: {verify_report.get('error')}")
+        verify_report = verify_docx(tmp_path, profile=profile, page_numbers=effective_pn)
+        if not verify_report["zip_ok"]:
+            raise OSError(f"DOCX 自检失败: {verify_report.get('error')}")
 
-    docx_fmt_findings: list = []
-    extracted = read_docx(output_path, scope="main-document", format_findings=docx_fmt_findings)
-    lint_items = scan(
-        str(output_path),
-        extracted,
-        include_format=True,
-        include_structure=True,
-        delivery_mode="draft-body",
-    )
-    lint_items.extend(docx_fmt_findings)
-    if parsed.get("title"):
-        title_lint = scan(str(output_path), parsed["title"], include_format=False, include_structure=False, delivery_mode="draft-body")
-        if any(it.label in {"delivery-explanation", "delivery-boilerplate", "delivery-metadata"} for it in title_lint):
-            warnings.append("首行疑似对话或交付外壳，已阻断成稿校验，请去掉开场白后再生成正式 Word 文档")
-    lint_labels = [item.label for item in lint_items]
-    blocking_lint_labels = [item.label for item in lint_items if item.severity == "high"]
-    content_ok = len(blocking_lint_labels) == 0
+        docx_fmt_findings: list = []
+        extracted = read_docx(tmp_path, scope="main-document", format_findings=docx_fmt_findings)
+        lint_items = scan(
+            str(output_path),
+            extracted,
+            include_format=True,
+            include_structure=True,
+            delivery_mode="draft-body",
+        )
+        lint_items.extend(docx_fmt_findings)
+        title_shell_labels: list[str] = []
+        if parsed.get("title"):
+            title_lint = scan(str(output_path), parsed["title"], include_format=False, include_structure=False, delivery_mode="draft-body")
+            title_shell_labels = [
+                it.label for it in title_lint if it.label in {"delivery-explanation", "delivery-boilerplate", "delivery-metadata"}
+            ]
+            if title_shell_labels:
+                warnings.append("首行疑似对话或交付外壳，已阻断成稿校验，请去掉开场白后再生成正式 Word 文档")
+        lint_labels = list(dict.fromkeys([item.label for item in lint_items] + title_shell_labels))
+        blocking_lint_labels = list(
+            dict.fromkeys([item.label for item in lint_items if item.severity == "high"] + title_shell_labels)
+        )
+        content_ok = len(blocking_lint_labels) == 0
+        final_ok = verify_report["ok"] if format_only else (verify_report["ok"] and content_ok)
+
+        if not final_ok and had_existing_output:
+            warnings.append("成稿自检未通过，已保护既有正式文件未被覆盖")
+        else:
+            os.replace(tmp_path, output_path)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     return {
-        "ok": verify_report["ok"] if format_only else (verify_report["ok"] and content_ok),
+        "ok": final_ok,
         "format_ok": verify_report["ok"],
         "content_ok": content_ok,
         "format_only": format_only,
@@ -2483,8 +2612,10 @@ def main(argv: list[str] | None = None) -> int:
         out_path = Path(args.output)
         if out_path.suffix.lower() != ".docx":
             raise ValueError(f"输出文件扩展名必须为 .docx: {out_path}")
-        if args.input != "-" and Path(args.input).resolve() == out_path.resolve():
-            raise ValueError("禁止原地覆盖输入文件，请将 --output 指向新的 .docx 路径")
+        if args.input != "-":
+            in_p = Path(args.input)
+            if in_p.resolve() == out_path.resolve() or (in_p.exists() and out_path.exists() and os.path.samefile(in_p, out_path)):
+                raise ValueError("禁止原地覆盖输入文件，请将 --output 指向新的 .docx 路径")
         if args.input == "-":
             if hasattr(sys.stdin, "buffer"):
                 try:

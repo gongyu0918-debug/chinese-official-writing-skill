@@ -93,9 +93,9 @@ def compare_material(
 
 
 DATE_PATTERN = re.compile(
-    r"(?<!\d)(?:(?:19|20)\d{2}\s*[年.\-/]\s*\d{1,2}\s*[月.\-/]\s*\d{1,2}\s*日?"
+    r"(?<!\d)(?:(?:19|20)\d{2}\s*[年.\-/]\s*\d{1,2}\s*[月.\-/]\s*\d{1,2}\s*(?:日|(?!\d))"
     r"|(?:19|20)\d{2}\s*年\s*\d{1,2}\s*月"
-    r"|(?<!年)\d{1,2}\s*月\s*\d{1,2}\s*日)(?!\d)"
+    r"|(?<!年)\d{1,2}\s*月\s*\d{1,2}\s*日)"
 )
 QUANTITY_PATTERN = re.compile(
     r"(?<![\d,])(?:(?<![\dA-Za-z])[−－-])?(?:\d{1,3}(?:,\d{3}){1,6}|\d{1,18})(?:\.\d{1,6})?[ \t]{0,2}"
@@ -280,8 +280,44 @@ def _collect_cell_quantities(cells: list[str], col_units: list[str], found: list
                 found.append(norm_p)
 
 
+TABLE_LEVEL_UNIT_LINE_RE = re.compile(r"^[（(]?[ \t]*单位[ \t]*[：:][ \t]*([^。！？\n]{1,24}?)[ \t]*[）)]?$")
+TABLE_SKIP_UNIT_HDR_RE = re.compile(r"^(?:序号|编号|项次|代码|年份|年度|期号|组别|批次)$|(?:占比|比例|比重|百分比|完成率|执行率|增长率|率|%|％)")
+
+
+def _find_preceding_table_unit(lines: list[str], start_idx: int) -> str:
+    """Detect a standalone '单位：万元' / '（单位：万元）' line right above a table (allowing 1 blank line)."""
+    blanks = 0
+    j = start_idx - 1
+    while j >= 0 and blanks <= 1:
+        s = lines[j].strip()
+        if not s:
+            blanks += 1
+            j -= 1
+            continue
+        m_u = TABLE_LEVEL_UNIT_LINE_RE.match(s)
+        if m_u:
+            m_norm = MD_HDR_UNIT_RE.search(f"单位：{m_u.group(1).strip()}")
+            if m_norm:
+                return m_norm.group(1)
+        break
+    return ""
+
+
+def _resolve_table_col_units(headers: list[str], table_unit: str) -> list[str]:
+    col_units: list[str] = []
+    for h in headers:
+        m = MD_HDR_UNIT_RE.search(h)
+        if m:
+            col_units.append(m.group(1))
+        elif table_unit and not TABLE_SKIP_UNIT_HDR_RE.search(h.strip()):
+            col_units.append(table_unit)
+        else:
+            col_units.append("")
+    return col_units
+
+
 def _extract_table_header_quantities(text: str) -> list[str]:
-    """Extract quantities from Markdown pipe tables and DOCX tab-separated tables by inheriting units from column headers (e.g. '预算（单位：万元）')."""
+    """Extract quantities from Markdown pipe tables and DOCX tab-separated tables by inheriting units from column headers or a preceding '单位：...' line."""
     lines = text.splitlines()
     found: list[str] = []
     idx = 0
@@ -290,7 +326,8 @@ def _extract_table_header_quantities(text: str) -> list[str]:
         # 1. Markdown pipe table
         if idx + 1 < total and "|" in lines[idx] and _is_md_table_sep(lines[idx + 1]):
             headers = _split_pipe_cells(lines[idx])
-            col_units = [(m.group(1) if (m := MD_HDR_UNIT_RE.search(h)) else "") for h in headers]
+            table_unit = _find_preceding_table_unit(lines, idx)
+            col_units = _resolve_table_col_units(headers, table_unit)
             cur = idx + 2
             while cur < total and "|" in lines[cur] and not _is_md_table_sep(lines[cur]):
                 _collect_cell_quantities(_split_pipe_cells(lines[cur]), col_units, found)
@@ -300,7 +337,8 @@ def _extract_table_header_quantities(text: str) -> list[str]:
         # 2. Tab-separated table extracted from DOCX (<w:tbl>)
         if "\t" in lines[idx]:
             hdr_cells = [c.strip() for c in lines[idx].split("\t")]
-            col_units = [(m.group(1) if (m := MD_HDR_UNIT_RE.search(h)) else "") for h in hdr_cells]
+            table_unit = _find_preceding_table_unit(lines, idx)
+            col_units = _resolve_table_col_units(hdr_cells, table_unit)
             if any(col_units):
                 cur = idx + 1
                 while cur < total and "\t" in lines[cur]:
