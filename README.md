@@ -44,6 +44,8 @@
 - **通用 PaySkill（OpenClaw / Claude Code / Codex / Cursor 等）**：功能介绍、实拍效果与安装见 [official-writing-pro-client](https://github.com/gongyu0918-debug/official-writing-pro-client)（亦可前往 [爱发电](https://afdian.com/a/gongwenpro) 赞助支持开发）
 - **WorkBuddy 平台上架版**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)
 
+![专业版实拍：单机关正式红头、多机关联合红头、套红签报呈批单与复杂表格附件横排](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.7/demo-pro-capabilities-showcase.png?v=2)
+
 ## 使用反馈
 
 欢迎在 SkillHub 评论区分享使用体验和改进建议，也欢迎在 GitHub 提交问题与讨论：
