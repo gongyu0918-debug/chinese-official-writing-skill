@@ -66,8 +66,14 @@ ATTENDANCE_RE = re.compile(r"^(出席|主持|请假|列席|记录|参会单位)[
 ATTACHMENT_START_RE = re.compile(r"^附件[：:]\s*(.*)$")
 ATTACHMENT_CONT_RE = re.compile(r"^\d+\.(?!\d)\s*\S")
 RECIPIENT_RE = re.compile(r"^[^。！？；\n]{1,42}[：:]$")
-DOCNO_LINE_RE = re.compile(
-    r"^[\u4e00-\u9fffA-Za-z0-9（）()]{1,18}[〔\[\(【（](?:19|20)\d{2}[〕\]\)】）]第?\d{1,5}号$"
+_DOCNO_CORE = r"[\u4e00-\u9fffA-Za-z0-9（）()]{1,18}[〔\[\(【（](?:19|20)\d{2}[〕\]\)】）]第?\d{1,5}号"
+DOCNO_LINE_RE = re.compile(rf"^{_DOCNO_CORE}$")
+DOCNO_SIGNER_LINE_RE = re.compile(rf"^({_DOCNO_CORE})[\s　]+签发人[：:]\s*([^\n。！？；;]{{1,24}})$")
+SIGNER_LINE_RE = re.compile(r"^签发人[：:]\s*([^\n。！？；;]{1,24})$")
+LETTERHEAD_LINE_RE = re.compile(r"^(?!关于)[\u4e00-\u9fff（）()]{2,30}文件$")
+HEADER_META_LINE_RE = re.compile(r"^(?:办复类别|办理类别|分类意见|公开属性|信息公开属性|密级|紧急程度)[：:]\s*[^\n。！？；;]{1,32}$")
+_TITLE_GENRE_TAIL_RE = re.compile(
+    r"(?:通知|请示|报告|意见|批复|通报|决定|决议|办法|方案|通告|公告|公示|纪要|函|说明|预案|细则|规程|规定|台账|清单|讲话|致辞|提醒|初报|续报|终报)(?:（[^）]{1,8}）)?$"
 )
 SUBTITLE_LINE_RE = re.compile(
     r"^(?:[（(](?:征求意见稿|讨论稿|送审稿|审议稿|修改稿|修订草案|草案|试行|暂行|初稿|二稿|三稿|节选|摘要|"
@@ -89,8 +95,11 @@ def _sanitize_xml_text(text: str) -> str:
 CONTACT_LINE_RE = re.compile(r"^[（(]?\s*联系人[：:].+[）)]?$")
 POSTSCRIPT_LINE_RE = re.compile(
     r"^[（(]?\s*(?:联系人[：:].+|联系电话[：:].+|"
-    r"此件(?:公开|主动公开|依申请公开|不予公开|删减|部分公开|发至|仅发至)[^）)\n]{0,40})\s*[）)]?$"
+    r"(?:办复类别|办理类别|分类意见|公开属性|信息公开属性)[：:].+|"
+    r"(?:主动公开|依申请公开|不予公开|公开发布)|"
+    r"此件(?:公开|主动公开|依申请公开|不予公开|删减|部分公开|发至|仅发至|可公开)[^）)\n]{0,40})\s*[）)]?$"
 )
+INLINE_CC_LINE_RE = re.compile(r"^抄送[：:]\s*(.+)$")
 TRIAL_NOTICE_EXACT = "文后提示：本稿为拟生成稿件。"
 # Only strip explicit AI/draft meta postscripts, never citizen/business "提示：代办须出示..." body notices!
 TRAILING_NOTE_LINE_RE = re.compile(
@@ -299,6 +308,10 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
         "智能", "审核", "医保", "基金", "运行", "情况", "监管", "整治", "执法", "流动", "摊点", "占道",
         "经营", "规范管理", "专项整治", "低空", "经济", "专班", "供热", "管网", "春运", "道路", "冬季",
         "联合", "协调", "评估", "审批", "帮办", "代办", "涉企", "便民", "疏导", "长效", "常态化",
+        "涉水", "排污", "治污", "涉水排污", "重点", "第一季度", "第二季度", "第三季度", "第四季度",
+        "执法检查", "专项检查", "抗震", "教学楼", "市本级", "督办", "挂牌督办", "复验", "验收",
+        "问责", "防汛", "排涝", "除险", "减负", "助餐", "惠民", "危废", "台账", "稳岗", "扩岗",
+        "贴息", "技改", "观摩", "轮训", "提案", "建议", "答复",
     )
     protected_suffix = re.search(r"的(?:通知|请示|报告|意见|批复|通报|决定|办法|方案|通告|公告|纪要|函|说明|预案|细则|规程|规定)$", t)
     protect_start = protected_suffix.start() if protected_suffix else len(t)
@@ -480,22 +493,71 @@ def parse_document(
 
     warnings: list[str] = []
     idx = 0
+    inline_org: str | None = None
     inline_doc_no: str | None = None
+    inline_signer: str | None = None
+    header_meta: list[str] = []
+
+    def _looks_like_header_or_title(line_s: str) -> bool:
+        if (
+            DOCNO_LINE_RE.match(line_s)
+            or DOCNO_SIGNER_LINE_RE.match(line_s)
+            or SIGNER_LINE_RE.match(line_s)
+            or HEADER_META_LINE_RE.match(line_s)
+            or LETTERHEAD_LINE_RE.match(line_s)
+        ):
+            return True
+        if explicit_title and line_s == explicit_title.strip():
+            return True
+        return (
+            len(line_s) <= 68
+            and not line_s.endswith(("。", "！", "？", "；", "：", ":"))
+            and not RECIPIENT_RE.match(line_s)
+            and (line_s.startswith("关于") or bool(_TITLE_GENRE_TAIL_RE.search(line_s)))
+        )
+
+    # Peel optional leading header metadata lines (e.g. 办理类别：B类 / 公开属性：主动公开) before letterhead/title
+    while idx + 1 < len(non_empty) and HEADER_META_LINE_RE.match(non_empty[idx]) and _looks_like_header_or_title(non_empty[idx + 1]):
+        header_meta.append(non_empty[idx])
+        idx += 1
+
+    # Peel optional plain-text letterhead ("×××文件") and leading doc_no / signer header lines before main title
+    if profile != "minutes" and idx + 1 < len(non_empty):
+        first_ln = non_empty[idx].strip()
+        org_norm = (org or "").strip()
+        is_lh = bool(LETTERHEAD_LINE_RE.match(first_ln)) or (
+            bool(org_norm) and first_ln in {org_norm, f"{org_norm}文件"}
+        )
+        if is_lh and _looks_like_header_or_title(non_empty[idx + 1]):
+            inline_org = first_ln
+            idx += 1
+
+    while idx + 1 < len(non_empty):
+        cur_ln = non_empty[idx]
+        m_ds = DOCNO_SIGNER_LINE_RE.match(cur_ln)
+        if m_ds and inline_doc_no is None:
+            inline_doc_no = m_ds.group(1)
+            inline_signer = m_ds.group(2).strip()
+            idx += 1
+            continue
+        if DOCNO_LINE_RE.match(cur_ln) and inline_doc_no is None:
+            inline_doc_no = cur_ln
+            idx += 1
+            continue
+        m_sg = SIGNER_LINE_RE.match(cur_ln)
+        if m_sg and inline_signer is None and (inline_org or inline_doc_no or _looks_like_header_or_title(non_empty[idx + 1])):
+            inline_signer = m_sg.group(1).strip()
+            idx += 1
+            continue
+        break
+
     if explicit_title:
         title = explicit_title.strip()
-        if idx < len(non_empty) and DOCNO_LINE_RE.match(non_empty[idx]):
-            inline_doc_no = non_empty[idx]
-            idx += 1
         if idx < len(non_empty) and non_empty[idx] == title:
             idx += 1
     else:
-        if len(non_empty) >= 2 and DOCNO_LINE_RE.match(non_empty[0]):
-            inline_doc_no = non_empty[0]
-            first_cand = non_empty[1]
-            cand_idx = 2
-        else:
-            first_cand = non_empty[0]
-            cand_idx = 1
+        first_cand = non_empty[idx]
+        cand_idx = idx + 1
         # Minutes with explicit --org banner and no subtitle: never promote a long narrative lead paragraph into a 22pt centered title
         is_minutes_narrative_lead = (
             profile == "minutes"
@@ -514,12 +576,9 @@ def parse_document(
             title = first_cand
             idx = cand_idx
             # Heal accidental manual 2-line split of a single official document title
-            _title_genre_tail = re.compile(
-                r"(?:通知|请示|报告|意见|批复|通报|决定|决议|办法|方案|通告|公告|公示|纪要|函|说明|预案|细则|规程|规定|台账|清单|讲话|致辞|提醒|初报|续报|终报)(?:（[^）]{1,8}）)?$"
-            )
             if (
                 idx < len(non_empty)
-                and not _title_genre_tail.search(title)
+                and not _TITLE_GENRE_TAIL_RE.search(title)
                 and not title.endswith(("。", "！", "？", "：", ":", "；"))
                 and len(non_empty[idx]) <= 22
                 and not re.search(r"[。！？!?；;：:,，|]", non_empty[idx])
@@ -528,7 +587,7 @@ def parse_document(
                 and not H1_RE.match(non_empty[idx])
                 and not CHAPTER_RE.match(non_empty[idx])
                 and not ARTICLE_RE.match(non_empty[idx])
-                and _title_genre_tail.search(non_empty[idx])
+                and _TITLE_GENRE_TAIL_RE.search(non_empty[idx])
             ):
                 title = title + non_empty[idx]
                 idx += 1
@@ -551,17 +610,34 @@ def parse_document(
     if stripped_notes:
         warnings.append("已自动剥离文末助手/拟生成提示行（不排入正式公文打印页）")
 
-    # Peel optional trailing contact / public-release postscript line(s) so they never mask sign-off unit & date
+    # Peel optional trailing contact / public-release / reply-category postscript and inline 抄送 line(s) so they never mask sign-off unit & date
     postscript: list[str] = []
-    while end > idx and (CONTACT_LINE_RE.match(non_empty[end - 1]) or POSTSCRIPT_LINE_RE.match(non_empty[end - 1])):
-        postscript.append(non_empty[end - 1])
-        end -= 1
+    inline_cc: str | None = None
+    while end > idx:
+        tail_ln = non_empty[end - 1]
+        m_cc = INLINE_CC_LINE_RE.match(tail_ln)
+        if m_cc and inline_cc is None:
+            inline_cc = m_cc.group(1).strip()
+            end -= 1
+            continue
+        if CONTACT_LINE_RE.match(tail_ln) or POSTSCRIPT_LINE_RE.match(tail_ln):
+            postscript.append(tail_ln)
+            end -= 1
+            continue
+        break
     postscript.reverse()
 
-    # Peel optional inline发文字号 line immediately after title (before main recipient)
-    if inline_doc_no is None and idx < end and DOCNO_LINE_RE.match(non_empty[idx]):
-        inline_doc_no = non_empty[idx]
-        idx += 1
+    # Peel optional inline发文字号 / 签发人 line immediately after title (before main recipient)
+    if inline_doc_no is None and idx < end:
+        m_ds2 = DOCNO_SIGNER_LINE_RE.match(non_empty[idx])
+        if m_ds2:
+            inline_doc_no = m_ds2.group(1)
+            if inline_signer is None:
+                inline_signer = m_ds2.group(2).strip()
+            idx += 1
+        elif DOCNO_LINE_RE.match(non_empty[idx]):
+            inline_doc_no = non_empty[idx]
+            idx += 1
 
     # Peel optional standalone subtitle line immediately after title (e.g. （征求意见稿） / （2026年12月15日） / ——在……上的讲话)
     subtitle: str | None = None
@@ -815,7 +891,11 @@ def parse_document(
     return {
         "title": title,
         "subtitle": subtitle,
+        "header_meta": header_meta,
+        "inline_org": inline_org,
         "inline_doc_no": inline_doc_no,
+        "inline_signer": inline_signer,
+        "inline_cc": inline_cc,
         "recipient": recipient,
         "body_items": body_items,
         "attachments": attachments,
@@ -1351,14 +1431,14 @@ def _att_num_prefix_chars(prefix: str) -> int:
     units = 0
     for ch in prefix:
         if ch.isdigit():
-            units += 52
+            units += 50
         elif ch == ".":
-            units += 32
+            units += 25
         elif ch.isspace():
-            units += 30
+            units += 25
         else:
             units += 50
-    return max(units, 80)
+    return max(units, 72)
 
 
 def _build_empty_footer_xml() -> str:
@@ -1527,6 +1607,8 @@ def build_docx(
     )
     warnings: list[str] = list(parsed["warnings"])
     effective_doc_no = (doc_no or parsed.get("inline_doc_no") or "").strip() or None
+    effective_signer = (signer or parsed.get("inline_signer") or "").strip() or None
+    effective_cc = (cc or parsed.get("inline_cc") or "").strip() or None
 
     if effective_doc_no and profile in {"formal-preprinted", "formal-digital"}:
         if "〔" not in effective_doc_no or "〕" not in effective_doc_no:
@@ -1546,15 +1628,15 @@ def build_docx(
         extra_mm = max(letterhead_reserve_mm - 37.0, 0.0)
         if extra_mm > 0:
             blocks.append(_p("", jc="left", line_twips=mm_to_twips(extra_mm)))
-        if effective_doc_no and signer:
+        if effective_doc_no and effective_signer:
             # Upward doc: doc_no left-1-char, signer right-1-char on same line using borderless 2-col table
-            blocks.append(_doc_no_signer_table(effective_doc_no, signer))
+            blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer))
         elif effective_doc_no:
             blocks.append(_p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=120))
-        elif signer:
+        elif effective_signer:
             blocks.append(
                 _p(
-                    _run("签发人：", FONT_BODY, 32) + _run(signer, FONT_H2, 32),
+                    _run("签发人：", FONT_BODY, 32) + _run(effective_signer, FONT_H2, 32),
                     jc="right",
                     right_chars=100,
                     after=120,
@@ -1564,25 +1646,25 @@ def build_docx(
         blocks.append(_blank_p())
         blocks.append(_blank_p())
     elif profile == "formal-digital":
-        banner_text = (org or parsed["sign_unit"] or "").strip()
-        if not org and parsed["sign_unit"]:
+        banner_text = (org or parsed.get("inline_org") or parsed["sign_unit"] or "").strip()
+        if not org and not parsed.get("inline_org") and parsed["sign_unit"]:
             warnings.append("formal-digital 版式未显式传 --org，已临时借用落款单位作版头；正式红头通常须以“……文件”结尾，请显式传入 --org")
         if banner_text:
             b_lines, b_sz, b_line_twips = _redhead_banner_spec(banner_text, minutes=False)
             blocks.append(
                 _p(_render_banner_runs(b_lines, b_sz), jc="center", line_twips=b_line_twips, before=100, after=240)
             )
-        if effective_doc_no and signer:
-            blocks.append(_doc_no_signer_table(effective_doc_no, signer, red_rule=False))
+        if effective_doc_no and effective_signer:
+            blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer, red_rule=False))
             blocks.append(_p(_run(" ", FONT_BODY, 8), jc="left", line_twips=60, after=80, bottom_border=("single", 18, RED_HEX)))
         elif effective_doc_no:
             blocks.append(
                 _p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=160, bottom_border=("single", 18, RED_HEX))
             )
-        elif signer:
+        elif effective_signer:
             blocks.append(
                 _p(
-                    _run("签发人：", FONT_BODY, 32) + _run(signer, FONT_H2, 32),
+                    _run("签发人：", FONT_BODY, 32) + _run(effective_signer, FONT_H2, 32),
                     jc="right",
                     right_chars=100,
                     after=160,
@@ -1603,6 +1685,12 @@ def build_docx(
         elif org:
             blocks.append(_p("", jc="left", line_twips=80, bottom_border=("single", 12, RED_HEX)))
         blocks.append(_blank_p())
+
+    # 1.5 Optional header metadata lines (e.g. 办理类别：B类 / 公开属性：主动公开) above title
+    if parsed.get("header_meta"):
+        for hm_line in parsed["header_meta"]:
+            blocks.append(_p(_run(hm_line, FONT_BODY, 32), jc="right", right_chars=100, emit_char_units=False, keep_next=True))
+        blocks.append(_blank_p(keep_next=True))
 
     # 2. Main Title (独立样式，不入目录，二号方正小标宋简体，梯形/菱形智能断行，居中不加粗，固定行距31磅=620 twips)
     title_lines = _wrap_trapezoid_title(parsed["title"]) if parsed["title"] else []
@@ -1765,11 +1853,15 @@ def build_docx(
             if kind == "attendance" and s_idx > 0 and items_seq[s_idx - 1][0] != "attendance":
                 blocks.append(_blank_p(keep_next=True))
             next_is_attendance = next_item is not None and next_item[0] == "attendance"
+            est_att_lines = sum(
+                max(1, math.ceil((_display_width_chars(a) + 3.0) / 28.0))
+                for a in parsed["attachments"]
+            )
             is_last_short_before_signoff = (
                 allow_signoff_bind
                 and s_idx == n_items - 1
                 and has_signoff
-                and not parsed["attachments"]
+                and (not parsed["attachments"] or (len(parsed["attachments"]) <= 3 and est_att_lines <= 6))
                 and len(txt_s) <= 120
             )
             blocks.append(
@@ -1923,6 +2015,8 @@ def build_docx(
     # Optional trailing contact / public-release postscript block directly below sign-off (GB/T 9704 §7.3.6)
     postscript_lines = parsed.get("postscript") or []
     if postscript_lines:
+        if has_signoff:
+            blocks.append(_blank_p())
         for ps_line in postscript_lines:
             blocks.append(_p(_run(ps_line, FONT_BODY, 32), first_line_chars=200))
 
@@ -1984,7 +2078,7 @@ def build_docx(
 
     # 7. Optional Colophon (版记，四号仿宋，156mm 定宽表格保障 Word/WPS/QuickLook 一致渲染)
     need_empty_footer = False
-    if cc or print_org or print_date:
+    if effective_cc or print_org or print_date:
         p_org = (print_org or "").strip()
         p_date = (print_date or "").strip()
         if cc and not p_org and not p_date:
@@ -1997,7 +2091,7 @@ def build_docx(
                 '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>'
                 f"{_make_sect_pr(footer_refs)}</w:pPr></w:p>"
             )
-            blocks.append(_colophon_table(cc=cc, print_org=p_org, print_date=p_date))
+            blocks.append(_colophon_table(cc=effective_cc, print_org=p_org, print_date=p_date))
             blocks.append('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="exact"/></w:pPr></w:p>')
             if effective_pn == "standard":
                 empty_refs = (
@@ -2009,7 +2103,7 @@ def build_docx(
             sect_pr = _make_sect_pr(empty_refs, break_type="nextPage")
         else:
             blocks.append(_blank_p())
-            blocks.append(_colophon_table(cc=cc, print_org=p_org, print_date=p_date))
+            blocks.append(_colophon_table(cc=effective_cc, print_org=p_org, print_date=p_date))
             sect_pr = _make_sect_pr(footer_refs)
     else:
         sect_pr = _make_sect_pr(footer_refs)
@@ -2141,11 +2235,11 @@ def build_docx(
                 zf.writestr(part_name, part_xml.encode("utf-8"))
 
         # Self-verify ZIP integrity, GB/T 9704 OpenXML compliance, pagination estimate, and prose_lint
-        has_colophon = bool(cc or print_org or print_date)
+        has_colophon = bool(effective_cc or print_org or print_date)
         est_pages, tail_lines = _estimate_pagination(
             profile=profile,
             letterhead_reserve_mm=letterhead_reserve_mm,
-            has_org=bool(org or (profile == "formal-digital" and parsed["sign_unit"])),
+            has_org=bool(org or (profile == "formal-digital" and (parsed.get("inline_org") or parsed["sign_unit"]))),
             has_doc_no=bool(effective_doc_no),
             title_line_count=len(title_lines),
             parsed=parsed,
