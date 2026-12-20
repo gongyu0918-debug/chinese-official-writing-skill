@@ -26,7 +26,7 @@
 - **纯文本直出规范 `.docx`（`scripts/build_docx.py`）**：零依赖自动配 A4、国标边距、双字体（Mac 缺仿宋/小标宋可加 `--font-preset macos`）、28 磅行距、梯形断行、管道表转原生表（含 `<br>`、数值右齐、表题/单位/表注与 `--table-style grid|three-line`，制表决策见 `references/table-and-data.md`）、联合落款/联系人、大纲级别、防拆页与奇偶页码：
   - 普通 Word 正文稿：`python3 -B -X utf8 "<Skill目录>/scripts/build_docx.py" --input - --output "<输出.docx>" --profile ordinary`（不含红头与签发人栏）
   - 预印红头纸套打（首面留白 72mm）：`--profile formal-preprinted --doc-no "××发〔2026〕1号"`（上行加 `--signer "姓名"`，不盖章加 `--seal-mode unstamped`）
-  - 电子红头（仅明确要求时）：`--profile formal-digital --org "××市人民政府文件" --doc-no "××发〔2026〕1号"`；**党委红头加 `--party-star`**（居中红色五角星分隔线），**双机关联合红头**用 `--org "甲机关|乙机关"`，版记加 `--cc`/`--print-org`/`--print-date`/`--colophon-separate-page`；纪要用 `--profile minutes`。
+  - 电子红头（仅明确要求时）：`--profile formal-digital --org "××市人民政府文件" --doc-no "××发〔2026〕1号"`；**居中红星分隔线加 `--party-star`**（适用带红星版头），**双单位联合版头**用 `--org "甲单位|乙单位"`，版记加 `--cc`/`--print-org`/`--print-date`/`--colophon-separate-page`；纪要用 `--profile minutes`。
   - **国标信函式（GB/T 9704 §10.1，仅明确要求信函版式时）**：`--profile letter --org "××市××局" --doc-no "××函〔2026〕1号"`（首面上边距 30mm、170mm 红双线、首页底双线无页码、无反线抄送；不印红线加 `--no-red-lines`）。
   - **文壳分离与另面横排附件**：文首支持可选 `---` 元信息头集中写 `profile`/`org`/`doc_no`/`signer`/`party_star`/`cc`/`print_org`/`print_date`/`font_preset`（命令行参数优先覆盖）；纯文本用 `=== 附件：题名 ===` 或 `=== 附件（横排）：宽表名 ===` 切出另面实体附件（含 `≥6` 列宽表自动切 A4 横排 225mm 版宽），正文宽表可传 `--auto-landscape-wide-tables`。
   - **一步出件与自检**：内置 ZIP、国标与 `prose_lint` 自检（高危硬错或首行聊天外壳令 `ok: false` 退出非零且不落盘覆盖正式稿；纯版式导出加 `--format-only` 不阻断且保留原末行，输入前须确保无文外附言）。
