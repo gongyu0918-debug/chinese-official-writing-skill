@@ -28,7 +28,7 @@
 
 ## 效果示例
 
-![公文 Word 红头请示示例](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.4/demo-gbt9704-qingshi-preview.png?v=4)
+![公文 Word 红头请示示例](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.13/demo-gbt9704-qingshi-preview.png)
 
 <details>
 <summary>查看示例提示词 · Antigravity · 高思考深度</summary>
