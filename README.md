@@ -1,8 +1,8 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.3.11-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.11)
-[![ClawHub downloads: 14,435](https://img.shields.io/badge/ClawHub%20downloads-14%2C435-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 590,025](https://img.shields.io/badge/SkillHub%20downloads-590%2C025-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![Version](https://img.shields.io/badge/version-2.3.12-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.12)
+[![ClawHub downloads: 14,535](https://img.shields.io/badge/ClawHub%20downloads-14%2C535-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 591,292](https://img.shields.io/badge/SkillHub%20downloads-591%2C292-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 [![WorkBuddy installs: 9.53w](https://img.shields.io/badge/WorkBuddy%20installs-9.53w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -24,7 +24,7 @@
 - **把握权责分寸**：按“谁写的、给谁看”把关口吻——向上和平级争取支持时不抱怨、不要挟；对外通报扛真责、不抛推脱话；批复批而不包、批评通报点到即止；写新闻自动切回客观中立。
 - **主次分明、详略得当**：按接稿人最急需拍板或办理的事项筛选材料，把请批事项、核心难题与关键数字前置写透，无关背景果断压短，不凑对称三段、不拖空洞尾巴；细目多时自动归表，正文只提炼总盘与极值。
 - **去 AI 味、守零编造底线**：清掉职场黑话与高频套词，严格保留来料主体、数字、日期与已办待办状态，不乱补依据和审批结论。
-- **自带核校与规范 Word 导出**：自动核查字数、表格算账与公开脱敏，支持既有 Word 局部修订，并可导出符合机关公文排版标准的 `.docx` 文件。
+- **自带核校与完整 GB/T 9704 国标 Word 导出**：自动核查字数、表格算账与公开脱敏，支持既有 Word 原位修订批注，并可离线导出普通稿、预印套打、电子红头（含党委五角星与双机关联合红头）、国标信函式、纪要及另面横排宽表等规范 `.docx` 文件（内置 macOS 字体回退）。
 
 ## 效果示例
 
@@ -39,7 +39,7 @@
 
 ## 专业版
 
-本项目持续以 MIT 协议开源维护，日常写稿、审校和常规 Word 导出已经够用。如果对成稿质量、逻辑审校和正式公文格式有更严谨的要求，可按需选用同作者专业版：
+本项目持续以 MIT 协议开源维护，覆盖日常公文写稿、审校与完整 GB/T 9704 法定标准 Word 导出。如需要克隆本单位专属红头样稿、内部签报呈批单与政务简报专版、复杂合并单元格表单、财政预算与审计整改等垂直专项深审或云端多轮精校，可按需选用同作者专业版：
 
 - **通用 PaySkill（OpenClaw / Claude Code / Codex / Cursor 等）**：功能介绍、实拍效果与安装见 [official-writing-pro-client](https://github.com/gongyu0918-debug/official-writing-pro-client)（目前通过 `alipay-bot` 付款，[爱发电](https://afdian.com/a/gongwenpro) 正在认证中）
 - **WorkBuddy 平台上架版**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)
@@ -55,4 +55,4 @@
 
 ---
 
-**声明与许可**：本工具仅作起草与核稿辅助，正式发文前请自行完成事实、权责与保密审查。技能目录 `chinese-official-writing` · 当前版本 **2.3.11** · [MIT License](LICENSE)
+**声明与许可**：本工具仅作起草与核稿辅助，正式发文前请自行完成事实、权责与保密审查。技能目录 `chinese-official-writing` · 当前版本 **2.3.12** · [MIT License](LICENSE)

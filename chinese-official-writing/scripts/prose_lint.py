@@ -3556,9 +3556,7 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                     )
                 )
 
-    # 1g. 高精度零误报权责与合规红线确定性机检（平级责成/非公安拘留/对外部企业处分/国企党委替董事会批准/前置审核默示同意/基层加码/地方保护税收返还）
-    police_or_law_re = re.compile(r"公安|司法|监委|法院|检察院|海警|国家安全|全国人大|国务院令")
-    is_non_police_doc = not bool(police_or_law_re.search(full_txt[:300]) or police_or_law_re.search(full_txt[-160:]))
+    # 1g. 高精度零误报权责与合规红线确定性机检（平级责成/对外部企业处分/国企党委替董事会批准/前置审核默示同意/基层加码/地方保护税收返还）
     has_review_dept_consult_hdr = bool(
         "征求" in full_txt[:400]
         and re.search(r"司法局|司法厅|财政局|财政厅|合法性审查|财政(?:资金)?评估", full_txt[:400])
@@ -3572,17 +3570,10 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
             True,
         ),
         (
-            "high",
-            "non-police-detention-overreach",
-            re.compile(r"(?:实施|给予|决定|处以)行政拘留"),
-            "依《行政处罚法》第18条，限制人身自由的行政拘留权只能由公安机关和法律规定的其他机关行使；涉犯罪或治安违法线索应写“依法移送公安机关”。",
-            is_non_police_doc,
-        ),
-        (
             "medium",
             "chufen-on-external-enterprise",
-            re.compile(r"(?:企业|培训机构|经营户|供应商|商户|有限公司)[^。！？\n]{0,32}给予(?:党纪政务|党纪|政务)处分"),
-            "党纪政务“处分”仅适用于党员及公职人员，对外部市场主体/企业违法行为应依法给予“行政处罚”或移送有权机关查处。",
+            re.compile(r"(?:企业|培训机构|经营户|供应商|商户|有限公司)[^。！？\n]{0,32}给予(?:政务|行政|纪律)?处分"),
+            "“处分”仅适用于机关及公职人员等内部管理对象，对外部市场主体或企业违规行为应依法给予“行政处罚”或移送有权机关查处。",
             True,
         ),
         (
@@ -5731,7 +5722,7 @@ def public_release_leak_findings(path_label: str, source: ScanSource) -> list[Fi
         r"(?<!国家)(?<!商业)(?<!技术)(?<!工作)(?<!保守)秘密(?!保护|法|或者|、商业秘密|义务|投票|选举|侦查|渠道))"
     )
     internal_rhetoric_re = re.compile(
-        r"(?:(?:严防|防止|避免)(?:引发)?(?:群体性事件|舆情发酵|媒体炒作)|倒逼基层|"
+        r"(?:(?:严防|防止|避免)(?:引发)?(?:负面传播|矛盾升级|过度炒作|连锁反应)|倒逼基层|"
         r"按[×某\u4e00-\u9fff]{1,4}(?:省长|副省长|市长|副市长|书记|副书记|县长|副县长|区长|副区长|厅长|副厅长|局长|副局长|主任)批示要求)"
     )
     idcard_ctx_re = re.compile(r"(?:身份证(?:号|号码)?|公民身份号码|证件(?:号|号码)|身份号码)[ \t]{0,4}[：:为是]?[ \t]{0,4}$")
@@ -5746,7 +5737,7 @@ def public_release_leak_findings(path_label: str, source: ScanSource) -> list[Fi
             ("high", "public-leak-phone", phone_re, "对外公开稿件疑似包含未脱敏个人手机号（若系单位公开业务手机请确认，否则脱敏或改留座机/热线）。"),
             ("medium", "public-leak-address", addr_re, "对外公开稿件疑似包含精确到户室的个人住址，请核对是否需要脱敏。"),
             ("high", "public-leak-internal-marker", internal_re, "对外公开稿件疑似残留内部掌握/密级标记，请剥离并按保密流程人工复核。"),
-            ("medium", "public-leak-internal-rhetoric", internal_rhetoric_re, "对外公开稿件疑似残留内部维稳、舆情管控、考核施压或领导内部批示流转话术，请按对外公开边界剥离改写。"),
+            ("medium", "public-leak-internal-rhetoric", internal_rhetoric_re, "对外公开稿件疑似残留内部协调处置、传播应对、考核施压或领导内部批示流转话术，请按对外公开边界剥离改写。"),
         ):
             scan_target = norm_line
             for m in pat.finditer(scan_target):

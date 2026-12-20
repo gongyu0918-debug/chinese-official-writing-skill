@@ -1,34 +1,40 @@
 #!/usr/bin/env python3
 """Zero-dependency deterministic GB/T 9704-2012 Chinese official document DOCX builder.
 
-Uses Python 3 standard library only (zipfile + OpenXML). Supports:
+Uses Python 3 standard library only (zipfile + OpenXML + stdlib PNG rules). Supports:
 - ordinary          : Standard office/internal official document (A4, GB/T 9704 fonts/spacing, no redhead)
 - formal-preprinted : Formal GB/T 9704 layout reserving space for preprinted red letterhead paper, mirrored margins, odd/even page numbers
-- formal-digital    : Full electronic redhead GB/T 9704 layout (only when explicitly requested)
+- formal-digital    : Full electronic redhead GB/T 9704 layout (single organ, 2-organ joint redhead, optional Party ★ divider)
+- letter            : GB/T 9704 §10.1 official letter layout (30mm top, 170mm thick-thin/thin-thick red double rules, page-1 unnumbered)
 - minutes           : Official meeting minutes layout with header banner and divider line
 """
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
 import re
+import struct
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 import zipfile
+import zlib
 
 # Resolve sibling prose_lint for post-build verification
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import math
 from prose_lint import external_note_heading, read_docx, scan  # noqa: E402
 
-PROFILES = ("ordinary", "formal-preprinted", "formal-digital", "minutes")
+PROFILES = ("ordinary", "formal-preprinted", "formal-digital", "letter", "minutes")
 SEAL_MODES = ("stamped", "unstamped")
 PAGE_NUMBER_MODES = ("auto", "standard", "center", "none")
 TABLE_STYLES = ("grid", "three-line")
+FONT_PRESETS = ("standard", "macos")
 
 # Exact GB/T 9704-2012 dimensions in twips (1 mm = 1440 / 25.4 twips)
 def mm_to_twips(mm: float) -> int:
@@ -38,12 +44,17 @@ def mm_to_twips(mm: float) -> int:
 A4_W = mm_to_twips(210.0)   # 11906
 A4_H = mm_to_twips(297.0)   # 16838
 M_TOP = mm_to_twips(37.0)   # 2098
+M_LETTER_TOP = mm_to_twips(30.0)  # 1701 (GB/T 9704 §10.1)
 M_BOT = mm_to_twips(35.0)   # 1984
 M_LEFT = mm_to_twips(28.0)  # 1587 (inside/binding edge)
 M_RIGHT = mm_to_twips(26.0) # 1474 (outside edge)
 CONTENT_W = A4_W - M_LEFT - M_RIGHT  # 8845 dxa (156mm exact GB/T 9704 text box width)
+LANDSCAPE_CONTENT_W = A4_H - M_TOP - M_BOT  # 12756 dxa (225mm exact GB/T 9704 §8 rotated binding width)
+LETTER_BLEED_TWIPS = mm_to_twips(7.0)  # 397 dxa (170mm rule = 156mm + 7mm each side)
 M_FOOTER = mm_to_twips(23.0) # 1304 (~7mm below text bottom edge)
+M_LETTER_FOOTER = mm_to_twips(20.0)  # 1134 (GB/T 9704 §10.1)
 M_HEADER = mm_to_twips(15.0)
+EMU_PER_MM = 36000
 
 FONT_TITLE = "方正小标宋简体"
 FONT_BODY = "仿宋_GB2312"
@@ -52,6 +63,72 @@ FONT_H2 = "楷体_GB2312"
 FONT_PAGE = "宋体"
 FONT_ASCII = "Times New Roman"
 RED_HEX = "CC0000"
+
+
+@dataclass(frozen=True)
+class FontSpec:
+    title: str = FONT_TITLE
+    body: str = FONT_BODY
+    h1: str = FONT_H1
+    h2: str = FONT_H2
+    page: str = FONT_PAGE
+    ascii: str = FONT_ASCII
+    title_bold: bool = False
+    h1_bold: bool = False
+
+
+_DEFAULT_FONTS = FontSpec()
+_FONT_PRESET_MAP: dict[str, FontSpec] = {
+    "standard": _DEFAULT_FONTS,
+    "macos": FontSpec(
+        title="Songti SC",
+        body="STFangsong",
+        h1="Heiti SC",
+        h2="Kaiti SC",
+        page="Songti SC",
+        ascii="Times New Roman",
+        title_bold=True,
+        h1_bold=True,
+    ),
+}
+
+
+def _resolve_fonts(font_preset: str = "standard") -> FontSpec:
+    if font_preset not in _FONT_PRESET_MAP:
+        raise ValueError(f"unsupported font_preset: {font_preset}")
+    return _FONT_PRESET_MAP[font_preset]
+
+
+PLAIN_ENTITY_SEP_RE = re.compile(
+    r"^===\s*(?:(?P<kw>ATTACHMENT)(?:\((?P<orient_en>landscape|portrait)\))?\s*[:：]\s*(?P<att_en>.+?)|"
+    r"(?P<lbl>附件(?:\s*\d+)?)(?:[（(](?P<orient_zh>横排|竖排)[）)])?\s*(?:[：:|｜]\s*(?P<title_zh>.+?))?)\s*===$",
+    re.I,
+)
+_FRONTMATTER_KV_LINE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,40}\s*[:：]")
+_FRONTMATTER_KEY_MAP: dict[str, str] = {
+    "profile": "profile",
+    "template": "profile",
+    "org": "org",
+    "orgs": "org",
+    "doc_no": "doc_no",
+    "docno": "doc_no",
+    "signer": "signer",
+    "title": "title",
+    "cc": "cc",
+    "print_org": "print_org",
+    "print_date": "print_date",
+    "seal_mode": "seal_mode",
+    "page_numbers": "page_numbers",
+    "page_number_mode": "page_numbers",
+    "table_style": "table_style",
+    "font_preset": "font_preset",
+    "party_star": "party_star",
+    "with_star": "party_star",
+    "no_red_lines": "no_red_lines",
+    "letterhead_reserve_mm": "letterhead_reserve_mm",
+    "colophon_separate_page": "colophon_separate_page",
+    "auto_landscape_wide_tables": "auto_landscape_wide_tables",
+}
 
 DATE_LINE_RE = re.compile(r"^\d{4}年\d{1,2}月\d{1,2}日(?:[\s　]*\d{1,2}时(?:\d{1,2}分)?)?$")
 PLACEHOLDER_DATE_LINE_RE = re.compile(r"^【待(?:补|核|定)[：:][^】]{0,16}(?:日期|时间|年月日)[^】]{0,8}】$")
@@ -164,6 +241,7 @@ def _rpr(
     unbold: bool = False,
     color: str | None = None,
     ascii_font: str = FONT_ASCII,
+    char_spacing: int = 0,
 ) -> str:
     if bold:
         b_xml = "<w:b/><w:bCs/>"
@@ -172,11 +250,12 @@ def _rpr(
     else:
         b_xml = ""
     c_xml = f'<w:color w:val="{color}"/>' if color else ""
+    sp_xml = f'<w:spacing w:val="{char_spacing}"/>' if char_spacing else ""
     return (
         "<w:rPr>"
         f'<w:rFonts w:ascii="{xml_escape(ascii_font)}" w:hAnsi="{xml_escape(ascii_font)}" '
         f'w:eastAsia="{xml_escape(east_asia)}" w:cs="{xml_escape(ascii_font)}"/>'
-        f"{b_xml}{c_xml}"
+        f"{b_xml}{c_xml}{sp_xml}"
         f'<w:sz w:val="{sz_half_pt}"/><w:szCs w:val="{sz_half_pt}"/>'
         "</w:rPr>"
     )
@@ -190,8 +269,13 @@ def _run(
     bold: bool = False,
     unbold: bool = False,
     color: str | None = None,
+    ascii_font: str = FONT_ASCII,
+    char_spacing: int = 0,
 ) -> str:
-    return f'<w:r>{_rpr(east_asia, sz_half_pt, bold=bold, unbold=unbold, color=color)}<w:t xml:space="preserve">{xml_escape(_sanitize_xml_text(text))}</w:t></w:r>'
+    return (
+        f'<w:r>{_rpr(east_asia, sz_half_pt, bold=bold, unbold=unbold, color=color, ascii_font=ascii_font, char_spacing=char_spacing)}'
+        f'<w:t xml:space="preserve">{xml_escape(_sanitize_xml_text(text))}</w:t></w:r>'
+    )
 
 
 def _p(
@@ -204,6 +288,7 @@ def _p(
     after: int = 0,
     first_line_chars: int = 0,
     left_chars: int = 0,
+    left_twips: int | None = None,
     right_chars: int = 0,
     right_twips: int = 0,
     hanging_chars: int = 0,
@@ -215,6 +300,7 @@ def _p(
     page_break_before: bool = False,
     bottom_border: tuple[str, int, str] | None = None,
     top_border: tuple[str, int, str] | None = None,
+    p_mark_sz: int | None = None,
 ) -> str:
     ppr_parts: list[str] = []
     if style_id:
@@ -233,7 +319,9 @@ def _p(
     ppr_parts.append(f'<w:spacing w:before="{before}" w:after="{after}" w:line="{line_twips}" w:lineRule="{line_rule}"/>')
     ind_attrs = []
     use_char_units = emit_char_units and abs(char_twips - 3.2) < 1e-6
-    if left_chars:
+    if left_twips is not None:
+        ind_attrs.append(f'w:left="{left_twips}"')
+    elif left_chars:
         tw = round(left_chars * char_twips)
         ind_attrs.append(f'w:leftChars="{left_chars}" w:left="{tw}"' if use_char_units else f'w:left="{tw}"')
     if right_chars:
@@ -247,14 +335,308 @@ def _p(
     if hanging_chars:
         tw = round(hanging_chars * char_twips)
         ind_attrs.append(f'w:hangingChars="{hanging_chars}" w:hanging="{tw}"' if use_char_units else f'w:hanging="{tw}"')
-    elif left_chars and not first_line_chars:
+    elif left_chars and not first_line_chars and left_twips is None:
         ind_attrs.append('w:firstLineChars="0" w:firstLine="0"' if use_char_units else 'w:firstLine="0"')
     if ind_attrs:
         ppr_parts.append(f"<w:ind {' '.join(ind_attrs)}/>")
     ppr_parts.append(f'<w:jc w:val="{jc}"/>')
     if outline_lvl is not None:
         ppr_parts.append(f'<w:outlineLvl w:val="{outline_lvl}"/>')
+    if p_mark_sz is not None:
+        ppr_parts.append(f'<w:rPr><w:sz w:val="{p_mark_sz}"/><w:szCs w:val="{p_mark_sz}"/></w:rPr>')
     return f"<w:p><w:pPr>{''.join(ppr_parts)}</w:pPr>{runs_xml}</w:p>"
+
+
+def _encode_png_rgba(w: int, h: int, buf: bytearray) -> bytes:
+    """Pure-stdlib RGBA PNG encoder (deterministic, zero third-party dependencies)."""
+
+    def _chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    raw = bytearray()
+    stride = w * 4
+    for y in range(h):
+        raw.append(0)
+        raw.extend(buf[y * stride : (y + 1) * stride])
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+        + _chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+        + _chunk(b"IEND", b"")
+    )
+
+
+@lru_cache(maxsize=4)
+def _make_double_rule_png(thick_top: bool = True) -> bytes:
+    """300-DPI crisp #CC0000 170mm double red rule for GB/T 9704 §10.1 official letters."""
+    w, h = 2008, 24
+    buf = bytearray(w * h * 4)
+    y_ranges = (range(0, 11), range(19, 24)) if thick_top else (range(0, 5), range(13, 24))
+    row_bytes = b"\xcc\x00\x00\xff" * w
+    for yr in y_ranges:
+        for y in yr:
+            pos = y * w * 4
+            buf[pos : pos + w * 4] = row_bytes
+    return _encode_png_rgba(w, h, buf)
+
+
+@lru_cache(maxsize=2)
+def _make_star_rule_png() -> bytes:
+    """300-DPI crisp #CC0000 156mm Party red rule with centered ★ vertically bisected (GB/T 9704 §7.2.7)."""
+    w, h = 1842, 60
+    cx, cy = w / 2.0, h / 2.0
+    r_out = 27.5
+    r_in = r_out * math.sin(math.radians(18)) / math.sin(math.radians(54))
+    pts: list[tuple[float, float]] = []
+    for k in range(10):
+        ang = math.radians(-90 + k * 36)
+        r = r_out if k % 2 == 0 else r_in
+        pts.append((cx + r * math.cos(ang), cy + r * math.sin(ang)))
+
+    def _in_poly(x: float, y: float) -> bool:
+        inside = False
+        n = len(pts)
+        j = n - 1
+        for i in range(n):
+            xi, yi = pts[i]
+            xj, yj = pts[j]
+            if ((yi > y) != (yj > y)) and (x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi):
+                inside = not inside
+            j = i
+        return inside
+
+    buf = bytearray(w * h * 4)
+    bar_y0, bar_y1 = int(cy - 4), int(cy + 4)
+    gap_l, gap_r = int(cx - r_out - 14), int(cx + r_out + 14)
+    for y in range(bar_y0, bar_y1):
+        for x in range(0, gap_l):
+            idx = (y * w + x) * 4
+            buf[idx : idx + 4] = b"\xcc\x00\x00\xff"
+        for x in range(gap_r, w):
+            idx = (y * w + x) * 4
+            buf[idx : idx + 4] = b"\xcc\x00\x00\xff"
+
+    x0, x1 = max(0, int(cx - r_out - 2)), min(w - 1, int(cx + r_out + 2))
+    y0, y1 = max(0, int(cy - r_out - 2)), min(h - 1, int(cy + r_out + 2))
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            hits = 0
+            for sy in (0.125, 0.375, 0.625, 0.875):
+                for sx in (0.125, 0.375, 0.625, 0.875):
+                    if _in_poly(x + sx, y + sy):
+                        hits += 1
+            if hits:
+                idx = (y * w + x) * 4
+                buf[idx : idx + 4] = bytes([204, 0, 0, round(255 * hits / 16)])
+    return _encode_png_rgba(w, h, buf)
+
+
+def _inline_pic_run(rid: str, doc_id: int, docpr_name: str, pic_name: str, cx: int, cy: int) -> str:
+    return (
+        "<w:r><w:drawing>"
+        '<wp:inline distT="0" distB="0" distL="0" distR="0">'
+        f'<wp:extent cx="{cx}" cy="{cy}"/>'
+        '<wp:effectExtent l="0" t="0" r="0" b="0"/>'
+        f'<wp:docPr id="{doc_id}" name="{xml_escape(docpr_name)}"/>'
+        '<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>'
+        '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        f'<pic:nvPicPr><pic:cNvPr id="{doc_id}" name="{xml_escape(pic_name)}"/><pic:cNvPicPr/></pic:nvPicPr>'
+        f'<pic:blipFill><a:blip r:embed="{xml_escape(rid)}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+        f'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+        "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
+    )
+
+
+def _render_rule_drawing_p(
+    rid: str,
+    doc_id: int,
+    name: str,
+    w_mm: float,
+    h_mm: float,
+    *,
+    bleed_twips: int = 0,
+    before: int = 0,
+    after: int = 0,
+) -> str:
+    cx = round(w_mm * EMU_PER_MM)
+    cy = round(h_mm * EMU_PER_MM)
+    drawing = _inline_pic_run(rid, doc_id, name, f"{name}.png", cx, cy)
+    return _p(
+        drawing,
+        jc="center",
+        line_twips=240,
+        line_rule="auto",
+        before=before,
+        after=after,
+        left_twips=-bleed_twips if bleed_twips else None,
+        right_twips=-bleed_twips if bleed_twips else 0,
+        p_mark_sz=2,
+    )
+
+
+def _build_letter_first_footer_rels_xml() -> str:
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rIdFooterRule" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
+        'Target="media/gbt9704_rule_letter_bot.png"/>'
+        "</Relationships>"
+    )
+
+
+def _build_letter_first_footer_xml(*, red_lines: bool = True) -> str:
+    """GB/T 9704 §10.1 letter page-1 footer: no page number, optional 170mm red thin-thick bottom rule."""
+    if red_lines:
+        body = _render_rule_drawing_p(
+            "rIdFooterRule",
+            904,
+            "GBT9704_RULE_LETTER_BOT",
+            170.0,
+            2.0,
+            bleed_twips=LETTER_BLEED_TWIPS,
+        )
+    else:
+        body = _p("", jc="left", line_twips=200)
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+        'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        f"{body}"
+        "</w:ftr>"
+    )
+
+
+def _split_plain_frontmatter_and_attachments(raw_text: str) -> tuple[dict[str, object], str, list[dict[str, object]]]:
+    """Parse optional top `---` KV metadata header and `=== 附件... ===` entity attachment blocks."""
+    text = raw_text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    meta: dict[str, object] = {}
+
+    if lines and lines[0].strip() == "---":
+        end_fm = -1
+        for i in range(1, min(len(lines), 40)):
+            if lines[i].strip() == "---":
+                end_fm = i
+                break
+        if end_fm != -1:
+            fm_lines = [ln.strip() for ln in lines[1:end_fm] if ln.strip() and not ln.strip().startswith("#")]
+            looks_like_fm = bool(fm_lines) and (
+                all(_FRONTMATTER_KV_LINE_RE.match(s) or bool(re.match(r"^-\s+\S", s)) for s in fm_lines)
+                or any(
+                    (":" in s or "：" in s)
+                    and re.split(r"[:：]", s, maxsplit=1)[0].strip().lower() in _FRONTMATTER_KEY_MAP
+                    for s in fm_lines
+                )
+            )
+            if looks_like_fm:
+                candidate_kv: dict[str, object] = {}
+                unknown_keys: list[str] = []
+                bad_lines: list[str] = []
+                last_list_key: str | None = None
+                bool_keys = {"party_star", "no_red_lines", "colophon_separate_page", "auto_landscape_wide_tables"}
+                for s in fm_lines:
+                    m_dash = re.match(r"^-\s+(.+)$", s)
+                    if m_dash and last_list_key is not None:
+                        item_val = m_dash.group(1).strip().strip('"').strip("'").strip()
+                        if item_val:
+                            lst = candidate_kv.setdefault(last_list_key, [])
+                            if isinstance(lst, list):
+                                lst.append(item_val)
+                        continue
+                    last_list_key = None
+                    if ":" not in s and "：" not in s:
+                        bad_lines.append(s)
+                        continue
+                    k_raw, v_raw = re.split(r"[:：]", s, maxsplit=1)
+                    k_clean = k_raw.strip()
+                    k_norm = _FRONTMATTER_KEY_MAP.get(k_clean.lower())
+                    if not k_norm:
+                        unknown_keys.append(k_clean)
+                        continue
+                    v = v_raw.strip()
+                    if (v.startswith('"') and v.endswith('"')) or (v.startswith("'") and v.endswith("'")):
+                        v = v[1:-1]
+                    if k_norm == "org" and v == "":
+                        candidate_kv[k_norm] = []
+                        last_list_key = k_norm
+                    elif k_norm in bool_keys:
+                        candidate_kv[k_norm] = v.lower() in {"true", "1", "yes", "on"}
+                    elif k_norm == "letterhead_reserve_mm":
+                        try:
+                            candidate_kv[k_norm] = float(v)
+                        except ValueError as exc:
+                            raise ValueError(f"纯文本 --- 元信息头 letterhead_reserve_mm 数值无效：{v}") from exc
+                    elif k_norm == "org" and v.startswith("[") and v.endswith("]"):
+                        try:
+                            candidate_kv[k_norm] = json.loads(v)
+                        except json.JSONDecodeError:
+                            items = [it.strip().strip('"').strip("'").strip() for it in re.split(r"[,，]", v[1:-1]) if it.strip()]
+                            candidate_kv[k_norm] = items if items else v
+                    else:
+                        candidate_kv[k_norm] = v
+                if unknown_keys or bad_lines:
+                    valid_keys = ", ".join(sorted(set(_FRONTMATTER_KEY_MAP.values())))
+                    parts: list[str] = []
+                    if unknown_keys:
+                        parts.append(f"不支持字段：{', '.join(unknown_keys)}")
+                    if bad_lines:
+                        parts.append(f"无法解析行：{'; '.join(bad_lines)}")
+                    raise ValueError(f"纯文本 --- 元信息头解析失败（{'；'.join(parts)}）。支持字段：{valid_keys}")
+                if candidate_kv:
+                    meta = candidate_kv
+                    lines = lines[end_fm + 1 :]
+
+    main_lines: list[str] = []
+    att_raw: list[tuple[str, str, str | None, list[str]]] = []
+    cur_att: tuple[str, str, str | None, list[str]] | None = None
+    for ln in lines:
+        m = PLAIN_ENTITY_SEP_RE.match(ln.strip())
+        if m:
+            if cur_att is not None:
+                att_raw.append(cur_att)
+            if m.group("kw"):
+                orient: str | None = m.group("orient_en").lower() if m.group("orient_en") else None
+                raw_spec = m.group("att_en").strip()
+                if "|" in raw_spec or "｜" in raw_spec:
+                    lbl_p, ttl_p = re.split(r"[|｜]", raw_spec, maxsplit=1)
+                    lbl, ttl = lbl_p.strip(), ttl_p.strip()
+                else:
+                    lbl, ttl = f"附件{len(att_raw) + 1}", raw_spec
+            else:
+                lbl = re.sub(r"\s+", "", m.group("lbl") or "")
+                ttl = (m.group("title_zh") or "").strip()
+                orient = ("landscape" if m.group("orient_zh") == "横排" else "portrait") if m.group("orient_zh") else None
+            cur_att = (lbl, ttl, orient, [])
+        elif cur_att is not None:
+            cur_att[3].append(ln)
+        else:
+            main_lines.append(ln)
+    if cur_att is not None:
+        att_raw.append(cur_att)
+
+    entity_attachments: list[dict[str, object]] = []
+    for idx_a, (lbl, ttl, orient, body_lns) in enumerate(att_raw, 1):
+        norm_lbl = "附件" if (len(att_raw) == 1 and re.fullmatch(r"附件\s*1", lbl)) else (lbl or (f"附件{idx_a}" if len(att_raw) > 1 else "附件"))
+        cleaned_lns = [ln.strip() if ("|" in ln and ln.strip().startswith("|")) else _strip_md_noise(ln) for ln in body_lns]
+        non_empty_att = [ln for ln in cleaned_lns if ln]
+        eff_title = ttl
+        if not eff_title and non_empty_att:
+            eff_title = non_empty_att[0]
+            non_empty_att = non_empty_att[1:]
+        entity_attachments.append({
+            "label": norm_lbl,
+            "title": eff_title,
+            "orientation": orient,
+            "raw_lines": non_empty_att,
+        })
+    return meta, "\n".join(main_lines), entity_attachments
 
 
 def _blank_p(line_twips: int = 560, *, keep_next: bool = False) -> str:
@@ -457,6 +839,89 @@ def _parse_md_table_aligns(sep_line: str) -> list[str | None]:
     return aligns
 
 
+def _parse_body_lines_shared(lines_slice: list[str], warnings: list[str]) -> tuple[list[tuple[str, object]], list[str]]:
+    """Parse body paragraphs, headings, articles, attendance lines, Markdown pipe tables, and attachment notes."""
+    items_out: list[tuple[str, object]] = []
+    atts_out: list[str] = []
+    in_att = False
+    cur = 0
+    limit = len(lines_slice)
+    while cur < limit:
+        ln = lines_slice[cur]
+        if (
+            not in_att
+            and cur + 1 < limit
+            and "|" in ln
+            and _is_md_table_sep(lines_slice[cur + 1])
+        ):
+            headers = _split_md_table_row(ln)
+            aligns = _parse_md_table_aligns(lines_slice[cur + 1])
+            cur += 2
+            raw_rows: list[list[str]] = []
+            ragged_overflow = False
+            while cur < limit and "|" in lines_slice[cur] and not _is_md_table_sep(lines_slice[cur]):
+                row_cells = _split_md_table_row(lines_slice[cur])
+                if len(row_cells) > len(headers) and any(c.strip() for c in row_cells[len(headers) :]):
+                    ragged_overflow = True
+                raw_rows.append(row_cells)
+                cur += 1
+            max_cols = max([len(headers)] + [len(r) for r in raw_rows]) if raw_rows else len(headers)
+            if max_cols > len(headers):
+                headers = headers + [""] * (max_cols - len(headers))
+                aligns = aligns + ["auto"] * (max_cols - len(aligns))
+            rows = [r + [""] * (max_cols - len(r)) for r in raw_rows]
+            if ragged_overflow:
+                warnings.append("表格存在列数超过表头的行，已自动补齐列数避免截断非空内容，请核对原文表格列数")
+            items_out.append(("table", {"headers": headers, "aligns": aligns, "rows": rows}))
+            continue
+
+        if in_att:
+            is_new_sec = (
+                CHAPTER_RE.match(ln)
+                or H1_RE.match(ln)
+                or H2_RE.match(ln)
+                or ARTICLE_RE.match(ln)
+                or ATTENDANCE_RE.match(ln)
+            )
+            if ATTACHMENT_CONT_RE.match(ln) or (not is_new_sec and len(ln) <= 48 and not ln.endswith("。")):
+                atts_out.append(ln)
+                cur += 1
+                continue
+            in_att = False
+        m_a = ATTACHMENT_START_RE.match(ln)
+        if m_a:
+            in_att = True
+            atts_out.append(ln)
+            cur += 1
+            continue
+
+        if CHAPTER_RE.match(ln):
+            items_out.append(("chapter", ln))
+        elif H1_RE.match(ln) and not H1_NON_HEADING_PREFIX_RE.match(ln):
+            if len(ln) <= 42 and not ln.endswith(("。", "：", ":")):
+                items_out.append(("h1", ln))
+            else:
+                h1_split = _split_inline_lead(ln)
+                if h1_split and h1_split[0].endswith("。") and len(h1_split[0]) <= 50:
+                    items_out.append(("h1_inline", ln))
+                else:
+                    items_out.append(("body", ln))
+        elif H2_RE.match(ln):
+            items_out.append(("h2", ln))
+        elif H3_RE.match(ln):
+            items_out.append(("h3", ln))
+        elif H4_RE.match(ln):
+            items_out.append(("h4", ln))
+        elif ARTICLE_RE.match(ln):
+            items_out.append(("article", ln))
+        elif ATTENDANCE_RE.match(ln):
+            items_out.append(("attendance", ln))
+        else:
+            items_out.append(("body", ln))
+        cur += 1
+    return items_out, atts_out
+
+
 def parse_document(
     raw_text: str,
     explicit_title: str | None = None,
@@ -646,85 +1111,7 @@ def parse_document(
         idx += 1
 
     def _parse_body_and_attachments(lines_slice: list[str]) -> tuple[list[tuple[str, object]], list[str]]:
-        items_out: list[tuple[str, object]] = []
-        atts_out: list[str] = []
-        in_att = False
-        cur = 0
-        limit = len(lines_slice)
-        while cur < limit:
-            ln = lines_slice[cur]
-            if (
-                not in_att
-                and cur + 1 < limit
-                and "|" in ln
-                and _is_md_table_sep(lines_slice[cur + 1])
-            ):
-                headers = _split_md_table_row(ln)
-                aligns = _parse_md_table_aligns(lines_slice[cur + 1])
-                cur += 2
-                raw_rows: list[list[str]] = []
-                ragged_overflow = False
-                while cur < limit and "|" in lines_slice[cur] and not _is_md_table_sep(lines_slice[cur]):
-                    row_cells = _split_md_table_row(lines_slice[cur])
-                    if len(row_cells) > len(headers) and any(c.strip() for c in row_cells[len(headers) :]):
-                        ragged_overflow = True
-                    raw_rows.append(row_cells)
-                    cur += 1
-                max_cols = max([len(headers)] + [len(r) for r in raw_rows]) if raw_rows else len(headers)
-                if max_cols > len(headers):
-                    headers = headers + [""] * (max_cols - len(headers))
-                    aligns = aligns + ["auto"] * (max_cols - len(aligns))
-                rows = [r + [""] * (max_cols - len(r)) for r in raw_rows]
-                if ragged_overflow:
-                    warnings.append("表格存在列数超过表头的行，已自动补齐列数避免截断非空内容，请核对原文表格列数")
-                items_out.append(("table", {"headers": headers, "aligns": aligns, "rows": rows}))
-                continue
-
-            if in_att:
-                is_new_sec = (
-                    CHAPTER_RE.match(ln)
-                    or H1_RE.match(ln)
-                    or H2_RE.match(ln)
-                    or ARTICLE_RE.match(ln)
-                    or ATTENDANCE_RE.match(ln)
-                )
-                if ATTACHMENT_CONT_RE.match(ln) or (not is_new_sec and len(ln) <= 48 and not ln.endswith("。")):
-                    atts_out.append(ln)
-                    cur += 1
-                    continue
-                in_att = False
-            m_a = ATTACHMENT_START_RE.match(ln)
-            if m_a:
-                in_att = True
-                atts_out.append(ln)
-                cur += 1
-                continue
-
-            if CHAPTER_RE.match(ln):
-                items_out.append(("chapter", ln))
-            elif H1_RE.match(ln) and not H1_NON_HEADING_PREFIX_RE.match(ln):
-                if len(ln) <= 42 and not ln.endswith(("。", "：", ":")):
-                    items_out.append(("h1", ln))
-                else:
-                    h1_split = _split_inline_lead(ln)
-                    if h1_split and h1_split[0].endswith("。") and len(h1_split[0]) <= 50:
-                        items_out.append(("h1_inline", ln))
-                    else:
-                        items_out.append(("body", ln))
-            elif H2_RE.match(ln):
-                items_out.append(("h2", ln))
-            elif H3_RE.match(ln):
-                items_out.append(("h3", ln))
-            elif H4_RE.match(ln):
-                items_out.append(("h4", ln))
-            elif ARTICLE_RE.match(ln):
-                items_out.append(("article", ln))
-            elif ATTENDANCE_RE.match(ln):
-                items_out.append(("attendance", ln))
-            else:
-                items_out.append(("body", ln))
-            cur += 1
-        return items_out, atts_out
+        return _parse_body_lines_shared(lines_slice, warnings)
 
     # Detect composite official document (印发/转发/批转通知) OR any official doc with explicit 附件/附件1 separate-page attachment(s) after sign-off
     appended_docs: list[dict] = []
@@ -1001,8 +1388,15 @@ def _is_table_summary_row(row: list[str], *, first_col_is_seq: bool = False) -> 
     return False
 
 
-def _render_markdown_table(tbl_data: dict, *, table_style: str = "grid", keep_with_footnote: bool = False) -> str:
-    """Render a Markdown pipe table as a clean GB/T 9704 156mm fixed-width OOXML table (`grid` or `three-line`)."""
+def _render_markdown_table(
+    tbl_data: dict,
+    *,
+    table_style: str = "grid",
+    keep_with_footnote: bool = False,
+    table_width: int = CONTENT_W,
+    fonts: FontSpec = _DEFAULT_FONTS,
+) -> str:
+    """Render a Markdown pipe table as a clean GB/T 9704 fixed-width OOXML table (`grid` or `three-line`)."""
     headers: list[str] = [_normalize_cjk_header_parens(h) for h in tbl_data["headers"]]
     raw_aligns: list[str | None] = list(tbl_data.get("aligns") or [])
     rows: list[list[str]] = tbl_data["rows"]
@@ -1062,22 +1456,22 @@ def _render_markdown_table(tbl_data: dict, *, table_style: str = "grid", keep_wi
         col_floor_chars.append(floor_c)
         col_mins.append(max(820, round(floor_c * char_tw) + cell_lr_pad + 80))
 
-    if sum(col_mins) < CONTENT_W:
-        rem_w = CONTENT_W - sum(col_mins)
+    if sum(col_mins) < table_width:
+        rem_w = table_width - sum(col_mins)
         extra_weights = [max(0.25, w - fc) for w, fc in zip(col_weights, col_floor_chars)]
         extra_total = sum(extra_weights)
         col_widths = [m + round(rem_w * ew / extra_total) for m, ew in zip(col_mins, extra_weights)]
     else:
         total_w = sum(col_weights)
-        safe_floor = min(760, max(240, (CONTENT_W // ncols) - 40))
-        raw_widths = [max(safe_floor, round(CONTENT_W * w / total_w)) for w in col_weights]
-        if sum(raw_widths) > CONTENT_W:
-            scale = CONTENT_W / sum(raw_widths)
+        safe_floor = min(760, max(240, (table_width // ncols) - 40))
+        raw_widths = [max(safe_floor, round(table_width * w / total_w)) for w in col_weights]
+        if sum(raw_widths) > table_width:
+            scale = table_width / sum(raw_widths)
             col_widths = [max(180, int(w * scale)) for w in raw_widths]
         else:
             col_widths = raw_widths
     # Reconcile rounding safely across widest columns without violating min width 180 dxa
-    diff = CONTENT_W - sum(col_widths)
+    diff = table_width - sum(col_widths)
     if diff != 0:
         step = 1 if diff > 0 else -1
         order = sorted(range(ncols), key=lambda c_i: col_widths[c_i], reverse=(diff < 0))
@@ -1176,7 +1570,7 @@ def _render_markdown_table(tbl_data: dict, *, table_style: str = "grid", keep_wi
             m_hu = _TBL_HDR_UNIT_SPLIT_RE.match(cell_txt.strip())
             if m_hu and _display_width_chars(cell_txt.strip()) * char_tw > (width - cell_lr_pad - 20):
                 cell_txt = f"{m_hu.group(1)}\n{m_hu.group(2)}"
-        font_use = FONT_H1 if (header or is_summary) else FONT_BODY
+        font_use = fonts.h1 if (header or is_summary) else fonts.body
         r_pad = 40 if (jc == "right" and not header) else 0
         segs = cell_txt.splitlines() or [""]
         ps = "".join(
@@ -1268,7 +1662,7 @@ def _render_markdown_table(tbl_data: dict, *, table_style: str = "grid", keep_wi
 
     return (
         "<w:tbl><w:tblPr>"
-        f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/>'
+        f'<w:tblW w:w="{table_width}" w:type="dxa"/>'
         '<w:jc w:val="center"/>'
         '<w:tblInd w:w="0" w:type="dxa"/>'
         f"<w:tblBorders>{tbl_borders}</w:tblBorders>"
@@ -1328,68 +1722,70 @@ def _render_inline_heading_or_body(
     extra_keep_next: bool = False,
     in_article_doc: bool = False,
     table_style: str = "grid",
+    table_width: int = CONTENT_W,
+    fonts: FontSpec = _DEFAULT_FONTS,
 ) -> str:
     """Render GB/T 9704 headings, tables, and paragraphs accurately using native Heading1-4 styles."""
     if kind == "table" and isinstance(payload, dict):
-        return _render_markdown_table(payload, table_style=table_style)
+        return _render_markdown_table(payload, table_style=table_style, table_width=table_width, fonts=fonts)
     text = str(payload)
     if kind == "chapter":
-        return _p(_run(text, FONT_H1, 32), jc="center", before=max(120, before), after=max(80, after), style_id="Heading1", outline_lvl=0, keep_next=True)
+        return _p(_run(text, fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii), jc="center", before=max(120, before), after=max(80, after), style_id="Heading1", outline_lvl=0, keep_next=True)
     if kind == "h1":
-        return _p(_run(text, FONT_H1, 32), before=before, after=after, first_line_chars=200, style_id="Heading1", outline_lvl=0, keep_next=True)
+        return _p(_run(text, fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, style_id="Heading1", outline_lvl=0, keep_next=True)
     if kind == "h1_inline":
         split = _split_inline_lead(text)
         if split:
             lead, rest = split
-            runs = _run(lead, FONT_H1, 32) + _run(rest, FONT_BODY, 32)
+            runs = _run(lead, fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii) + _run(rest, fonts.body, 32, ascii_font=fonts.ascii)
             return _p(runs, before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
-        return _p(_run(text, FONT_BODY, 32), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+        return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
     if kind == "h2":
         if in_article_doc or text.endswith(("；", ";")):
             # Enumerated sub-clauses under 第X条 or semicolon-terminated list items stay normal FangSong body
-            return _p(_run(text, FONT_BODY, 32), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+            return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
         split = _split_inline_lead(text)
         if split:
             lead, rest = split
-            runs = _run(lead, FONT_H2, 32) + _run(rest, FONT_BODY, 32)
+            runs = _run(lead, fonts.h2, 32, ascii_font=fonts.ascii) + _run(rest, fonts.body, 32, ascii_font=fonts.ascii)
             # Inline body paragraph with KaiTi lead-in: keep clean TOC without outlineLvl pollution
             return _p(runs, before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
         if text.endswith("。"):
             # Complete single-sentence item: do not lock consecutive items with keep_next or stain long prose KaiTi
             if len(text) > 34:
-                return _p(_run(text, FONT_BODY, 32), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
-            return _p(_run(text, FONT_H2, 32), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
-        return _p(_run(text, FONT_H2, 32), before=before, after=after, first_line_chars=200, style_id="Heading2", outline_lvl=1, keep_next=True)
+                return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+            return _p(_run(text, fonts.h2, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+        return _p(_run(text, fonts.h2, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, style_id="Heading2", outline_lvl=1, keep_next=True)
     if kind == "h3":
         split = _split_inline_lead(text)
         if split:
             lead, rest = split
             # Explicit unbold=True guarantees body continuation stays non-bold FangSong; omit outlineLvl to keep TOC clean
-            runs = _run(lead, FONT_BODY, 32, bold=True) + _run(rest, FONT_BODY, 32, unbold=True)
+            runs = _run(lead, fonts.body, 32, bold=True, ascii_font=fonts.ascii) + _run(rest, fonts.body, 32, unbold=True, ascii_font=fonts.ascii)
             return _p(runs, before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
         if text.endswith(("。", "；", ";")):
             if len(text) > 34:
-                return _p(_run(text, FONT_BODY, 32), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
-            return _p(_run(text, FONT_BODY, 32, bold=True), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
-        return _p(_run(text, FONT_BODY, 32, bold=True), before=before, after=after, first_line_chars=200, style_id="Heading3", outline_lvl=2, keep_next=True)
+                return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+            return _p(_run(text, fonts.body, 32, bold=True, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+        return _p(_run(text, fonts.body, 32, bold=True, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, style_id="Heading3", outline_lvl=2, keep_next=True)
     if kind == "h4":
         split = _split_inline_lead(text)
         if split:
             lead, rest = split
-            runs = _run(lead, FONT_BODY, 32) + _run(rest, FONT_BODY, 32)
+            runs = _run(lead, fonts.body, 32, ascii_font=fonts.ascii) + _run(rest, fonts.body, 32, ascii_font=fonts.ascii)
             return _p(runs, before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
         if text.endswith(("。", "；", ";")):
-            return _p(_run(text, FONT_BODY, 32), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
-        return _p(_run(text, FONT_BODY, 32), before=before, after=after, first_line_chars=200, style_id="Heading4", outline_lvl=3, keep_next=extra_keep_next)
+            return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+        return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, style_id="Heading4", outline_lvl=3, keep_next=extra_keep_next)
     if kind == "article":
         m = ARTICLE_RE.match(text)
         if m:
-            runs = _run(m.group(1) + "　", FONT_BODY, 32, bold=True) + _run(m.group(3), FONT_BODY, 32)
+            runs = _run(m.group(1) + "　", fonts.body, 32, bold=True, ascii_font=fonts.ascii) + _run(m.group(3), fonts.body, 32, ascii_font=fonts.ascii)
             return _p(runs, before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
     if kind == "attendance":
         m = ATTENDANCE_RE.match(text)
         if m:
-            runs = _run(f"{m.group(1)}：", FONT_H1, 32) + _run(m.group(2), FONT_BODY, 32)
+            runs = _run(f"{m.group(1)}：", fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii) + _run(m.group(2), fonts.body, 32, ascii_font=fonts.ascii)
             label_chars = (len(m.group(1)) + 1) * 100
             return _p(
                 runs,
@@ -1400,7 +1796,7 @@ def _render_inline_heading_or_body(
                 emit_char_units=False,
                 keep_next=extra_keep_next,
             )
-    return _p(_run(text, FONT_BODY, 32), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+    return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
 
 
 def _display_width_chars(s: str) -> float:
@@ -1451,19 +1847,23 @@ def _build_empty_footer_xml() -> str:
     )
 
 
-def _build_font_table_xml() -> str:
+def _build_font_table_xml(fonts: FontSpec = _DEFAULT_FONTS) -> str:
     """Declare GB/T 9704 fonts with single-name altName fallbacks (per MS-OI29500) and GB2312 charset hints."""
     entries = [
-        (FONT_BODY, "FangSong", "86", "roman"),
-        (FONT_TITLE, "STSong", "86", "roman"),
-        (FONT_H1, "SimHei", "86", "modern"),
-        (FONT_H2, "KaiTi", "86", "script"),
-        (FONT_PAGE, "SimSun", "86", "auto"),
-        (FONT_ASCII, None, "00", "roman"),
+        (fonts.body, "FangSong", "86", "roman"),
+        (fonts.title, "STSong", "86", "roman"),
+        (fonts.h1, "SimHei", "86", "modern"),
+        (fonts.h2, "KaiTi", "86", "script"),
+        (fonts.page, "SimSun", "86", "auto"),
+        (fonts.ascii, None, "00", "roman"),
     ]
+    seen: set[str] = set()
     parts: list[str] = []
     for name, alt, charset, family in entries:
-        alt_xml = f'<w:altName w:val="{xml_escape(alt)}"/>' if alt else ""
+        if name in seen:
+            continue
+        seen.add(name)
+        alt_xml = f'<w:altName w:val="{xml_escape(alt)}"/>' if alt and alt != name else ""
         parts.append(
             f'<w:font w:name="{xml_escape(name)}">'
             f"{alt_xml}"
@@ -1480,9 +1880,9 @@ def _build_font_table_xml() -> str:
     )
 
 
-def _build_footer_xml(align: str, *, right_chars: int = 0, left_chars: int = 0) -> str:
+def _build_footer_xml(align: str, *, right_chars: int = 0, left_chars: int = 0, fonts: FontSpec = _DEFAULT_FONTS) -> str:
     # GB/T 9704 §7.5: 4号半角宋体阿拉伯数字 + 左右各一条一字线
-    rpr = _rpr(FONT_PAGE, 28, ascii_font=FONT_PAGE)
+    rpr = _rpr(fonts.page, 28, ascii_font=fonts.page)
     page_field = (
         f'<w:r>{rpr}<w:t xml:space="preserve">— </w:t></w:r>'
         f'<w:r>{rpr}<w:fldChar w:fldCharType="begin"/></w:r>'
@@ -1556,35 +1956,143 @@ def _redhead_banner_spec(banner_text: str, *, minutes: bool = False) -> tuple[li
     return lines, sz, int(sz * 12)
 
 
-def _render_banner_runs(lines: list[str], sz: int) -> str:
+def _render_banner_runs(lines: list[str], sz: int, *, fonts: FontSpec = _DEFAULT_FONTS) -> str:
     parts: list[str] = []
     for idx_l, seg in enumerate(lines):
         if idx_l > 0:
             parts.append("<w:r><w:br/></w:r>")
-        parts.append(_run(seg, FONT_TITLE, sz, color=RED_HEX))
+        parts.append(_run(seg, fonts.title, sz, bold=fonts.title_bold, color=RED_HEX, ascii_font=fonts.ascii))
     return "".join(parts)
+
+
+def _render_joint_redhead_table(orgs: list[str], *, fonts: FontSpec = _DEFAULT_FONTS) -> str:
+    """GB/T 9704 §7.2.4 basic 2-organ joint redhead centered cleanly across 156mm with shared vertical 文件."""
+    clean_orgs = [re.sub(r"文件$", "", o.strip()).strip() or o.strip() for o in orgs if o.strip()]
+    max_chars = max((_display_width_chars(o) for o in clean_orgs), default=8.0)
+    ratio = 1.48 if len(clean_orgs) <= 2 else 1.55
+    fit_pt = min(36.0, 426.0 / max(max_chars + 2.0 * ratio + 1.05, 1.0))
+    sz = max(36, min(72, int(round(fit_pt)) * 2))
+    lt = max(int(sz * 12.5), 560)
+    wenjian_sz = max(56, min(96, round((sz * ratio) / 2.0) * 2))
+    w2 = round(2.0 * (wenjian_sz / 2.0) * 20 * 1.02) + 180
+    w1 = min(CONTENT_W - w2, max(2600, round(max_chars * (sz / 2.0) * 20 * 1.02) + 200))
+    side_pad = max(0, (CONTENT_W - w1 - w2) // 2)
+    col1_w = side_pad + w1
+    col2_w = CONTENT_W - col1_w
+
+    def _org_runs(name: str) -> str:
+        cur_w = _display_width_chars(name)
+        diff = max_chars - cur_w
+        extra_sp = 0
+        if 0.4 <= diff <= 10.0 and len(name) >= 3:
+            extra_sp = min(720, max(0, round(diff * (sz / 2.0) * 20 / (len(name) - 1))))
+        if extra_sp > 0 and len(name) >= 2:
+            return _run(
+                name[:-1], fonts.title, sz, bold=fonts.title_bold, color=RED_HEX, ascii_font=fonts.ascii, char_spacing=extra_sp
+            ) + _run(
+                name[-1], fonts.title, sz, bold=fonts.title_bold, color=RED_HEX, ascii_font=fonts.ascii, char_spacing=0
+            )
+        return _run(name, fonts.title, sz, bold=fonts.title_bold, color=RED_HEX, ascii_font=fonts.ascii)
+
+    left_ps = "".join(
+        _p(
+            _org_runs(name),
+            jc="center",
+            line_twips=lt,
+            line_rule="exact",
+            before=0,
+            after=80 if idx < len(clean_orgs) - 1 else 0,
+            left_twips=side_pad,
+            right_twips=120,
+        )
+        for idx, name in enumerate(clean_orgs)
+    )
+    right_p = _p(
+        _run("文件", fonts.title, wenjian_sz, bold=fonts.title_bold, color=RED_HEX, ascii_font=fonts.ascii),
+        jc="center",
+        line_twips=240,
+        line_rule="auto",
+        left_twips=120,
+        right_twips=side_pad,
+    )
+    no_bdr = (
+        '<w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:right w:val="none"/>'
+        '<w:bottom w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders>'
+    )
+    return (
+        "<w:tbl><w:tblPr>"
+        f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/><w:jc w:val="center"/>{no_bdr}<w:tblLayout w:type="fixed"/>'
+        '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/>'
+        '<w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>'
+        "</w:tblPr>"
+        f'<w:tblGrid><w:gridCol w:w="{col1_w}"/><w:gridCol w:w="{col2_w}"/></w:tblGrid>'
+        "<w:tr><w:trPr><w:cantSplit/></w:trPr>"
+        f'<w:tc><w:tcPr><w:tcW w:w="{col1_w}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>{left_ps}</w:tc>'
+        f'<w:tc><w:tcPr><w:tcW w:w="{col2_w}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>{right_p}</w:tc>'
+        "</w:tr></w:tbl>"
+    )
+
+
+def _split_org_list(org_val: str | list[str] | None) -> list[str]:
+    if org_val is None:
+        return []
+    if isinstance(org_val, list):
+        return [str(x).strip() for x in org_val if str(x).strip()]
+    s = str(org_val).strip()
+    if not s:
+        return []
+    if any(sep in s for sep in ("|", "｜", "\n")):
+        return [p.strip() for p in re.split(r"[|｜\n]+", s) if p.strip()]
+    return [s]
 
 
 def build_docx(
     raw_text: str,
     output_path: Path,
     *,
-    profile: str = "ordinary",
+    profile: str | None = None,
     title: str | None = None,
-    org: str | None = None,
+    org: str | list[str] | None = None,
     doc_no: str | None = None,
     signer: str | None = None,
     cc: str | None = None,
     print_org: str | None = None,
     print_date: str | None = None,
-    seal_mode: str = "stamped",
-    page_numbers: str = "auto",
-    table_style: str = "grid",
-    letterhead_reserve_mm: float = 72.0,
-    colophon_separate_page: bool = False,
+    seal_mode: str | None = None,
+    page_numbers: str | None = None,
+    table_style: str | None = None,
+    font_preset: str | None = None,
+    party_star: bool | None = None,
+    no_red_lines: bool | None = None,
+    letterhead_reserve_mm: float | None = None,
+    colophon_separate_page: bool | None = None,
+    auto_landscape_wide_tables: bool | None = None,
     overwrite: bool = False,
     format_only: bool = False,
 ) -> dict:
+    fm_meta, main_raw_text, explicit_entity_atts = _split_plain_frontmatter_and_attachments(raw_text)
+
+    # Precedence: explicit CLI/caller arg > top `---` frontmatter > default
+    profile = str(profile if profile is not None else (fm_meta.get("profile") or "ordinary")).strip()
+    title = title if title is not None else (str(fm_meta["title"]) if fm_meta.get("title") is not None else None)
+    org_resolved: str | list[str] | None = org if org is not None else fm_meta.get("org")  # type: ignore[assignment]
+    org_list = _split_org_list(org_resolved)
+    org_primary = org_list[0] if org_list else None
+    doc_no = doc_no if doc_no is not None else (str(fm_meta["doc_no"]) if fm_meta.get("doc_no") is not None else None)
+    signer = signer if signer is not None else (str(fm_meta["signer"]) if fm_meta.get("signer") is not None else None)
+    cc = cc if cc is not None else (str(fm_meta["cc"]) if fm_meta.get("cc") is not None else None)
+    print_org = print_org if print_org is not None else (str(fm_meta["print_org"]) if fm_meta.get("print_org") is not None else None)
+    print_date = print_date if print_date is not None else (str(fm_meta["print_date"]) if fm_meta.get("print_date") is not None else None)
+    seal_mode = str(seal_mode if seal_mode is not None else (fm_meta.get("seal_mode") or "stamped")).strip()
+    page_numbers = str(page_numbers if page_numbers is not None else (fm_meta.get("page_numbers") or "auto")).strip()
+    table_style = str(table_style if table_style is not None else (fm_meta.get("table_style") or "grid")).strip()
+    font_preset = str(font_preset if font_preset is not None else (fm_meta.get("font_preset") or "standard")).strip()
+    eff_party_star = bool(party_star if party_star is not None else fm_meta.get("party_star", False))
+    eff_no_red_lines = bool(no_red_lines if no_red_lines is not None else fm_meta.get("no_red_lines", False))
+    letterhead_reserve_mm = float(letterhead_reserve_mm if letterhead_reserve_mm is not None else fm_meta.get("letterhead_reserve_mm", 72.0))
+    colophon_separate_page = bool(colophon_separate_page if colophon_separate_page is not None else fm_meta.get("colophon_separate_page", False))
+    eff_auto_land = bool(auto_landscape_wide_tables if auto_landscape_wide_tables is not None else fm_meta.get("auto_landscape_wide_tables", False))
+
     if profile not in PROFILES:
         raise ValueError(f"unsupported profile: {profile}")
     if seal_mode not in SEAL_MODES:
@@ -1593,16 +2101,17 @@ def build_docx(
         raise ValueError(f"unsupported page_numbers: {page_numbers}")
     if table_style not in TABLE_STYLES:
         raise ValueError(f"unsupported table_style: {table_style}")
+    fonts = _resolve_fonts(font_preset)
     if not isinstance(letterhead_reserve_mm, (int, float)) or not math.isfinite(letterhead_reserve_mm) or not (0.0 <= float(letterhead_reserve_mm) <= 200.0):
         raise ValueError(f"letterhead_reserve_mm 必须为 0–200 之间的有限数值: {letterhead_reserve_mm!r}")
     if output_path.exists() and not overwrite:
         raise FileExistsError(f"目标文件已存在（如需覆盖请显式传 --overwrite）: {output_path}")
 
     parsed = parse_document(
-        raw_text,
+        main_raw_text,
         explicit_title=title,
         profile=profile,
-        org=org,
+        org=org_primary,
         strip_trailing_notes=not format_only,
     )
     warnings: list[str] = list(parsed["warnings"])
@@ -1610,7 +2119,7 @@ def build_docx(
     effective_signer = (signer or parsed.get("inline_signer") or "").strip() or None
     effective_cc = (cc or parsed.get("inline_cc") or "").strip() or None
 
-    if effective_doc_no and profile in {"formal-preprinted", "formal-digital"}:
+    if effective_doc_no and profile in {"formal-preprinted", "formal-digital", "letter"}:
         if "〔" not in effective_doc_no or "〕" not in effective_doc_no:
             warnings.append(f"发文字号“{effective_doc_no}”未使用六角括号〔〕，建议按国标改用如“××发〔2026〕1号”")
     if print_date and ZERO_PAD_DATE_RE.search(print_date):
@@ -1618,10 +2127,13 @@ def build_docx(
 
     effective_pn = page_numbers
     if effective_pn == "auto":
-        effective_pn = "standard" if profile in {"formal-preprinted", "formal-digital", "minutes"} else "center"
-    is_formal = profile in {"formal-preprinted", "formal-digital", "minutes"}
+        effective_pn = "standard" if profile in {"formal-preprinted", "formal-digital", "letter", "minutes"} else "center"
+    is_formal = profile in {"formal-preprinted", "formal-digital", "letter", "minutes"}
 
     blocks: list[str] = []
+    media_parts: dict[str, bytes] = {}
+    doc_rels_extra: list[str] = []
+    need_letter_first_footer = profile == "letter"
 
     # 1. Letterhead / Header zone
     if profile == "formal-preprinted":
@@ -1629,14 +2141,13 @@ def build_docx(
         if extra_mm > 0:
             blocks.append(_p("", jc="left", line_twips=mm_to_twips(extra_mm)))
         if effective_doc_no and effective_signer:
-            # Upward doc: doc_no left-1-char, signer right-1-char on same line using borderless 2-col table
-            blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer))
+            blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer, fonts=fonts))
         elif effective_doc_no:
-            blocks.append(_p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=120))
+            blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=120))
         elif effective_signer:
             blocks.append(
                 _p(
-                    _run("签发人：", FONT_BODY, 32) + _run(effective_signer, FONT_H2, 32),
+                    _run("签发人：", fonts.body, 32, ascii_font=fonts.ascii) + _run(effective_signer, fonts.h2, 32, ascii_font=fonts.ascii),
                     jc="right",
                     right_chars=100,
                     after=120,
@@ -1646,60 +2157,111 @@ def build_docx(
         blocks.append(_blank_p())
         blocks.append(_blank_p())
     elif profile == "formal-digital":
-        banner_text = (org or parsed.get("inline_org") or parsed["sign_unit"] or "").strip()
-        if not org and not parsed.get("inline_org") and parsed["sign_unit"]:
-            warnings.append("formal-digital 版式未显式传 --org，已临时借用落款单位作版头；正式红头通常须以“……文件”结尾，请显式传入 --org")
+        if len(org_list) >= 2:
+            if len(org_list) > 2:
+                warnings.append("开源版标准联合发文红头面向基础双机关联合头；3家以上多排联合盖章矩阵请在专业版中处理")
+            blocks.append(_render_joint_redhead_table(org_list, fonts=fonts))
+            blocks.append(_blank_p(line_twips=200))
+        else:
+            banner_text = (org_primary or parsed.get("inline_org") or parsed["sign_unit"] or "").strip()
+            if not org_primary and not parsed.get("inline_org") and parsed["sign_unit"]:
+                warnings.append("formal-digital 版式未显式传 --org，已临时借用落款单位作版头；正式红头通常须以“……文件”结尾，请显式传入 --org")
+            if banner_text:
+                b_lines, b_sz, b_line_twips = _redhead_banner_spec(banner_text, minutes=False)
+                blocks.append(
+                    _p(_render_banner_runs(b_lines, b_sz, fonts=fonts), jc="center", line_twips=b_line_twips, before=100, after=240)
+                )
+        if eff_party_star:
+            media_parts["word/media/gbt9704_rule_party_star.png"] = _make_star_rule_png()
+            doc_rels_extra.append(
+                '<Relationship Id="rIdPartyStar" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/gbt9704_rule_party_star.png"/>'
+            )
+            if effective_doc_no and effective_signer:
+                blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer, red_rule=False, fonts=fonts))
+            elif effective_doc_no:
+                blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=80))
+            elif effective_signer:
+                blocks.append(
+                    _p(
+                        _run("签发人：", fonts.body, 32, ascii_font=fonts.ascii) + _run(effective_signer, fonts.h2, 32, ascii_font=fonts.ascii),
+                        jc="right",
+                        right_chars=100,
+                        after=80,
+                        emit_char_units=False,
+                    )
+                )
+            blocks.append(_render_rule_drawing_p("rIdPartyStar", 901, "GBT9704_RULE_PARTY_STAR", 156.0, 5.1, before=60, after=80))
+        else:
+            if effective_doc_no and effective_signer:
+                blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer, red_rule=False, fonts=fonts))
+                blocks.append(_p(_run(" ", fonts.body, 8, ascii_font=fonts.ascii), jc="left", line_twips=60, after=80, bottom_border=("single", 18, RED_HEX)))
+            elif effective_doc_no:
+                blocks.append(
+                    _p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=160, bottom_border=("single", 18, RED_HEX))
+                )
+            elif effective_signer:
+                blocks.append(
+                    _p(
+                        _run("签发人：", fonts.body, 32, ascii_font=fonts.ascii) + _run(effective_signer, fonts.h2, 32, ascii_font=fonts.ascii),
+                        jc="right",
+                        right_chars=100,
+                        after=160,
+                        emit_char_units=False,
+                        bottom_border=("single", 18, RED_HEX),
+                    )
+                )
+            else:
+                blocks.append(_p(_run(" ", fonts.body, 8, ascii_font=fonts.ascii), jc="left", line_twips=120, bottom_border=("single", 18, RED_HEX)))
+        blocks.append(_blank_p())
+        blocks.append(_blank_p())
+    elif profile == "letter":
+        # GB/T 9704 §10.1 信函式：上边距30mm，无上红线，主办机关红字居中，170mm武文双红线，首页底双线无页码
+        banner_text = (org_primary or parsed.get("inline_org") or parsed["sign_unit"] or "").strip()
         if banner_text:
-            b_lines, b_sz, b_line_twips = _redhead_banner_spec(banner_text, minutes=False)
+            clean_let_banner = re.sub(r"文件$", "", banner_text).strip() or banner_text
+            b_lines, b_sz, b_line_twips = _redhead_banner_spec(clean_let_banner, minutes=False)
+            b_sz = min(b_sz, 64)
+            b_line_twips = min(b_line_twips, 780)
             blocks.append(
-                _p(_render_banner_runs(b_lines, b_sz), jc="center", line_twips=b_line_twips, before=100, after=240)
+                _p(_render_banner_runs(b_lines, b_sz, fonts=fonts), jc="center", line_twips=b_line_twips, before=0, after=120)
             )
-        if effective_doc_no and effective_signer:
-            blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer, red_rule=False))
-            blocks.append(_p(_run(" ", FONT_BODY, 8), jc="left", line_twips=60, after=80, bottom_border=("single", 18, RED_HEX)))
-        elif effective_doc_no:
-            blocks.append(
-                _p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=160, bottom_border=("single", 18, RED_HEX))
+        if effective_doc_no:
+            blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=100, after=80, emit_char_units=False))
+        if not eff_no_red_lines:
+            media_parts["word/media/gbt9704_rule_letter_top.png"] = _make_double_rule_png(thick_top=True)
+            doc_rels_extra.append(
+                '<Relationship Id="rIdLetterTop" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/gbt9704_rule_letter_top.png"/>'
             )
-        elif effective_signer:
             blocks.append(
-                _p(
-                    _run("签发人：", FONT_BODY, 32) + _run(effective_signer, FONT_H2, 32),
-                    jc="right",
-                    right_chars=100,
-                    after=160,
-                    emit_char_units=False,
-                    bottom_border=("single", 18, RED_HEX),
+                _render_rule_drawing_p(
+                    "rIdLetterTop", 902, "GBT9704_RULE_LETTER_TOP", 170.0, 2.0, bleed_twips=LETTER_BLEED_TWIPS, before=40, after=120
                 )
             )
-        else:
-            blocks.append(_p(_run(" ", FONT_BODY, 8), jc="left", line_twips=120, bottom_border=("single", 18, RED_HEX)))
-        blocks.append(_blank_p())
         blocks.append(_blank_p())
     elif profile == "minutes":
-        if org:
-            m_lines, m_sz, m_line_twips = _redhead_banner_spec(org, minutes=True)
-            blocks.append(_p(_render_banner_runs(m_lines, m_sz), jc="center", line_twips=m_line_twips, after=120))
+        if org_primary:
+            m_lines, m_sz, m_line_twips = _redhead_banner_spec(org_primary, minutes=True)
+            blocks.append(_p(_render_banner_runs(m_lines, m_sz, fonts=fonts), jc="center", line_twips=m_line_twips, after=120))
         if effective_doc_no:
-            blocks.append(_p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=120, bottom_border=("single", 12, RED_HEX)))
-        elif org:
+            blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=120, bottom_border=("single", 12, RED_HEX)))
+        elif org_primary:
             blocks.append(_p("", jc="left", line_twips=80, bottom_border=("single", 12, RED_HEX)))
         blocks.append(_blank_p())
 
     # 1.5 Optional header metadata lines (e.g. 办理类别：B类 / 公开属性：主动公开) above title
     if parsed.get("header_meta"):
         for hm_line in parsed["header_meta"]:
-            blocks.append(_p(_run(hm_line, FONT_BODY, 32), jc="right", right_chars=100, emit_char_units=False, keep_next=True))
+            blocks.append(_p(_run(hm_line, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=100, emit_char_units=False, keep_next=True))
         blocks.append(_blank_p(keep_next=True))
 
-    # 2. Main Title (独立样式，不入目录，二号方正小标宋简体，梯形/菱形智能断行，居中不加粗，固定行距31磅=620 twips)
+    # 2. Main Title (独立样式，不入目录，二号方正小标宋简体/Songti SC，梯形/菱形智能断行，固定行距31磅=620 twips)
     title_lines = _wrap_trapezoid_title(parsed["title"]) if parsed["title"] else []
-    if parsed["title"] and not (profile == "minutes" and org and org.strip() == parsed["title"].strip()):
+    if parsed["title"] and not (profile == "minutes" and org_primary and org_primary.strip() == parsed["title"].strip()):
         title_runs_parts: list[str] = []
         for idx_t, t_seg in enumerate(title_lines):
             if idx_t > 0:
-                title_runs_parts.append(f'<w:r>{_rpr(FONT_TITLE, 44)}<w:br/></w:r>')
-            title_runs_parts.append(_run(t_seg, FONT_TITLE, 44))
+                title_runs_parts.append(f'<w:r>{_rpr(fonts.title, 44, bold=fonts.title_bold, ascii_font=fonts.ascii)}<w:br/></w:r>')
+            title_runs_parts.append(_run(t_seg, fonts.title, 44, bold=fonts.title_bold, ascii_font=fonts.ascii))
         blocks.append(
             _p(
                 "".join(title_runs_parts),
@@ -1714,7 +2276,7 @@ def build_docx(
         if parsed.get("subtitle"):
             blocks.append(
                 _p(
-                    _run(parsed["subtitle"], FONT_H2, 32),
+                    _run(parsed["subtitle"], fonts.h2, 32, ascii_font=fonts.ascii),
                     jc="center",
                     line_twips=520,
                     before=40,
@@ -1723,14 +2285,78 @@ def build_docx(
                 )
             )
         if profile == "ordinary" and effective_doc_no:
-            blocks.append(_p(_run(effective_doc_no, FONT_BODY, 32), jc="center", after=80, keep_next=True))
+            blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=80, keep_next=True))
         if profile == "ordinary" and signer:
             warnings.append("ordinary 版式不含红头签发人栏，传入的 --signer 未排入正文；正式上行红头请改用 formal-preprinted 或 formal-digital")
         blocks.append(_blank_p())
 
     # 3. Main Recipient
     if parsed["recipient"]:
-        blocks.append(_p(_run(parsed["recipient"], FONT_BODY, 32), jc="left", keep_next=True))
+        blocks.append(_p(_run(parsed["recipient"], fonts.body, 32, ascii_font=fonts.ascii), jc="left", keep_next=True))
+
+    # Section helpers (declared early so body wide-tables and landscape attachments share unified section switches)
+    footer_refs_cont = ""
+    if effective_pn == "standard":
+        footer_refs_cont = (
+            '<w:footerReference w:type="default" r:id="rIdFooterOdd"/>'
+            '<w:footerReference w:type="even" r:id="rIdFooterEven"/>'
+        )
+    elif effective_pn == "center":
+        footer_refs_cont = '<w:footerReference w:type="default" r:id="rIdFooterCenter"/>'
+    footer_refs_first = (
+        f'{footer_refs_cont}<w:footerReference w:type="first" r:id="rIdFooterFirst"/>'
+        if need_letter_first_footer
+        else footer_refs_cont
+    )
+
+    cur_orient = "portrait"
+    first_section_closed = False
+    landscape_sections_count = 0
+
+    def _make_sect_pr(
+        f_refs: str,
+        *,
+        orient: str = "portrait",
+        is_first_sect: bool = False,
+        break_type: str | None = None,
+    ) -> str:
+        bt = f'<w:type w:val="{break_type}"/>' if break_type else ""
+        if orient == "landscape":
+            pg_sz = f'<w:pgSz w:w="{A4_H}" w:h="{A4_W}" w:orient="landscape"/>'
+            land_footer = min(M_FOOTER, max(567, M_RIGHT - mm_to_twips(12.0)))
+            pg_mar = (
+                f'<w:pgMar w:top="{M_LEFT}" w:right="{M_BOT}" w:bottom="{M_RIGHT}" w:left="{M_TOP}" '
+                f'w:header="{M_HEADER}" w:footer="{land_footer}" w:gutter="0"/>'
+            )
+            grid_xml = '<w:docGrid w:type="lines" w:linePitch="560" w:charSpace="0"/>'
+            tp = ""
+        else:
+            top_m = M_LETTER_TOP if (profile == "letter" and is_first_sect) else M_TOP
+            ftr_m = M_LETTER_FOOTER if (profile == "letter" and is_first_sect) else M_FOOTER
+            pg_sz = f'<w:pgSz w:w="{A4_W}" w:h="{A4_H}"/>'
+            pg_mar = (
+                f'<w:pgMar w:top="{top_m}" w:right="{M_RIGHT}" w:bottom="{M_BOT}" w:left="{M_LEFT}" '
+                f'w:header="{M_HEADER}" w:footer="{ftr_m}" w:gutter="0"/>'
+            )
+            grid_xml = '<w:docGrid w:type="linesAndChars" w:linePitch="560" w:charSpace="-841"/>'
+            tp = "<w:titlePg/>" if (need_letter_first_footer and is_first_sect) else ""
+        return f"<w:sectPr>{f_refs}{bt}{pg_sz}{pg_mar}{tp}{grid_xml}</w:sectPr>"
+
+    def _switch_orient(target_orient: str) -> bool:
+        nonlocal cur_orient, first_section_closed, landscape_sections_count
+        if target_orient == cur_orient:
+            return False
+        is_first = not first_section_closed
+        f_refs_use = footer_refs_first if is_first else footer_refs_cont
+        blocks.append(
+            '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>'
+            f"{_make_sect_pr(f_refs_use, orient=cur_orient, is_first_sect=is_first)}</w:pPr></w:p>"
+        )
+        first_section_closed = True
+        cur_orient = target_orient
+        if target_orient == "landscape":
+            landscape_sections_count += 1
+        return True
 
     # 4. Body Paragraphs & Headings (with clean pre/post table breathing room & orphan sign-off protection)
     sign_units: list[str] = parsed.get("sign_units") or ([parsed["sign_unit"]] if parsed["sign_unit"] else [])
@@ -1739,26 +2365,51 @@ def build_docx(
     has_signoff = bool(sign_units or sign_date)
     body_items = parsed["body_items"]
     in_article_doc = any(k == "article" for k, _ in body_items)
+
     def _render_body_sequence(
         items_seq: list[tuple[str, object]],
         *,
         seq_in_article: bool,
         allow_signoff_bind: bool = False,
+        seq_table_width: int = CONTENT_W,
+        allow_wide_auto_landscape: bool = False,
     ) -> int:
         added_headings = 0
         n_items = len(items_seq)
+        in_inline_land = False
         for s_idx, (kind, text) in enumerate(items_seq):
             prev_item = items_seq[s_idx - 1] if s_idx > 0 else None
             next_item = items_seq[s_idx + 1] if s_idx + 1 < n_items else None
             next2_item = items_seq[s_idx + 2] if s_idx + 2 < n_items else None
             prev_is_table = prev_item is not None and prev_item[0] == "table"
             next_is_table = next_item is not None and next_item[0] == "table"
+            next_is_wide_tbl = (
+                allow_wide_auto_landscape
+                and next_item is not None
+                and next_item[0] == "table"
+                and isinstance(next_item[1], dict)
+                and len(next_item[1].get("headers") or []) >= 6
+            )
+            next2_is_wide_tbl = (
+                allow_wide_auto_landscape
+                and next2_item is not None
+                and next2_item[0] == "table"
+                and isinstance(next2_item[1], dict)
+                and len(next2_item[1].get("headers") or []) >= 6
+            )
             if kind == "table" and isinstance(text, dict):
                 n_cols_w = len(text.get("headers") or [])
-                if n_cols_w >= 6:
-                    warnings.append(
-                        f"正文中嵌入了 {n_cols_w} 列宽表（≥6列），建议按 GB/T 9704 §8 移作另面横排附件或精简列数以保证阅读清晰度"
-                    )
+                if allow_wide_auto_landscape and n_cols_w >= 6:
+                    if not in_inline_land:
+                        _switch_orient("landscape")
+                        in_inline_land = True
+                    cur_tw = LANDSCAPE_CONTENT_W
+                else:
+                    if n_cols_w >= 6 and seq_table_width == CONTENT_W:
+                        warnings.append(
+                            f"正文中嵌入了 {n_cols_w} 列宽表（≥6列），建议按 GB/T 9704 §8 移作另面横排附件（=== 附件（横排）：表名 ===）或传 --auto-landscape-wide-tables"
+                        )
+                    cur_tw = LANDSCAPE_CONTENT_W if in_inline_land else seq_table_width
                 next_is_tbl_footnote = (
                     next_item is not None
                     and next_item[0] == "body"
@@ -1769,8 +2420,13 @@ def build_docx(
                         text,
                         table_style=table_style,
                         keep_with_footnote=next_is_tbl_footnote,
+                        table_width=cur_tw,
+                        fonts=fonts,
                     )
                 )
+                if in_inline_land and not next_is_tbl_footnote:
+                    _switch_orient("portrait")
+                    in_inline_land = False
                 continue
 
             txt_s = str(text).strip()
@@ -1800,9 +2456,12 @@ def build_docx(
             )
 
             if is_tbl_caption:
+                if (next_is_wide_tbl or (next_is_unit_before_tbl and next2_is_wide_tbl)) and not in_inline_land:
+                    _switch_orient("landscape")
+                    in_inline_land = True
                 blocks.append(
                     _p(
-                        _run(txt_s, FONT_H1, 28, bold=True),
+                        _run(txt_s, fonts.h1, 28, bold=True, ascii_font=fonts.ascii),
                         jc="center",
                         line_twips=420,
                         before=140,
@@ -1812,6 +2471,9 @@ def build_docx(
                 )
                 continue
             if is_tbl_unit:
+                if next_is_wide_tbl and not in_inline_land:
+                    _switch_orient("landscape")
+                    in_inline_land = True
                 next_tbl_cols = len(next_item[1].get("headers") or []) if (next_item and isinstance(next_item[1], dict)) else 4
                 u_sz, _ = _table_font_size_and_pad(max(1, next_tbl_cols))
                 prev_was_cap = (
@@ -1823,7 +2485,7 @@ def build_docx(
                 )
                 blocks.append(
                     _p(
-                        _run(txt_s, FONT_BODY, u_sz),
+                        _run(txt_s, fonts.body, u_sz, ascii_font=fonts.ascii),
                         jc="right",
                         line_twips=320,
                         before=0 if prev_was_cap else 80,
@@ -1838,13 +2500,16 @@ def build_docx(
                 fn_lt = 360 if prev_tbl_cols >= 4 else 420
                 blocks.append(
                     _p(
-                        _run(txt_s, FONT_BODY, fn_sz),
+                        _run(txt_s, fonts.body, fn_sz, ascii_font=fonts.ascii),
                         jc="both",
                         line_twips=fn_lt,
                         before=60,
                         after=120,
                     )
                 )
+                if in_inline_land:
+                    _switch_orient("portrait")
+                    in_inline_land = False
                 continue
 
             if _item_has_outline(kind, text, in_article_doc=seq_in_article):
@@ -1873,11 +2538,21 @@ def build_docx(
                     extra_keep_next=(next_is_table or is_last_short_before_signoff or (kind == "attendance" and next_is_attendance)),
                     in_article_doc=seq_in_article,
                     table_style=table_style,
+                    table_width=seq_table_width,
+                    fonts=fonts,
                 )
             )
+        if in_inline_land:
+            _switch_orient("portrait")
         return added_headings
 
-    heading_count = _render_body_sequence(body_items, seq_in_article=in_article_doc, allow_signoff_bind=True)
+    heading_count = _render_body_sequence(
+        body_items,
+        seq_in_article=in_article_doc,
+        allow_signoff_bind=True,
+        seq_table_width=CONTENT_W,
+        allow_wide_auto_landscape=eff_auto_land,
+    )
 
     # 5. Attachments Note (国标：正文下空一行，左空二字，多件悬挂对齐，纯 twips 保障 Word/WPS/LibreOffice 一致)
     if parsed["attachments"]:
@@ -1891,7 +2566,7 @@ def build_docx(
                     num_c = _att_num_prefix_chars(m_num0.group(1))
                     blocks.append(
                         _p(
-                            _run(att_line, FONT_BODY, 32),
+                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii),
                             left_chars=500 + num_c,
                             hanging_chars=300 + num_c,
                             emit_char_units=False,
@@ -1901,7 +2576,7 @@ def build_docx(
                 else:
                     blocks.append(
                         _p(
-                            _run(att_line, FONT_BODY, 32),
+                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii),
                             left_chars=500,
                             hanging_chars=300,
                             emit_char_units=False,
@@ -1914,7 +2589,7 @@ def build_docx(
                     num_c = _att_num_prefix_chars(m_num.group(1))
                     blocks.append(
                         _p(
-                            _run(att_line, FONT_BODY, 32),
+                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii),
                             left_chars=500 + num_c,
                             hanging_chars=num_c,
                             emit_char_units=False,
@@ -1924,7 +2599,7 @@ def build_docx(
                 else:
                     blocks.append(
                         _p(
-                            _run(att_line, FONT_BODY, 32),
+                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii),
                             left_chars=500,
                             emit_char_units=False,
                             keep_next=kn,
@@ -1939,7 +2614,6 @@ def build_docx(
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 dw = _signoff_width_chars(sign_date)
                 if len(sign_units) >= 2:
-                    # Multi-unit joint unstamped sign-off (GB/T 9704 §7.3.5.3): left-align all signing units, date starts 2 chars right of units' first char
                     if max_uw >= dw + 2.0:
                         longest_rc = 200
                         date_rc = max(round((max_uw - dw - 2.0) * 100) + 200, 0)
@@ -1949,26 +2623,25 @@ def build_docx(
                     for u in sign_units:
                         uw = _signoff_width_chars(u)
                         u_rc = max(round(longest_rc + (max_uw - uw) * 100), 0)
-                        blocks.append(_p(_run(u, FONT_BODY, 32), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=True))
-                    blocks.append(_p(_run(sign_date, FONT_BODY, 32), jc="right", right_chars=date_rc, emit_char_units=False))
+                        blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=True))
+                    blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False))
                 else:
-                    # Single-unit unstamped sign-off (GB/T 9704 §7.3.5.3): date starts 2 chars right of unit's first char
                     if max_uw >= dw + 2.0:
                         unit_rc = 200
                         date_rc = max(round((max_uw - dw - 2.0) * 100) + 200, 0)
                     else:
                         date_rc = 200
                         unit_rc = round((dw - max_uw + 2.0) * 100) + 200
-                    blocks.append(_p(_run(sign_units[0], FONT_BODY, 32), jc="right", right_chars=unit_rc, emit_char_units=False, keep_next=True))
-                    blocks.append(_p(_run(sign_date, FONT_BODY, 32), jc="right", right_chars=date_rc, emit_char_units=False))
+                    blocks.append(_p(_run(sign_units[0], fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=unit_rc, emit_char_units=False, keep_next=True))
+                    blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False))
             elif sign_units:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 for i_u, u in enumerate(sign_units):
                     uw = _signoff_width_chars(u)
                     u_rc = max(round(200 + (max_uw - uw) * 50), 0)
-                    blocks.append(_p(_run(u, FONT_BODY, 32), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1)))
+                    blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1)))
             elif sign_date:
-                blocks.append(_p(_run(sign_date, FONT_BODY, 32), jc="right", right_chars=200, emit_char_units=False))
+                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=200, emit_char_units=False))
         elif is_formal and seal_mode == "stamped":
             blocks.append(_blank_p(keep_next=True))
             blocks.append(_blank_p(keep_next=True))
@@ -1978,18 +2651,17 @@ def build_docx(
                 for u in sign_units:
                     uw = _signoff_width_chars(u)
                     unit_rc = max(round(date_rc + (dw - uw) * 50), 0)
-                    blocks.append(_p(_run(u, FONT_BODY, 32), jc="right", right_chars=unit_rc, emit_char_units=False, keep_next=True))
-                blocks.append(_p(_run(sign_date, FONT_BODY, 32), jc="right", right_chars=date_rc, emit_char_units=False))
+                    blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=unit_rc, emit_char_units=False, keep_next=True))
+                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False))
             elif sign_units:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 for i_u, u in enumerate(sign_units):
                     uw = _signoff_width_chars(u)
                     u_rc = max(round(400 + (max_uw - uw) * 50), 0)
-                    blocks.append(_p(_run(u, FONT_BODY, 32), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1)))
+                    blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1)))
             elif sign_date:
-                blocks.append(_p(_run(sign_date, FONT_BODY, 32), jc="right", right_chars=400, emit_char_units=False))
+                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=400, emit_char_units=False))
         else:
-            # ordinary / minutes: 3 blank lines (aligned with format-gbt9704.md), unit right-2-chars, date centered below
             blocks.append(_blank_p(keep_next=True))
             blocks.append(_blank_p(keep_next=True))
             blocks.append(_blank_p(keep_next=True))
@@ -2001,16 +2673,16 @@ def build_docx(
                 for u in sign_units:
                     uw = _signoff_width_chars(u)
                     u_rc = max(round(unit_rc + (max_uw - uw) * 50), 0)
-                    blocks.append(_p(_run(u, FONT_BODY, 32), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=True))
-                blocks.append(_p(_run(sign_date, FONT_BODY, 32), jc="right", right_chars=date_rc, emit_char_units=False))
+                    blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=True))
+                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False))
             elif sign_units:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 for i_u, u in enumerate(sign_units):
                     uw = _signoff_width_chars(u)
                     u_rc = max(round(200 + (max_uw - uw) * 50), 0)
-                    blocks.append(_p(_run(u, FONT_BODY, 32), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1)))
+                    blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1)))
             elif sign_date:
-                blocks.append(_p(_run(sign_date, FONT_BODY, 32), jc="right", right_chars=200, emit_char_units=False))
+                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=200, emit_char_units=False))
 
     # Optional trailing contact / public-release postscript block directly below sign-off (GB/T 9704 §7.3.6)
     postscript_lines = parsed.get("postscript") or []
@@ -2018,80 +2690,99 @@ def build_docx(
         if has_signoff:
             blocks.append(_blank_p())
         for ps_line in postscript_lines:
-            blocks.append(_p(_run(ps_line, FONT_BODY, 32), first_line_chars=200))
+            blocks.append(_p(_run(ps_line, fonts.body, 32, ascii_font=fonts.ascii), first_line_chars=200))
 
-    # Optional appended official document(s) for composite issuance notices (另面起排，GB/T 9704 §7.3.7：第1行标附件，第2行空行，第3行排标题)
-    for app_doc in parsed.get("appended_docs") or []:
-        first_break = True
+    # Unified separate-page entity attachments: composite appended docs + explicit `=== 附件（横排） ===` blocks
+    all_entity_atts: list[dict[str, object]] = list(parsed.get("appended_docs") or [])
+    for e_att in explicit_entity_atts:
+        e_items, e_sub_atts = _parse_body_lines_shared(list(e_att["raw_lines"]), warnings)  # type: ignore[arg-type]
+        all_entity_atts.append({
+            "label": e_att["label"],
+            "title": e_att["title"],
+            "orientation": e_att["orientation"],
+            "body_items": e_items,
+            "attachments": e_sub_atts,
+        })
+
+    for app_doc in all_entity_atts:
+        app_items: list[tuple[str, object]] = app_doc["body_items"]  # type: ignore[assignment]
+        raw_orient = app_doc.get("orientation")
+        if raw_orient in {"portrait", "landscape"}:
+            att_orient = str(raw_orient)
+        else:
+            has_wide_att_tbl = any(
+                k == "table" and isinstance(v, dict) and len(v.get("headers") or []) >= 6
+                for k, v in app_items
+            )
+            att_orient = "landscape" if has_wide_att_tbl else "portrait"
+
+        switched_sec = _switch_orient(att_orient)
+        att_tw = LANDSCAPE_CONTENT_W if att_orient == "landscape" else CONTENT_W
+        first_break = not switched_sec
         if app_doc.get("label"):
-            blocks.append(_p(_run(app_doc["label"], FONT_H1, 32), jc="left", keep_next=True, page_break_before=True))
+            blocks.append(
+                _p(
+                    _run(str(app_doc["label"]), fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii),
+                    jc="left",
+                    keep_next=True,
+                    page_break_before=first_break,
+                )
+            )
             blocks.append(_blank_p(keep_next=True))
             first_break = False
-        app_title_lines = _wrap_trapezoid_title(app_doc["title"])
-        app_t_runs: list[str] = []
-        for idx_t, t_seg in enumerate(app_title_lines):
-            if idx_t > 0:
-                app_t_runs.append(f'<w:r>{_rpr(FONT_TITLE, 44)}<w:br/></w:r>')
-            app_t_runs.append(_run(t_seg, FONT_TITLE, 44))
-        blocks.append(
-            _p(
-                "".join(app_t_runs),
-                jc="center",
-                line_twips=620,
-                style_id="GongwenTitle",
-                keep_next=True,
-                page_break_before=first_break,
+        app_title_str = str(app_doc.get("title") or "").strip()
+        if app_title_str:
+            max_tc = 26.0 if att_orient == "landscape" else 19.0
+            app_title_lines = _wrap_trapezoid_title(app_title_str, max_chars_per_line=max_tc)
+            app_t_runs: list[str] = []
+            for idx_t, t_seg in enumerate(app_title_lines):
+                if idx_t > 0:
+                    app_t_runs.append(f'<w:r>{_rpr(fonts.title, 44, bold=fonts.title_bold, ascii_font=fonts.ascii)}<w:br/></w:r>')
+                app_t_runs.append(_run(t_seg, fonts.title, 44, bold=fonts.title_bold, ascii_font=fonts.ascii))
+            blocks.append(
+                _p(
+                    "".join(app_t_runs),
+                    jc="center",
+                    line_twips=620,
+                    style_id="GongwenTitle",
+                    keep_next=True,
+                    page_break_before=first_break,
+                )
             )
-        )
-        blocks.append(_blank_p())
-        app_items = app_doc["body_items"]
+            blocks.append(_blank_p())
         app_in_article = any(k == "article" for k, _ in app_items)
-        heading_count += _render_body_sequence(app_items, seq_in_article=app_in_article, allow_signoff_bind=False)
+        heading_count += _render_body_sequence(
+            app_items,
+            seq_in_article=app_in_article,
+            allow_signoff_bind=False,
+            seq_table_width=att_tw,
+            allow_wide_auto_landscape=False,
+        )
         if app_doc.get("attachments"):
             blocks.append(_blank_p(keep_next=True))
-            for att_line in app_doc["attachments"]:
-                blocks.append(_p(_run(att_line, FONT_BODY, 32), left_chars=500, hanging_chars=300, emit_char_units=False))
+            for att_line in app_doc["attachments"]:  # type: ignore[union-attr]
+                blocks.append(_p(_run(str(att_line), fonts.body, 32, ascii_font=fonts.ascii), left_chars=500, hanging_chars=300, emit_char_units=False))
 
-    # Trial/external trailing notices are deliberately stripped before layout so AI disclaimers never print onto official paper.
-
-    # Section properties (A4, GB/T 9704 margins, footers)
-    footer_refs = ""
-    if effective_pn == "standard":
-        footer_refs = (
-            '<w:footerReference w:type="default" r:id="rIdFooterOdd"/>'
-            '<w:footerReference w:type="even" r:id="rIdFooterEven"/>'
-        )
-    elif effective_pn == "center":
-        footer_refs = '<w:footerReference w:type="default" r:id="rIdFooterCenter"/>'
-
-    def _make_sect_pr(f_refs: str, *, break_type: str | None = None) -> str:
-        bt = f'<w:type w:val="{break_type}"/>' if break_type else ""
-        return (
-            "<w:sectPr>"
-            f"{f_refs}{bt}"
-            f'<w:pgSz w:w="{A4_W}" w:h="{A4_H}"/>'
-            f'<w:pgMar w:top="{M_TOP}" w:right="{M_RIGHT}" w:bottom="{M_BOT}" w:left="{M_LEFT}" '
-            f'w:header="{M_HEADER}" w:footer="{M_FOOTER}" w:gutter="0"/>'
-            '<w:docGrid w:type="linesAndChars" w:linePitch="560" w:charSpace="-841"/>'
-            "</w:sectPr>"
-        )
-
-    # 7. Optional Colophon (版记，四号仿宋，156mm 定宽表格保障 Word/WPS/QuickLook 一致渲染)
+    # 7. Optional Colophon (版记，四号仿宋，156mm 定宽表格；letter 依 GB/T 9704 §10.1 仅排无反线抄送)
     need_empty_footer = False
-    if effective_cc or print_org or print_date:
-        p_org = (print_org or "").strip()
-        p_date = (print_date or "").strip()
-        if cc and not p_org and not p_date:
+    is_letter_colophon = profile == "letter"
+    has_colophon_content = bool(effective_cc) if is_letter_colophon else bool(effective_cc or print_org or print_date)
+    if has_colophon_content:
+        if cur_orient == "landscape":
+            _switch_orient("portrait")
+        p_org = "" if is_letter_colophon else (print_org or "").strip()
+        p_date = "" if is_letter_colophon else (print_date or "").strip()
+        if not is_letter_colophon and cc and not p_org and not p_date:
             warnings.append("仅提供了抄送机关，未提供印发机关与印发日期，版记未自动补填印发栏（如需完整版记请显式传入 --print-org 与 --print-date）")
-        if colophon_separate_page:
-            # GB/T 9704 §7.4: separate colophon page carries no page number footer;
-            # use minimal 1pt carrier spacing so a full 22-line page never spills an extra blank page before the colophon
+        cur_f_refs = footer_refs_first if not first_section_closed else footer_refs_cont
+        if colophon_separate_page and not is_letter_colophon:
             need_empty_footer = True
             blocks.append(
                 '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>'
-                f"{_make_sect_pr(footer_refs)}</w:pPr></w:p>"
+                f"{_make_sect_pr(cur_f_refs, orient=cur_orient, is_first_sect=not first_section_closed)}</w:pPr></w:p>"
             )
-            blocks.append(_colophon_table(cc=effective_cc, print_org=p_org, print_date=p_date))
+            first_section_closed = True
+            blocks.append(_colophon_table(cc=effective_cc, print_org=p_org, print_date=p_date, fonts=fonts, is_letter=False))
             blocks.append('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="exact"/></w:pPr></w:p>')
             if effective_pn == "standard":
                 empty_refs = (
@@ -2100,18 +2791,22 @@ def build_docx(
                 )
             else:
                 empty_refs = '<w:footerReference w:type="default" r:id="rIdFooterEmpty"/>'
-            sect_pr = _make_sect_pr(empty_refs, break_type="nextPage")
+            sect_pr = _make_sect_pr(empty_refs, orient="portrait", is_first_sect=False, break_type="nextPage")
         else:
             blocks.append(_blank_p())
-            blocks.append(_colophon_table(cc=effective_cc, print_org=p_org, print_date=p_date))
-            sect_pr = _make_sect_pr(footer_refs)
+            blocks.append(_colophon_table(cc=effective_cc, print_org=p_org, print_date=p_date, fonts=fonts, is_letter=is_letter_colophon))
+            sect_pr = _make_sect_pr(cur_f_refs, orient=cur_orient, is_first_sect=not first_section_closed)
     else:
-        sect_pr = _make_sect_pr(footer_refs)
+        cur_f_refs = footer_refs_first if not first_section_closed else footer_refs_cont
+        sect_pr = _make_sect_pr(cur_f_refs, orient=cur_orient, is_first_sect=not first_section_closed)
 
     document_xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
-        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+        'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
         f"<w:body>{''.join(blocks)}{sect_pr}</w:body>"
         "</w:document>"
     )
@@ -2120,38 +2815,38 @@ def build_docx(
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
         "<w:docDefaults><w:rPrDefault>"
-        f"{_rpr(FONT_BODY, 32)}"
+        f"{_rpr(fonts.body, 32, ascii_font=fonts.ascii)}"
         "</w:rPrDefault><w:pPrDefault><w:pPr>"
         '<w:spacing w:before="0" w:after="0" w:line="560" w:lineRule="exact"/>'
         "</w:pPr></w:pPrDefault></w:docDefaults>"
         '<w:style w:type="paragraph" w:default="1" w:styleId="Normal">'
         '<w:name w:val="Normal"/>'
-        f"{_rpr(FONT_BODY, 32)}"
+        f"{_rpr(fonts.body, 32, ascii_font=fonts.ascii)}"
         "</w:style>"
         '<w:style w:type="paragraph" w:styleId="GongwenTitle">'
         '<w:name w:val="公文标题"/>'
         '<w:basedOn w:val="Normal"/>'
-        f"{_rpr(FONT_TITLE, 44)}"
+        f"{_rpr(fonts.title, 44, bold=fonts.title_bold, ascii_font=fonts.ascii)}"
         "</w:style>"
         '<w:style w:type="paragraph" w:styleId="Heading1">'
         '<w:name w:val="heading 1"/><w:basedOn w:val="Normal"/>'
         '<w:pPr><w:outlineLvl w:val="0"/></w:pPr>'
-        f"{_rpr(FONT_H1, 32)}"
+        f"{_rpr(fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii)}"
         "</w:style>"
         '<w:style w:type="paragraph" w:styleId="Heading2">'
         '<w:name w:val="heading 2"/><w:basedOn w:val="Normal"/>'
         '<w:pPr><w:outlineLvl w:val="1"/></w:pPr>'
-        f"{_rpr(FONT_H2, 32)}"
+        f"{_rpr(fonts.h2, 32, ascii_font=fonts.ascii)}"
         "</w:style>"
         '<w:style w:type="paragraph" w:styleId="Heading3">'
         '<w:name w:val="heading 3"/><w:basedOn w:val="Normal"/>'
         '<w:pPr><w:outlineLvl w:val="2"/></w:pPr>'
-        f"{_rpr(FONT_BODY, 32, bold=True)}"
+        f"{_rpr(fonts.body, 32, bold=True, ascii_font=fonts.ascii)}"
         "</w:style>"
         '<w:style w:type="paragraph" w:styleId="Heading4">'
         '<w:name w:val="heading 4"/><w:basedOn w:val="Normal"/>'
         '<w:pPr><w:outlineLvl w:val="3"/></w:pPr>'
-        f"{_rpr(FONT_BODY, 32)}"
+        f"{_rpr(fonts.body, 32, ascii_font=fonts.ascii)}"
         "</w:style>"
         "</w:styles>"
     )
@@ -2173,25 +2868,32 @@ def build_docx(
         '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
         '<Relationship Id="rIdSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>',
         '<Relationship Id="rIdFontTable" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/>',
-    ]
+    ] + doc_rels_extra
     ct_overrides = [
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>',
         '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>',
         '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>',
         '<Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>',
     ]
-    extra_parts: dict[str, str] = {"word/fontTable.xml": _build_font_table_xml()}
+    extra_parts: dict[str, str] = {"word/fontTable.xml": _build_font_table_xml(fonts)}
     if effective_pn == "standard":
         rels_entries.append('<Relationship Id="rIdFooterOdd" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer_odd.xml"/>')
         rels_entries.append('<Relationship Id="rIdFooterEven" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer_even.xml"/>')
         ct_overrides.append('<Override PartName="/word/footer_odd.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>')
         ct_overrides.append('<Override PartName="/word/footer_even.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>')
-        extra_parts["word/footer_odd.xml"] = _build_footer_xml("right", right_chars=100)
-        extra_parts["word/footer_even.xml"] = _build_footer_xml("left", left_chars=100)
+        extra_parts["word/footer_odd.xml"] = _build_footer_xml("right", right_chars=100, fonts=fonts)
+        extra_parts["word/footer_even.xml"] = _build_footer_xml("left", left_chars=100, fonts=fonts)
     elif effective_pn == "center":
         rels_entries.append('<Relationship Id="rIdFooterCenter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer_center.xml"/>')
         ct_overrides.append('<Override PartName="/word/footer_center.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>')
-        extra_parts["word/footer_center.xml"] = _build_footer_xml("center")
+        extra_parts["word/footer_center.xml"] = _build_footer_xml("center", fonts=fonts)
+    if need_letter_first_footer:
+        rels_entries.append('<Relationship Id="rIdFooterFirst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer_first.xml"/>')
+        ct_overrides.append('<Override PartName="/word/footer_first.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>')
+        extra_parts["word/footer_first.xml"] = _build_letter_first_footer_xml(red_lines=not eff_no_red_lines)
+        if not eff_no_red_lines:
+            extra_parts["word/_rels/footer_first.xml.rels"] = _build_letter_first_footer_rels_xml()
+            media_parts["word/media/gbt9704_rule_letter_bot.png"] = _make_double_rule_png(thick_top=False)
     if need_empty_footer:
         rels_entries.append('<Relationship Id="rIdFooterEmpty" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer_empty.xml"/>')
         ct_overrides.append('<Override PartName="/word/footer_empty.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>')
@@ -2209,12 +2911,13 @@ def build_docx(
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
         "</Relationships>"
     )
+    png_default = '<Default Extension="png" ContentType="image/png"/>' if media_parts else ""
     content_types_xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         '<Default Extension="xml" ContentType="application/xml"/>'
-        f"{''.join(ct_overrides)}"
+        f"{png_default}{''.join(ct_overrides)}"
         "</Types>"
     )
 
@@ -2233,13 +2936,15 @@ def build_docx(
             zf.writestr("word/settings.xml", settings_xml.encode("utf-8"))
             for part_name, part_xml in extra_parts.items():
                 zf.writestr(part_name, part_xml.encode("utf-8"))
+            for part_name, raw_bytes in media_parts.items():
+                zf.writestr(part_name, raw_bytes)
 
         # Self-verify ZIP integrity, GB/T 9704 OpenXML compliance, pagination estimate, and prose_lint
-        has_colophon = bool(effective_cc or print_org or print_date)
+        has_colophon = has_colophon_content
         est_pages, tail_lines = _estimate_pagination(
             profile=profile,
             letterhead_reserve_mm=letterhead_reserve_mm,
-            has_org=bool(org or (profile == "formal-digital" and (parsed.get("inline_org") or parsed["sign_unit"]))),
+            has_org=bool(org_list or (profile in {"formal-digital", "letter"} and (parsed.get("inline_org") or parsed["sign_unit"]))),
             has_doc_no=bool(effective_doc_no),
             title_line_count=len(title_lines),
             parsed=parsed,
@@ -2305,10 +3010,14 @@ def build_docx(
         "format_only": format_only,
         "output": str(output_path.resolve()),
         "profile": profile,
+        "font_preset": font_preset,
+        "party_star": eff_party_star,
         "seal_mode": seal_mode,
         "page_numbers": effective_pn,
         "table_style": table_style,
         "mirror_margins": is_formal,
+        "landscape_sections": landscape_sections_count,
+        "entity_attachments": len(all_entity_atts),
         "title": parsed["title"],
         "title_lines": title_lines,
         "body_paragraphs": len(parsed["body_items"]),
@@ -2346,6 +3055,8 @@ def _estimate_pagination(
         lines += max(round((letterhead_reserve_mm - 37.0) / 9.88), 0) + (1 if has_doc_no else 0) + 2
     elif profile == "formal-digital":
         lines += (3 if has_org else 0) + (1 if has_doc_no else 0) + 2
+    elif profile == "letter":
+        lines += (3 if has_org else 0) + (1 if has_doc_no else 0) + 1
     elif profile == "minutes":
         lines += (2 if has_org else 0) + (1 if has_doc_no else 0) + 1
     lines += (title_line_count + 1) if title_line_count else 0  # title + blank line
@@ -2363,7 +3074,7 @@ def _estimate_pagination(
             lines += max(1, math.ceil((_display_width_chars(att) + 3.0) / 28.0))
     sign_units = parsed.get("sign_units") or ([parsed["sign_unit"]] if parsed["sign_unit"] else [])
     if sign_units or parsed["sign_date"]:
-        if profile in {"formal-preprinted", "formal-digital"}:
+        if profile in {"formal-preprinted", "formal-digital", "letter"}:
             sign_blank = 1 if seal_mode == "unstamped" else 2
         else:
             sign_blank = 3
@@ -2454,16 +3165,29 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
     sect_prs = list(doc_root.iter(_w("sectPr")))
     has_a4 = any(
         (pgsz := sp.find(_w("pgSz"))) is not None
-        and pgsz.get(_w("w")) == str(A4_W)
-        and pgsz.get(_w("h")) == str(A4_H)
+        and (
+            (pgsz.get(_w("w")) == str(A4_W) and pgsz.get(_w("h")) == str(A4_H))
+            or (pgsz.get(_w("w")) == str(A4_H) and pgsz.get(_w("h")) == str(A4_W))
+        )
         for sp in sect_prs
     )
+    expected_tops = {str(M_LETTER_TOP)} if profile == "letter" else {str(M_TOP), str(M_LETTER_TOP)}
     has_margins = any(
         (pgmar := sp.find(_w("pgMar"))) is not None
-        and pgmar.get(_w("top")) == str(M_TOP)
-        and pgmar.get(_w("bottom")) == str(M_BOT)
-        and pgmar.get(_w("left")) == str(M_LEFT)
-        and pgmar.get(_w("right")) == str(M_RIGHT)
+        and (
+            (
+                pgmar.get(_w("top")) in expected_tops
+                and pgmar.get(_w("bottom")) == str(M_BOT)
+                and pgmar.get(_w("left")) == str(M_LEFT)
+                and pgmar.get(_w("right")) == str(M_RIGHT)
+            )
+            or (
+                pgmar.get(_w("top")) == str(M_LEFT)
+                and pgmar.get(_w("bottom")) == str(M_RIGHT)
+                and pgmar.get(_w("left")) == str(M_TOP)
+                and pgmar.get(_w("right")) == str(M_BOT)
+            )
+        )
         for sp in sect_prs
     )
     normal_style = None
@@ -2476,8 +3200,8 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
             if sid in {"Heading1", "Heading2", "Heading3", "Heading4"}:
                 heading_ids.add(sid)
 
-    has_body_font = _rfonts_matches(normal_style, ("仿宋_GB2312", "仿宋")) or _rfonts_matches(doc_root, ("仿宋_GB2312", "仿宋"))
-    has_title_font = _rfonts_matches(doc_root, ("方正小标宋简体", "方正小标宋")) or _rfonts_matches(sty_root, ("方正小标宋简体", "方正小标宋"))
+    has_body_font = _rfonts_matches(normal_style, ("仿宋_GB2312", "仿宋", "STFangsong", "FangSong")) or _rfonts_matches(doc_root, ("仿宋_GB2312", "仿宋", "STFangsong", "FangSong"))
+    has_title_font = _rfonts_matches(doc_root, ("方正小标宋简体", "方正小标宋", "Songti SC")) or _rfonts_matches(sty_root, ("方正小标宋简体", "方正小标宋", "Songti SC"))
     has_28pt_spacing = any(
         sp.get(_w("line")) == "560" and sp.get(_w("lineRule")) == "exact"
         for root_el in (normal_style, doc_root, sty_root)
@@ -2512,14 +3236,21 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
     else:
         checks.append(("page-number-footer", "PAGE" in footer_all and "—" in footer_all, "一字线页码域"))
 
-    if profile in {"formal-preprinted", "formal-digital", "minutes"}:
+    if profile in {"formal-preprinted", "formal-digital", "letter", "minutes"}:
         checks.append(("mirror-margins", "mirrorMargins" in set_xml, "镜像页边距"))
         if page_numbers != "none":
             checks.append(("even-odd-footers", "evenAndOddHeaders" in set_xml and len(footer_xmls) >= 2, "奇偶不同页脚"))
+    if profile == "letter":
+        checks.append(("letter-first-page-footer", any(sp.find(_w("titlePg")) is not None for sp in sect_prs), "信函首页无页码（titlePg）"))
     if profile == "formal-preprinted":
         checks.append(("no-redhead-drawn", f'w:val="{RED_HEX}"' not in doc_xml and 'w:val="FF0000"' not in doc_xml, "预印套打不重绘红头红线"))
     if profile == "formal-digital":
-        checks.append(("digital-redhead-present", f'w:val="{RED_HEX}"' in doc_xml or 'w:val="FF0000"' in doc_xml, "电子红头含红色要素"))
+        has_red_elem = (
+            f'w:val="{RED_HEX}"' in doc_xml
+            or 'w:val="FF0000"' in doc_xml
+            or "GBT9704_RULE_PARTY_STAR" in doc_xml
+        )
+        checks.append(("digital-redhead-present", has_red_elem, "电子红头含红色要素"))
 
     # Data table structural, grid-closure, shading, and pagination checks
     data_tbls = 0
@@ -2587,7 +3318,7 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
     }
 
 
-def _doc_no_signer_table(doc_no: str, signer: str, *, red_rule: bool = False) -> str:
+def _doc_no_signer_table(doc_no: str, signer: str, *, red_rule: bool = False, fonts: FontSpec = _DEFAULT_FONTS) -> str:
     col_l = CONTENT_W // 2
     col_r = CONTENT_W - col_l
     bdr_bot = f'<w:bottom w:val="single" w:sz="18" w:space="0" w:color="{RED_HEX}"/>' if red_rule else '<w:bottom w:val="none"/>'
@@ -2604,15 +3335,52 @@ def _doc_no_signer_table(doc_no: str, signer: str, *, red_rule: bool = False) ->
         "</w:tblPr>"
         f'<w:tblGrid><w:gridCol w:w="{col_l}"/><w:gridCol w:w="{col_r}"/></w:tblGrid>'
         "<w:tr>"
-        f'<w:tc><w:tcPr><w:tcW w:w="{col_l}" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>{_p(_run(doc_no, FONT_BODY, 32), jc="left", left_chars=100, after=80, emit_char_units=False)}</w:tc>'
-        f'<w:tc><w:tcPr><w:tcW w:w="{col_r}" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>{_p(_run("签发人：", FONT_BODY, 32) + _run(signer, FONT_H2, 32), jc="right", right_chars=100, after=80, emit_char_units=False)}</w:tc>'
+        f'<w:tc><w:tcPr><w:tcW w:w="{col_l}" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>{_p(_run(doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="left", left_chars=100, after=80, emit_char_units=False)}</w:tc>'
+        f'<w:tc><w:tcPr><w:tcW w:w="{col_r}" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>{_p(_run("签发人：", fonts.body, 32, ascii_font=fonts.ascii) + _run(signer, fonts.h2, 32, ascii_font=fonts.ascii), jc="right", right_chars=100, after=80, emit_char_units=False)}</w:tc>'
         "</w:tr></w:tbl>"
     )
 
 
-def _colophon_table(*, cc: str | None, print_org: str, print_date: str) -> str:
+def _colophon_table(
+    *,
+    cc: str | None,
+    print_org: str,
+    print_date: str,
+    fonts: FontSpec = _DEFAULT_FONTS,
+    is_letter: bool = False,
+) -> str:
     col_l = round(CONTENT_W * 0.58)
     col_r = CONTENT_W - col_l
+    if is_letter:
+        cc_clean = (cc or "").strip()
+        if cc_clean and not cc_clean.endswith("。"):
+            cc_clean += "。"
+        cc_p = _p(
+            _run(f"抄送：{cc_clean}", fonts.body, 28, ascii_font=fonts.ascii),
+            jc="both",
+            line_twips=440,
+            left_chars=400,
+            right_chars=100,
+            hanging_chars=300,
+            char_twips=2.8,
+        )
+        no_bdr = (
+            "<w:tblBorders>"
+            '<w:top w:val="none"/><w:bottom w:val="none"/><w:insideH w:val="none"/>'
+            '<w:left w:val="none"/><w:right w:val="none"/><w:insideV w:val="none"/>'
+            "</w:tblBorders>"
+        )
+        return (
+            "<w:tbl><w:tblPr>"
+            '<w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="180" w:bottomFromText="0" '
+            'w:vertAnchor="margin" w:horzAnchor="margin" w:tblpXSpec="center" w:tblpYSpec="bottom"/>'
+            '<w:tblOverlap w:val="never"/>'
+            f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/>{no_bdr}<w:tblLayout w:type="fixed"/>'
+            '<w:tblCellMar><w:top w:w="50" w:type="dxa"/><w:bottom w:w="50" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar>'
+            "</w:tblPr>"
+            f'<w:tblGrid><w:gridCol w:w="{CONTENT_W}"/></w:tblGrid>'
+            f'<w:tr><w:tc><w:tcPr><w:tcW w:w="{CONTENT_W}" w:type="dxa"/></w:tcPr>{cc_p}</w:tc></w:tr></w:tbl>'
+        )
     date_label = f"{print_date}印发" if print_date and not print_date.endswith("印发") else print_date
     rows: list[str] = []
     if cc:
@@ -2620,7 +3388,7 @@ def _colophon_table(*, cc: str | None, print_org: str, print_date: str) -> str:
         if cc_clean and not cc_clean.endswith("。"):
             cc_clean += "。"
         # GB/T 9704 §7.4.2: 左右各空一字，回行时与冒号后的首字对齐 (left=4字, hanging=3字 => 首行缩进1字，回行对齐抄送：后首字)
-        cc_p = _p(_run(f"抄送：{cc_clean}", FONT_BODY, 28), jc="both", line_twips=440, left_chars=400, right_chars=100, hanging_chars=300, char_twips=2.8)
+        cc_p = _p(_run(f"抄送：{cc_clean}", fonts.body, 28, ascii_font=fonts.ascii), jc="both", line_twips=440, left_chars=400, right_chars=100, hanging_chars=300, char_twips=2.8)
         cc_bottom_sz = "6" if (print_org or date_label) else "12"
         rows.append(
             "<w:tr><w:tc><w:tcPr>"
@@ -2648,9 +3416,9 @@ def _colophon_table(*, cc: str | None, print_org: str, print_date: str) -> str:
         rows.append(
             "<w:tr>"
             f'<w:tc><w:tcPr><w:tcW w:w="{col_l}" w:type="dxa"/>{cell_bdr}</w:tcPr>'
-            f'{_p(_run(print_org, FONT_BODY, 28), jc="left", left_chars=100, line_twips=440, char_twips=2.8)}</w:tc>'
+            f'{_p(_run(print_org, fonts.body, 28, ascii_font=fonts.ascii), jc="left", left_chars=100, line_twips=440, char_twips=2.8)}</w:tc>'
             f'<w:tc><w:tcPr><w:tcW w:w="{col_r}" w:type="dxa"/>{cell_bdr}</w:tcPr>'
-            f'{_p(_run(date_label, FONT_BODY, 28), jc="right", right_chars=100, line_twips=440, char_twips=2.8)}</w:tc>'
+            f'{_p(_run(date_label, fonts.body, 28, ascii_font=fonts.ascii), jc="right", right_chars=100, line_twips=440, char_twips=2.8)}</w:tc>'
             "</w:tr>"
         )
     return (
@@ -2677,28 +3445,32 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", help="UTF-8 纯文本/Markdown 路径，或传 '-' 从标准输入读取。")
+    parser.add_argument("--input", help="UTF-8 纯文本/Markdown 路径，或传 '-' 从标准输入读取（支持文首 --- 元信息头与 === 附件（横排）：题名 === 分节）。")
     parser.add_argument("--output", help="输出 .docx 文件路径。")
     parser.add_argument("--verify", help="仅核验模式：检测既有 .docx 文件是否符合 GB/T 9704 关键版式规范。")
-    parser.add_argument("--profile", choices=PROFILES, default="ordinary")
+    parser.add_argument("--profile", choices=PROFILES, default=None, help="版式：ordinary / formal-preprinted / formal-digital / letter / minutes（未传时可从文首 --- 元信息头读取，否则默认 ordinary）。")
     parser.add_argument("--title", help="显式指定主标题（省略时取首行）。")
-    parser.add_argument("--org", help="发文机关标志（用于 formal-digital 或 minutes）。")
+    parser.add_argument("--org", help="发文机关标志（用于 formal-digital / letter / minutes；双机关基础联合红头可用 '|' 分隔）。")
     parser.add_argument("--doc-no", help="发文字号（如“××发〔2026〕1号”）或纪要期号。")
     parser.add_argument("--signer", help="上行文签发人姓名（可选）。")
-    parser.add_argument("--cc", help="版记抄送机关（可选，传入时自动生成版记）。")
+    parser.add_argument("--cc", help="版记抄送机关（可选，传入时自动生成版记；letter 仅排无反线抄送）。")
     parser.add_argument("--print-org", help="版记印发机关（可选）。")
     parser.add_argument("--print-date", help="版记印发日期（如“2026年11月22日”，可选）。")
-    parser.add_argument("--seal-mode", choices=SEAL_MODES, default="stamped")
-    parser.add_argument("--page-numbers", choices=PAGE_NUMBER_MODES, default="auto")
-    parser.add_argument("--table-style", choices=TABLE_STYLES, default="grid", help="数据表格样式：grid（公文全网格，默认）或 three-line（三线表，适合调研/可研报告）。")
-    parser.add_argument("--letterhead-reserve-mm", type=float, default=72.0, help="formal-preprinted 首面预留红头高度（毫米，默认 72）。")
-    parser.add_argument("--colophon-separate-page", action="store_true", help="将版记独立分节排于末页且不编页码（符合 GB/T 9704 §7.4）。")
+    parser.add_argument("--seal-mode", choices=SEAL_MODES, default=None)
+    parser.add_argument("--page-numbers", choices=PAGE_NUMBER_MODES, default=None)
+    parser.add_argument("--table-style", choices=TABLE_STYLES, default=None, help="数据表格样式：grid（公文全网格，默认）或 three-line（三线表，适合调研/可研报告）。")
+    parser.add_argument("--font-preset", choices=FONT_PRESETS, default=None, help="字体预设：standard（GB/T 9704 正体，默认）或 macos（苹果预装字体回退：Songti SC / STFangsong / Heiti SC / Kaiti SC）。")
+    parser.add_argument("--party-star", action="store_true", default=None, help="formal-digital 红头分隔线采用 GB/T 9704 §7.2.7 党委五角星红线。")
+    parser.add_argument("--no-red-lines", action="store_true", default=None, help="letter 信函式省去上下 170mm 双红线（素函）。")
+    parser.add_argument("--letterhead-reserve-mm", type=float, default=None, help="formal-preprinted 首面预留红头高度（毫米，默认 72）。")
+    parser.add_argument("--colophon-separate-page", action="store_true", default=None, help="将版记独立分节排于末页且不编页码（符合 GB/T 9704 §7.4）。")
+    parser.add_argument("--auto-landscape-wide-tables", action="store_true", default=None, help="正文嵌入 ≥6 列宽表时自动切换 A4 横排节（225mm）；附件块中 ≥6 列宽表默认自动横排。")
     parser.add_argument("--overwrite", action="store_true", help="允许覆盖已存在的输出文件。")
     parser.add_argument("--format-only", action="store_true", help="仅按版式校验决定返回码（内容体检仍输出供参考，但不阻断成稿导出）。")
     args = parser.parse_args(argv)
     try:
         if args.verify:
-            v_res = verify_docx(Path(args.verify), profile=args.profile, page_numbers=args.page_numbers)
+            v_res = verify_docx(Path(args.verify), profile=args.profile, page_numbers=args.page_numbers or "auto")
             print(json.dumps(v_res, ensure_ascii=False, indent=2))
             return 0 if v_res["ok"] else 1
         if not args.input or not args.output:
@@ -2745,8 +3517,12 @@ def main(argv: list[str] | None = None) -> int:
             seal_mode=args.seal_mode,
             page_numbers=args.page_numbers,
             table_style=args.table_style,
+            font_preset=args.font_preset,
+            party_star=args.party_star,
+            no_red_lines=args.no_red_lines,
             letterhead_reserve_mm=args.letterhead_reserve_mm,
             colophon_separate_page=args.colophon_separate_page,
+            auto_landscape_wide_tables=args.auto_landscape_wide_tables,
             overwrite=args.overwrite,
             format_only=args.format_only,
         )

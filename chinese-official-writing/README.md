@@ -40,4 +40,4 @@
 
 ## 版本与许可
 
-本技能仅含本地规范与离线脚本，不回传稿件数据；正式发文前请自行完成事实、权责与保密审查，涉密材料切勿输入公网模型。当前版本为 2.3.11。采用 [MIT License](LICENSE)，源码与反馈见 [GitHub](https://github.com/gongyu0918-debug/chinese-official-writing-skill)。
+本技能仅含本地规范与离线脚本，不回传稿件数据；正式发文前请自行完成事实、权责与保密审查，涉密材料切勿输入公网模型。当前版本为 2.3.12。采用 [MIT License](LICENSE)，源码与反馈见 [GitHub](https://github.com/gongyu0918-debug/chinese-official-writing-skill)。
