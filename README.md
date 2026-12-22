@@ -52,7 +52,7 @@
 
 - **SkillHub 评论区**：[中文公文写作](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 - **GitHub 社区**：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)
-- **赞助开源**：如果这个开源项目帮到了你，欢迎在 [爱发电](https://afdian.com/a/gongwenpro) 赞助支持持续创作（作者会赠送 Pro 云端月卡激活码作为答谢）
+- **赞助开源**：如果这个开源项目帮到了你，欢迎在 [爱发电](https://afdian.com/a/dianzhihudie) 赞助支持持续创作（作者会赠送 Pro 云端月卡激活码作为答谢）
 
 ---
 
