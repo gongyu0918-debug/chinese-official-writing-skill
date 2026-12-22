@@ -40,7 +40,7 @@ metadata:
 | 用途 / 场景 | 主文种页 |
 | --- | --- |
 | 请示、请假/年休假/续销假、采购/项目/教改申报、经费预算、签报呈批 | `references/genre-request-application.md` |
-| 报告、专报、周月报、年度/阶段总结、考核表总结、述职述廉、工作要点/计划、经验交流、整改、绩效自评、政务信息 | `references/genre-report-summary.md` |
+| 报告、专报、周月报、年度/阶段总结、考核表总结、年度述职、工作要点/计划、经验交流、整改、绩效自评、政务信息 | `references/genre-report-summary.md` |
 | 通知（含放假/值班/安全廉洁，任免除外）、批转转发、部署、通报（含评优表扬）、公告/公示/通告、招募采购、催办督办、报送征集 | `references/genre-notice-deployment.md` |
 | 决定、决议、命令（令）、公报、议案、法定意见 | `references/genre-statutory-decisions.md` |
 | 批复、函、复函、征求意见函（含提案答复）、感谢/邀请/节日慰问/新年贺信、公开信、倡议书 | `references/genre-correspondence-reply.md` |
@@ -49,7 +49,7 @@ metadata:
 | 议题单、会议纪要、抄告单、会议记录、会务筹备与参会手册、调研提纲/报告、可研、评审意见 | `references/genre-meetings-research.md` |
 | 讲话（含年终讲话、新年贺词、年会致辞、获奖感言）、表态/交流发言、演讲、党课、主持词、讲解 | `references/genre-speech-hosting.md` |
 | 新闻消息、动态简报、年度大事记与回眸、编者按、新闻评论、宣传手册 | `references/genre-news-commentary.md` |
-| 干部任免、评优推荐与事迹、鉴定考察、证明介绍信、委托/承诺/责任书、交接、民主/组织生活会与谈心谈话 | `references/genre-personnel-certificates.md` |
+| 干部任免、评优推荐与事迹、鉴定考察、证明介绍信、委托/承诺/责任书、交接、年度对照检查与谈心谈话 | `references/genre-personnel-certificates.md` |
 | 独立技术需求书、软件/接口需求说明 | `references/domain-tech-procurement.md` |
 
 **第二步：命中专项同步加读（未命中不读）：**
