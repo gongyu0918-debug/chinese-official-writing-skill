@@ -41,7 +41,7 @@
 
 本项目持续以 MIT 协议开源维护，覆盖日常公文写稿、审校与完整 GB/T 9704 法定标准 Word 导出。如需要克隆本单位专属红头样稿、内部签报呈批单与政务简报专版、复杂合并单元格表单、财政预算与审计整改等垂直专项深审或云端多轮精校，可按需选用同作者专业版：
 
-- **通用 PaySkill（OpenClaw / Claude Code / Codex / Cursor 等）**：功能介绍、实拍效果与安装见 [official-writing-pro-client](https://github.com/gongyu0918-debug/official-writing-pro-client)（目前通过 `alipay-bot` 付款，[爱发电](https://afdian.com/a/gongwenpro) 正在认证中）
+- **通用 PaySkill（OpenClaw / Claude Code / Codex / Cursor 等）**：功能介绍、实拍效果与安装见 [official-writing-pro-client](https://github.com/gongyu0918-debug/official-writing-pro-client)（支持 `alipay-bot` 对话直付，亦可前往 [爱发电](https://afdian.com/a/gongwenpro) 赞助支持开源创作获赠 Pro 月卡激活码）
 - **WorkBuddy 平台上架版**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)
 
 ![专业版实拍：单机关正式红头、多机关联合红头、套红签报呈批单与复杂表格附件横排](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.7/demo-pro-capabilities-showcase.png?v=2)
