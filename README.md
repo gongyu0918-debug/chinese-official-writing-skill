@@ -1,9 +1,9 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.3.13-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.3.13)
-[![ClawHub downloads: 14,535](https://img.shields.io/badge/ClawHub%20downloads-14%2C535-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 591,292](https://img.shields.io/badge/SkillHub%20downloads-591%2C292-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
-[![WorkBuddy installs: 9.53w](https://img.shields.io/badge/WorkBuddy%20installs-9.53w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
+[![Version](https://img.shields.io/badge/version-2.5.0-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.5.0)
+[![ClawHub downloads: 14,654](https://img.shields.io/badge/ClawHub%20downloads-14%2C654-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 597,143](https://img.shields.io/badge/SkillHub%20downloads-597%2C143-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![WorkBuddy installs: 9.81w](https://img.shields.io/badge/WorkBuddy%20installs-9.81w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 帮 AI 写出更规范、少修改的中文公文、工作材料和新闻稿，支持公文审校与规范 Word 导出。
@@ -31,7 +31,7 @@
 ![公文 Word 红头请示示例](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.13/demo-gbt9704-qingshi-preview.png)
 
 <details>
-<summary>查看示例提示词 · Antigravity · 高思考深度</summary>
+<summary>查看示例提示词 · Antigravity · Gemini 4 Neon · Extra High</summary>
 
 > 我想写份政务云异地灾备预算调整请示，青岚市大数据中心报青岚市政府办公厅，2026年12月12日落款，导出带红头和版记的 Word。原预算320万、拟调增151万（存储82万、链路41万、安全28万，拟从本年度信息化专项结余统筹调剂），覆盖率从20%提到35%，文号青数请〔2026〕14号，签发人周明远，抄送青岚市财政局和青岚市审计局，目前已做完内部技术论证、机房部署方案细化和设备选型准备。
 
@@ -39,12 +39,12 @@
 
 ## 专业版
 
-本项目持续以 MIT 协议开源维护，覆盖日常写稿、审稿和规范 Word 排版。如果需要照本单位样稿定制红头、签报单与工作简报专版、复杂合并单元格表格，或者希望全程在云端完成写稿、审稿和带真实字体的 Word / PDF 排版，可以按需选用专业版：
+如果需要更专业的写稿规则和更强的排版引擎，用来处理多红头文件、照着单位原样排版，以及带大量数据和复杂表格的稿件，可以按需选用同作者专业版：
 
-- **云端专业版（OpenClaw / Claude Code / Codex / Cursor 等）**：效果对比与安装见 [official-writing-pro-client](https://github.com/gongyu0918-debug/official-writing-pro-client)，支持在 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) 安装，也可通过 [爱发电](https://afdian.com/a/dianzhihudie) 赞助获取月卡激活码
-- **WorkBuddy 商店版**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)
+- **SkillHub PaySkill（适配各大智能体和个人 Agent）**：[中文公文写作 Pro](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)，可通过调用支付宝 AI 付或使用 [爱发电](https://afdian.com/a/dianzhihudie) 赞助获取激活码
+- **WorkBuddy**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（推广期 **6 元无限次使用**）
 
-![专业版实拍：单单位红头、多单位联合红头、套红签报单与横向宽表附件](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.7/demo-pro-capabilities-showcase.png?v=2)
+![专业版实拍：单机关正式红头、多机关联合红头、套红签报呈批单与复杂表格附件横排](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.7/demo-pro-capabilities-showcase.png?v=2)
 
 ## 使用反馈与支持
 
@@ -52,8 +52,8 @@
 
 - **SkillHub 评论区**：[中文公文写作](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 - **GitHub 社区**：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)
-- **爱发电赞助**：如果这个开源项目帮到了你，欢迎在 [爱发电](https://afdian.com/a/dianzhihudie) 支持维护
+- **赞助开源**：如果这个开源项目帮到了你，欢迎在 [爱发电](https://afdian.com/a/dianzhihudie) 支持持续更新
 
 ---
 
-**声明与许可**：本工具仅作起草与核稿辅助，正式发文前请自行完成事实、权责与保密审查。技能目录 `chinese-official-writing` · 当前版本 **2.3.13** · [MIT License](LICENSE)
+**声明与许可**：本工具仅作起草与核稿辅助，正式发文前请自行完成事实、权责与保密审查。技能目录 `chinese-official-writing` · 当前版本 **2.5.0** · [MIT License](LICENSE)

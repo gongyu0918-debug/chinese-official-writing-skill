@@ -157,6 +157,14 @@ SUBTITLE_LINE_RE = re.compile(
     r"\d{4}年\d{1,2}月\d{1,2}日(?:[^）)\n]{0,16})?)[）)]|——.{2,36})$"
 )
 NON_UNIT_PREFIX_RE = re.compile(r"^(?:附件|特此|妥否|当否|以上|此复|此致|请予|请[将各于把按]|现[将就]|一、|（一）|第[一二三四五六七八九十百零〇]+[条章]|文后提示|（?联系人|（?此件)")
+PERSONAL_SIGNOFF_RE = re.compile(
+    r"^(?:申请人|请假人|续假人|销假人|述职人|承诺人|委托人|汇报人|交接人|填报人|经办人)[：:]\s*[^\n。！？!?；;：:,，|]{1,24}$"
+)
+APPROVAL_BLANK_LINE_RE = re.compile(
+    r"^(?:部门(?:负责人|备查|确认)?|科室(?:负责人|备查)?|处室(?:负责人)?|分管领导|主要领导|单位(?:负责人)?|公司领导|"
+    r"人事(?:[/／]考勤)?(?:部门|处|科|备案|核销)?|组织人事(?:部门|处|科)?|办公室|主管领导|领导|审批人?|审核人?|复核人?|"
+    r"请假人|续假人|销假人|申请人|交接人|本人)(?:审核|审批|备查|备案|核实|核假|核销|确认)?(?:意见|批示|签字|签章|确认|核销)?[：:]\s*$"
+)
 JOINT_ORG_SUFFIX_RE = re.compile(
     r"(?:委员会|办公厅|办公室|人民政府|政府|管委会|管委|管理局|指挥部|指挥所|领导小组|联席会议|专班|工作组|"
     r"党组|党委|党支部|支部|纪委|监委|人大|政协|法院|检察院|"
@@ -694,6 +702,10 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
         "执法检查", "专项检查", "抗震", "教学楼", "市本级", "督办", "挂牌督办", "复验", "验收",
         "问责", "防汛", "排涝", "除险", "减负", "助餐", "惠民", "危废", "台账", "稳岗", "扩岗",
         "贴息", "技改", "观摩", "轮训", "提案", "建议", "答复",
+        "工作总结", "年度工作总结", "年度总结", "工作计划", "年度工作计划", "述职报告", "述职述廉",
+        "请假申请", "年休假申请", "报备申请", "续假申请", "推荐意见", "慰问信", "感谢信",
+        "新年贺词", "获奖感言", "对照检查", "工作回眸", "大事记", "通报表扬", "放假安排",
+        "运营管理", "质量管控", "产销协同",
     )
     protected_suffix = re.search(r"的(?:通知|请示|报告|意见|批复|通报|决定|办法|方案|通告|公告|纪要|函|说明|预案|细则|规程|规定)$", t)
     protect_start = protected_suffix.start() if protected_suffix else len(t)
@@ -1034,7 +1046,18 @@ def parse_document(
                 or bool(re.match(r"^\d{4}年\d{1,2}月", first_cand))
             )
         )
-        if is_minutes_narrative_lead:
+        # Untitled narrative prose (e.g. 300-600 char annual assessment form paragraph) must stay body prose, not a 22pt centered title
+        is_body_only_lead = (
+            not _TITLE_GENRE_TAIL_RE.search(first_cand)
+            and (
+                (
+                    first_cand.endswith(("。", "！", "？"))
+                    and (len(first_cand) >= 36 and ("，" in first_cand or "。" in first_cand[:-1]))
+                )
+                or len(first_cand) > 72
+            )
+        )
+        if is_minutes_narrative_lead or is_body_only_lead:
             title = ""
             idx = cand_idx - 1
         else:
@@ -1074,6 +1097,23 @@ def parse_document(
     stripped_notes.reverse()
     if stripped_notes:
         warnings.append("已自动剥离文末助手/拟生成提示行（不排入正式公文打印页）")
+
+    # Peel optional trailing blank approval/sign-off lines (e.g. 部门负责人意见： / 分管领导意见：) placed after date/sign-off
+    approval_lines: list[str] = []
+    probe_app = end
+    while probe_app > idx and APPROVAL_BLANK_LINE_RE.match(non_empty[probe_app - 1]):
+        probe_app -= 1
+    if probe_app < end and probe_app > idx:
+        prev_before_app = non_empty[probe_app - 1]
+        if (
+            DATE_LINE_RE.match(prev_before_app)
+            or PLACEHOLDER_DATE_LINE_RE.match(prev_before_app)
+            or PERSONAL_SIGNOFF_RE.match(prev_before_app)
+            or CONTACT_LINE_RE.match(prev_before_app)
+            or POSTSCRIPT_LINE_RE.match(prev_before_app)
+        ):
+            approval_lines = non_empty[probe_app:end]
+            end = probe_app
 
     # Peel optional trailing contact / public-release / reply-category postscript and inline 抄送 line(s) so they never mask sign-off unit & date
     postscript: list[str] = []
@@ -1223,7 +1263,7 @@ def parse_document(
                     break
                 if not JOINT_ORG_SUFFIX_RE.search(cand):
                     break
-            if (
+            if (not sign_units and PERSONAL_SIGNOFF_RE.match(cand)) or (
                 2 <= len(cand) <= 32
                 and not re.search(r"[。！？!?；;：:,，|]", cand)
                 and not NON_UNIT_PREFIX_RE.match(cand)
@@ -1234,13 +1274,17 @@ def parse_document(
                 break
         sign_units.reverse()
     elif end > idx + 1:
-        # Recognize dateless trailing organ/unit sign-off (e.g. short reminder ending in "办公室")
+        # Recognize dateless trailing organ/unit or personal sign-off (e.g. short reminder ending in "办公室" or "申请人：李明")
         att_nearby = any(ATTACHMENT_START_RE.match(non_empty[j]) for j in range(max(idx, end - 5), end))
         if not att_nearby:
             cand_units: list[str] = []
             probe_end = end
             while probe_end > idx + 1 and len(cand_units) < 2:
                 cand = non_empty[probe_end - 1]
+                if not cand_units and PERSONAL_SIGNOFF_RE.match(cand):
+                    cand_units.append(cand)
+                    probe_end -= 1
+                    break
                 if (
                     2 <= len(cand) <= 24
                     and not re.search(r"[。！？!?；;：:,，|]", cand)
@@ -1290,6 +1334,7 @@ def parse_document(
         "sign_units": sign_units,
         "sign_date": sign_date,
         "postscript": postscript,
+        "approval_lines": approval_lines,
         "appended_docs": appended_docs,
         "trial_notice": trial_notice,
         "warnings": warnings,
@@ -2127,7 +2172,31 @@ def build_docx(
 
     effective_pn = page_numbers
     if effective_pn == "auto":
-        effective_pn = "standard" if profile in {"formal-preprinted", "formal-digital", "letter", "minutes"} else "center"
+        if profile in {"formal-preprinted", "formal-digital", "letter", "minutes"}:
+            effective_pn = "standard"
+        else:
+            pre_title_lines = _wrap_trapezoid_title(parsed["title"]) if parsed["title"] else []
+            pre_pages, _ = _estimate_pagination(
+                parsed=parsed,
+                profile=profile,
+                letterhead_reserve_mm=letterhead_reserve_mm,
+                has_org=bool(org_primary),
+                has_doc_no=bool(effective_doc_no),
+                title_line_count=len(pre_title_lines),
+                has_colophon=bool(effective_cc or print_org or print_date),
+                seal_mode=seal_mode,
+            )
+            is_single_page_slip = (
+                pre_pages == 1
+                and not parsed.get("appended_docs")
+                and not explicit_entity_atts
+                and (
+                    not parsed["title"]
+                    or bool(parsed.get("approval_lines"))
+                    or bool(re.search(r"(?:请假|销假|续假|调休|年休假|休假|报备|证明|介绍信|委托书|承诺书)", parsed["title"]))
+                )
+            )
+            effective_pn = "none" if is_single_page_slip else "center"
     is_formal = profile in {"formal-preprinted", "formal-digital", "letter", "minutes"}
 
     blocks: list[str] = []
@@ -2527,7 +2596,7 @@ def build_docx(
                 and s_idx == n_items - 1
                 and has_signoff
                 and (not parsed["attachments"] or (len(parsed["attachments"]) <= 3 and est_att_lines <= 6))
-                and len(txt_s) <= 120
+                and len(txt_s) <= 280
             )
             blocks.append(
                 _render_inline_heading_or_body(
@@ -2662,9 +2731,11 @@ def build_docx(
             elif sign_date:
                 blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=400, emit_char_units=False))
         else:
+            has_approval_slots = bool(parsed.get("approval_lines"))
             blocks.append(_blank_p(keep_next=True))
             blocks.append(_blank_p(keep_next=True))
-            blocks.append(_blank_p(keep_next=True))
+            if not has_approval_slots:
+                blocks.append(_blank_p(keep_next=True))
             if sign_units and sign_date:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 dw = _signoff_width_chars(sign_date)
@@ -2691,6 +2762,21 @@ def build_docx(
             blocks.append(_blank_p())
         for ps_line in postscript_lines:
             blocks.append(_p(_run(ps_line, fonts.body, 32, ascii_font=fonts.ascii), first_line_chars=200))
+
+    # Optional blank approval/sign-off slots below sign-off (e.g. leave/internal applications)
+    approval_lines_render = parsed.get("approval_lines") or []
+    if approval_lines_render:
+        if has_signoff or postscript_lines:
+            blocks.append(_blank_p(keep_next=True))
+        for a_idx, ap_line in enumerate(approval_lines_render):
+            blocks.append(
+                _p(
+                    _run(ap_line, fonts.body, 32, ascii_font=fonts.ascii),
+                    jc="left",
+                    after=420,
+                    keep_next=(a_idx < len(approval_lines_render) - 1),
+                )
+            )
 
     # Unified separate-page entity attachments: composite appended docs + explicit `=== 附件（横排） ===` blocks
     all_entity_atts: list[dict[str, object]] = list(parsed.get("appended_docs") or [])
@@ -3077,10 +3163,12 @@ def _estimate_pagination(
         if profile in {"formal-preprinted", "formal-digital", "letter"}:
             sign_blank = 1 if seal_mode == "unstamped" else 2
         else:
-            sign_blank = 3
+            sign_blank = 2 if parsed.get("approval_lines") else 3
         lines += sign_blank + len(sign_units) + (1 if parsed["sign_date"] else 0)
     if parsed.get("postscript"):
         lines += len(parsed["postscript"])
+    if parsed.get("approval_lines"):
+        lines += 1 + math.ceil(1.6 * len(parsed["approval_lines"]))
     for app_doc in parsed.get("appended_docs") or []:
         # Appended doc starts on a new page; round current line count up to page boundary
         if lines % 22 != 0:
