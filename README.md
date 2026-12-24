@@ -1,9 +1,9 @@
 # 中文公文写作 Skill
 
 [![Version](https://img.shields.io/badge/version-2.5.1-blue)](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/tag/2.5.1)
-[![ClawHub downloads: 14,654](https://img.shields.io/badge/ClawHub%20downloads-14%2C654-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 597,143](https://img.shields.io/badge/SkillHub%20downloads-597%2C143-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
-[![WorkBuddy installs: 9.81w](https://img.shields.io/badge/WorkBuddy%20installs-9.81w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
+[![ClawHub downloads: 14,778](https://img.shields.io/badge/ClawHub%20downloads-14%2C778-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 601,507](https://img.shields.io/badge/SkillHub%20downloads-601%2C507-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![WorkBuddy installs: 10.06w](https://img.shields.io/badge/WorkBuddy%20installs-10.06w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 帮 AI 写出更规范、少修改的中文公文、工作材料和新闻稿，支持公文审校与规范 Word 导出。
