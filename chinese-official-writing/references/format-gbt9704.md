@@ -29,12 +29,12 @@
   - 预印红头纸套打（首面留白 72mm）：`--profile formal-preprinted --doc-no "××发〔2026〕1号"`（上行加 `--signer "姓名"`，不盖章加 `--seal-mode unstamped`）
   - 电子红头（仅明确要求时）：`--profile formal-digital --org "××市人民政府文件" --doc-no "××发〔2026〕1号"`；**居中红星分隔线加 `--party-star`**（适用带红星版头），**双单位联合版头**用 `--org "甲单位|乙单位"`，版记加 `--cc`/`--print-org`/`--print-date`/`--colophon-separate-page`；纪要用 `--profile minutes`。
   - **国标信函式（GB/T 9704 §10.1，仅明确要求信函版式时）**：`--profile letter --org "××市××局" --doc-no "××函〔2026〕1号"`（首面上边距 30mm、170mm 红双线、首页底双线无页码、无反线抄送；不印红线加 `--no-red-lines`）。
-  - **文壳分离与另面横排附件**：文首支持可选 `---` 元信息头集中写 `profile`/`org`/`doc_no`/`signer`/`party_star`/`cc`/`print_org`/`print_date`/`font_preset`（命令行参数优先覆盖）；纯文本用 `=== 附件：题名 ===` 或 `=== 附件（横排）：宽表名 ===` 切出另面实体附件（含 `≥6` 列宽表自动切 A4 横排 225mm 版宽），正文宽表可传 `--auto-landscape-wide-tables`。
+  - **文壳分离与另面横排附件**：文首支持 `---` 元信息头集中写 `profile`/`org`/`doc_no`/`signer`/`party_star`/`cc`/`print_org`/`print_date`/`font_preset`（命令行优先）；纯文本用 `=== 附件：题名 ===` 或 `=== 附件（横排）：宽表名 ===` 切另面实体附件（已自动生居中题名，首行勿重抄；`≥6` 列宽表自动横排 225mm），正文宽表传 `--auto-landscape-wide-tables`。
   - **一步出件与自检**：内置 ZIP、国标与 `prose_lint` 自检（高危硬错或首行聊天外壳令 `ok: false` 退出非零且不落盘覆盖正式稿；纯版式导出加 `--format-only` 不阻断且保留原末行，输入前须确保无文外附言）。
-  - 返回 `ok: true` 即停并交付三样：正文前一段集中说明（位置、版式、核补项与“打印前建议在 Word 预览确认分页”；红头稿附“以上红头仅为拟稿参考，正式使用请按单位流程审核并依法合规使用。”不入正文；禁头尾夹心两段说明、不提临时草稿文件、不重复贴链接、不附菜单/技术词）、完整正文与 Word，不读源码/建 `/tmp`/调 `soffice`，最多重跑 1 次；验旧稿用 `--verify "<文件.docx>" --profile <版式>`。
+  - 返回 `ok: true` 即停交三样：正文前集中说明（位置、版式、核补项与“打印前建议在 Word 预览确认分页”；红头稿附“以上红头仅为拟稿参考，正式使用请按单位流程审核并依法合规使用。”不入正文；禁头尾夹心、不提草稿文件、不重复贴链接、不附菜单/术语）、完整正文与 Word，不读源码/建 `/tmp`/调 `soffice`，最多重跑 1 次；验旧稿用 `--verify "<文件.docx>" --profile <版式>`。
 - **既有 `.docx` 保真修改、原生修订与批注（`scripts/patch_docx.py`）**：保留未改部件字节级原封，替换支持正文、表格、`<w:sdt>` 内容控件、`<w:hyperlink>` 超链接、`<w:txbxContent>` 文本框、页眉页脚及既有 `<w:ins>`；**先执行替换后锚定批注**（批注 `comments` 锚点须写替换后文字，仅支持正文与表格段落）：
   1. 查索引：`python3 -B -X utf8 "<Skill目录>/scripts/patch_docx.py" --inspect "<原件.docx>"`
   2. 执行替换/修订/批注：`python3 -B -X utf8 "<Skill目录>/scripts/patch_docx.py" --input "<原件.docx>" --output "<新件.docx>" --plan -`
   3. stdin 传 JSON：`{"author":"核稿人","replacements":[{"old":"原文","new":"新文","track_changes":false,"replace_all":false}],"comments":[{"anchor":"锚定文","text":"批注"}]}`（多处联动设 `"replace_all": true`，或用 `"p_index"`/`"occurrence"` 定位）。
   4. 返回 `ok: true` 且 `missed_items` 为空直接交付并用大白话说明改了哪里（不说“原位修订”等词），不手工拆 XML、不覆盖原件。
-- **痕迹、隐私与复杂版头**：内部改稿留痕迹；**对外报送或公开版**交付前按授权范围检查批注、修订、隐藏文字、作者属性与文档属性，列可核数量由用户决定是否清除，不自动接受修订，**不宣称已清理未经核查项目**。含组合形状/文本框红头模板仅局部更新授权段落并视觉对照，未渲染核验不宣称整份版式通过。
+- **痕迹、隐私与复杂版头**：内部改稿留痕迹；**对外报送或公开版**交付前按授权查批注、修订、隐藏字、作者与文档属性，列数量由用户定是否清除，不自动接受修订，**不宣称已清未查项**。含形状/文本框红头模板仅局部改授权段并视觉对照，未渲染核验不宣称整份通过。

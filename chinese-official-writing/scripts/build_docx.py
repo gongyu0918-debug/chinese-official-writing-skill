@@ -2015,12 +2015,12 @@ def _render_joint_redhead_table(orgs: list[str], *, fonts: FontSpec = _DEFAULT_F
     clean_orgs = [re.sub(r"文件$", "", o.strip()).strip() or o.strip() for o in orgs if o.strip()]
     max_chars = max((_display_width_chars(o) for o in clean_orgs), default=8.0)
     ratio = 1.48 if len(clean_orgs) <= 2 else 1.55
-    fit_pt = min(36.0, 426.0 / max(max_chars + 2.0 * ratio + 1.05, 1.0))
-    sz = max(36, min(72, int(round(fit_pt)) * 2))
+    fit_pt = min(36.0, 420.0 / max(max_chars + 2.0 * ratio + 1.15, 1.0))
+    sz = max(36, min(72, int(fit_pt) * 2))
     lt = max(int(sz * 12.5), 560)
     wenjian_sz = max(56, min(96, round((sz * ratio) / 2.0) * 2))
-    w2 = round(2.0 * (wenjian_sz / 2.0) * 20 * 1.02) + 180
-    w1 = min(CONTENT_W - w2, max(2600, round(max_chars * (sz / 2.0) * 20 * 1.02) + 200))
+    w2 = round(2.0 * (wenjian_sz / 2.0) * 20 * 1.04) + 180
+    w1 = min(CONTENT_W - w2, max(2600, round(max_chars * (sz / 2.0) * 20 * 1.06) + 260))
     side_pad = max(0, (CONTENT_W - w1 - w2) // 2)
     col1_w = side_pad + w1
     col2_w = CONTENT_W - col1_w
@@ -2030,7 +2030,7 @@ def _render_joint_redhead_table(orgs: list[str], *, fonts: FontSpec = _DEFAULT_F
         diff = max_chars - cur_w
         extra_sp = 0
         if 0.4 <= diff <= 10.0 and len(name) >= 3:
-            extra_sp = min(720, max(0, round(diff * (sz / 2.0) * 20 / (len(name) - 1))))
+            extra_sp = min(680, max(0, round(diff * (sz / 2.0) * 20 * 0.92 / (len(name) - 1))))
         if extra_sp > 0 and len(name) >= 2:
             return _run(
                 name[:-1], fonts.title, sz, bold=fonts.title_bold, color=RED_HEX, ascii_font=fonts.ascii, char_spacing=extra_sp
