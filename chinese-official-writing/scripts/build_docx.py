@@ -160,6 +160,9 @@ NON_UNIT_PREFIX_RE = re.compile(r"^(?:附件|特此|妥否|当否|以上|此复|
 PERSONAL_SIGNOFF_RE = re.compile(
     r"^(?:申请人|请假人|续假人|销假人|述职人|承诺人|委托人|汇报人|交接人|填报人|经办人)[：:]\s*[^\n。！？!?；;：:,，|]{1,24}$"
 )
+PLACEHOLDER_UNIT_LINE_RE = re.compile(
+    r"^[【\[]\s*待补[：:][^】\]\n。！？!?；;]{1,24}[】\]]$"
+)
 APPROVAL_BLANK_LINE_RE = re.compile(
     r"^(?:部门(?:负责人|备查|确认)?|科室(?:负责人|备查)?|处室(?:负责人)?|分管领导|主要领导|单位(?:负责人)?|公司领导|"
     r"人事(?:[/／]考勤)?(?:部门|处|科|备案|核销)?|组织人事(?:部门|处|科)?|办公室|主管领导|领导|审批人?|审核人?|复核人?|"
@@ -887,6 +890,39 @@ def _parse_body_lines_shared(lines_slice: list[str], warnings: list[str]) -> tup
             items_out.append(("table", {"headers": headers, "aligns": aligns, "rows": rows}))
             continue
 
+        # Fallback: consecutive fenced pipe rows (| ... |) with matching column count >= 2 even if LLM omitted | --- | separator
+        if (
+            not in_att
+            and cur + 1 < limit
+            and ln.strip().startswith("|")
+            and ln.strip().endswith("|")
+            and lines_slice[cur + 1].strip().startswith("|")
+            and lines_slice[cur + 1].strip().endswith("|")
+            and not _is_md_table_sep(ln)
+            and not _is_md_table_sep(lines_slice[cur + 1])
+        ):
+            headers = _split_md_table_row(ln)
+            next_cells = _split_md_table_row(lines_slice[cur + 1])
+            if len(headers) >= 2 and len(next_cells) == len(headers):
+                aligns = ["auto"] * len(headers)
+                cur += 1
+                raw_rows = []
+                while (
+                    cur < limit
+                    and lines_slice[cur].strip().startswith("|")
+                    and lines_slice[cur].strip().endswith("|")
+                    and not _is_md_table_sep(lines_slice[cur])
+                ):
+                    raw_rows.append(_split_md_table_row(lines_slice[cur]))
+                    cur += 1
+                max_cols = max([len(headers)] + [len(r) for r in raw_rows])
+                if max_cols > len(headers):
+                    headers = headers + [""] * (max_cols - len(headers))
+                    aligns = aligns + ["auto"] * (max_cols - len(aligns))
+                rows = [r + [""] * (max_cols - len(r)) for r in raw_rows]
+                items_out.append(("table", {"headers": headers, "aligns": aligns, "rows": rows}))
+                continue
+
         if in_att:
             is_new_sec = (
                 CHAPTER_RE.match(ln)
@@ -1263,11 +1299,13 @@ def parse_document(
                     break
                 if not JOINT_ORG_SUFFIX_RE.search(cand):
                     break
-            if (not sign_units and PERSONAL_SIGNOFF_RE.match(cand)) or (
+            if (not sign_units and (PERSONAL_SIGNOFF_RE.match(cand) or PLACEHOLDER_UNIT_LINE_RE.match(cand))) or (
                 2 <= len(cand) <= 32
                 and not re.search(r"[。！？!?；;：:,，|]", cand)
                 and not NON_UNIT_PREFIX_RE.match(cand)
             ):
+                if PLACEHOLDER_UNIT_LINE_RE.match(cand):
+                    warnings.append(f"落款单位为待补占位（{cand}），已按国标落款位置右对齐排布，正式印发前请补齐实际单位名称")
                 sign_units.append(cand)
                 end -= 1
             else:
@@ -1477,29 +1515,43 @@ def _render_markdown_table(
             or sum(1 for v in vals if _TBL_DOCNO_RE.match(v)) * 5 >= len(vals) * 4
         )
         m_hu = _TBL_HDR_UNIT_SPLIT_RE.match(hdr_clean)
-        # Compact 2-line header estimate for narrow numeric/code columns so prose/notes columns get ample width
-        if max_data_w <= 4.5 and hdr_w > max_data_w + 1.5:
+        is_seq_col = bool(_TBL_SEQ_HDR_RE.match(hdr_clean))
+        # Compact 2-line header estimate for narrow numeric/code columns (only when data exists & space is tight)
+        if is_seq_col and max_data_w <= 3.0:
+            max_w = max(hdr_w, max_data_w, 2.0)
+            floor_c = min(max(hdr_w + 0.25, max_data_w + 0.2), 3.0)
+            eff_w = max(2.2, min(max_w + 0.3, 3.0))
+        elif max_data_w == 0.0:
+            # Blank fill-in template column: honor full header width so wide landscape template headers don't orphan-wrap
+            max_w = max(hdr_w, 3.0)
+            floor_c = min(hdr_w + 0.35, 9.0 if table_width > CONTENT_W else 5.2)
+            eff_w = max(3.5, min(max_w, 8.5) + (max(0.0, max_w - 8.5) ** 0.88))
+        elif max_data_w <= 4.5 and hdr_w > max_data_w + 1.5:
             if m_hu:
                 two_u = max(_display_width_chars(m_hu.group(1)), _display_width_chars(m_hu.group(2))) + 0.35
                 max_w = max(max_data_w + 0.6, min(hdr_w, two_u))
                 floor_c = min(max(max_data_w + 0.3, min(two_u, 4.2)), 4.6)
+            elif ncols <= 4 and hdr_w <= 7.5:
+                max_w = hdr_w
+                floor_c = hdr_w + 0.25
             else:
                 max_w = max(max_data_w + 0.8, hdr_w * 0.62)
                 floor_c = min(max(max_data_w + 0.4, min(hdr_w * 0.55, 3.6)), 4.0)
+            eff_w = max(3.5, min(max_w, 7.0) + (max(0.0, max_w - 7.0) ** 0.88))
         elif is_date_or_docno and ncols <= 7:
             max_w = max(hdr_w, max_data_w)
             floor_c = min(max_data_w + 0.4, 9.5 if ncols <= 5 else 7.2)
+            eff_w = max(3.5, min(max_w, 7.0) + (max(0.0, max_w - 7.0) ** 0.88))
         else:
             max_w = max(hdr_w, max_data_w)
             floor_c = min(max(max_data_w, min(hdr_w, 4.5)), 4.6)
-        # Protect short headers (<=4.5 ems) from single-char orphan wraps
-        if 0.0 < hdr_w <= 4.5 and ncols <= 7:
-            floor_c = max(floor_c, hdr_w + 0.25)
-        # Dampen long prose columns (>7 chars) gently so narrow label columns stay single-line while notes keep breathing room
-        eff_w = max(3.5, min(max_w, 7.0) + (max(0.0, max_w - 7.0) ** 0.88))
+            # Protect short headers (<=4.5 ems) from single-char orphan wraps
+            if 0.0 < hdr_w <= 4.5 and ncols <= 7:
+                floor_c = max(floor_c, hdr_w + 0.25)
+            eff_w = max(3.5, min(max_w, 7.0) + (max(0.0, max_w - 7.0) ** 0.88))
         col_weights.append(eff_w)
         col_floor_chars.append(floor_c)
-        col_mins.append(max(820, round(floor_c * char_tw) + cell_lr_pad + 80))
+        col_mins.append(max(620 if is_seq_col else 820, round(floor_c * char_tw) + cell_lr_pad + 80))
 
     if sum(col_mins) < table_width:
         rem_w = table_width - sum(col_mins)
@@ -2030,7 +2082,7 @@ def _render_joint_redhead_table(orgs: list[str], *, fonts: FontSpec = _DEFAULT_F
         diff = max_chars - cur_w
         extra_sp = 0
         if 0.4 <= diff <= 10.0 and len(name) >= 3:
-            extra_sp = min(680, max(0, round(diff * (sz / 2.0) * 20 * 0.92 / (len(name) - 1))))
+            extra_sp = min(680, max(0, round(diff * (sz / 2.0) * 20 * 0.86 / (len(name) - 1))))
         if extra_sp > 0 and len(name) >= 2:
             return _run(
                 name[:-1], fonts.title, sz, bold=fonts.title_bold, color=RED_HEX, ascii_font=fonts.ascii, char_spacing=extra_sp
