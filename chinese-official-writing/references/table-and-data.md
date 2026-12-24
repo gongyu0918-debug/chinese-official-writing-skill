@@ -30,7 +30,7 @@
 
 ## 三、写前报表核验与“数转文”（`scripts/tabular_check.py`）
 
-收到 `.xlsx`/`.csv`/`.tsv` 或群聊杂乱多维数据，**先跑脚本核验再成稿**（涉密走 `--stdin`）：
+仅收到 `.xlsx`/`.csv`/`.tsv` 或杂乱多行数据时先跑脚本核验再成稿（涉密走 `--stdin`）；用户对话已直接给出几行简洁数据时直接核对转管道表即可，无需跑此脚本或翻查目录：
 
 ```text
 python3 -B -X utf8 "<Skill目录>/scripts/tabular_check.py" "<报表.xlsx或.csv>" [--sheet "<工作表名>"] [--fail-on-error]

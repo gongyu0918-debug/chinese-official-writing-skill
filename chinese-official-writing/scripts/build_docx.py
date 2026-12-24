@@ -317,6 +317,7 @@ def _p(
     bottom_border: tuple[str, int, str] | None = None,
     top_border: tuple[str, int, str] | None = None,
     p_mark_sz: int | None = None,
+    snap_to_grid: bool = True,
 ) -> str:
     ppr_parts: list[str] = []
     if style_id:
@@ -332,6 +333,8 @@ def _p(
         if bottom_border:
             b_items.append(f'<w:bottom w:val="{bottom_border[0]}" w:sz="{bottom_border[1]}" w:space="4" w:color="{bottom_border[2]}"/>')
         ppr_parts.append(f"<w:pBdr>{''.join(b_items)}</w:pBdr>")
+    if not snap_to_grid:
+        ppr_parts.append('<w:snapToGrid w:val="0"/>')
     ppr_parts.append(f'<w:spacing w:before="{before}" w:after="{after}" w:line="{line_twips}" w:lineRule="{line_rule}"/>')
     ind_attrs = []
     use_char_units = emit_char_units and abs(char_twips - 3.2) < 1e-6
@@ -1139,8 +1142,9 @@ def parse_document(
     if stripped_notes:
         warnings.append("已自动剥离文末助手/拟生成提示行（不排入正式公文打印页）")
 
-    # Peel optional trailing blank approval/sign-off lines (e.g. 部门负责人意见： / 签字：  日期：) placed after date/sign-off
+    # Peel optional trailing blank approval/sign-off lines OR approval table (e.g. | 审批栏 | 审批意见 |) placed after date/sign-off
     approval_lines: list[str] = []
+    approval_table_lines: list[str] = []
     probe_app = end
     while probe_app > idx and (
         APPROVAL_BLANK_LINE_RE.match(non_empty[probe_app - 1])
@@ -1160,6 +1164,26 @@ def parse_document(
         ):
             approval_lines = non_empty[probe_app:end]
             end = probe_app
+    elif end - idx >= 3 and non_empty[end - 1].lstrip().startswith("|") and "|" in non_empty[end - 1].strip()[1:]:
+        probe_tbl = end
+        while probe_tbl > idx and non_empty[probe_tbl - 1].lstrip().startswith("|"):
+            probe_tbl -= 1
+        tbl_slice = non_empty[probe_tbl:end]
+        if (
+            len(tbl_slice) >= 3
+            and probe_tbl > idx
+            and re.search(r"审批|意见|签字|核假|核销|确认", "\n".join(tbl_slice))
+        ):
+            prev_before_tbl = non_empty[probe_tbl - 1]
+            if (
+                DATE_LINE_RE.match(prev_before_tbl)
+                or PLACEHOLDER_DATE_LINE_RE.match(prev_before_tbl)
+                or PERSONAL_SIGNOFF_RE.match(prev_before_tbl)
+                or CONTACT_LINE_RE.match(prev_before_tbl)
+                or POSTSCRIPT_LINE_RE.match(prev_before_tbl)
+            ):
+                approval_table_lines = tbl_slice
+                end = probe_tbl
 
     # Peel optional trailing contact / public-release / reply-category postscript and inline 抄送 line(s) so they never mask sign-off unit & date
     postscript: list[str] = []
@@ -1383,6 +1407,7 @@ def parse_document(
         "sign_date": sign_date,
         "postscript": postscript,
         "approval_lines": approval_lines,
+        "approval_table_lines": approval_table_lines,
         "appended_docs": appended_docs,
         "trial_notice": trial_notice,
         "warnings": warnings,
@@ -1629,6 +1654,20 @@ def _render_markdown_table(
 
     lr_each = cell_lr_pad // 2
 
+    # Detect multi-row blank fill-in tables (e.g. 6-12 blank rows for manual/electronic submission)
+    # so a standard 10-row landscape attachment table fits cleanly on one A4 landscape page with crisp writing height.
+    non_summary_rows = [r for r in rows if not _is_table_summary_row(r, first_col_is_seq=first_col_is_seq)]
+    blank_data_rows = 0
+    for r in non_summary_rows:
+        start_c = 1 if first_col_is_seq else 0
+        data_cells = [_strip_inline_bold_markers(r[c_i]).strip() for c_i in range(start_c, min(ncols, len(r)))]
+        if data_cells and all((not v or _TBL_PLACEHOLDER_RE.fullmatch(v)) for v in data_cells):
+            blank_data_rows += 1
+    is_blank_fill_table = len(non_summary_rows) >= 6 and blank_data_rows * 5 >= len(non_summary_rows) * 4
+    cell_tb_mar = 45 if is_blank_fill_table else 70
+    cell_p_pad = 20 if is_blank_fill_table else 35
+    blank_row_tr_h = (420 if table_width > CONTENT_W else 460) if is_blank_fill_table else 0
+
     def _three_line_tc_bdr(*, is_hdr: bool, is_last: bool, is_sum: bool) -> str:
         top_b = (
             '<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
@@ -1686,10 +1725,11 @@ def _render_markdown_table(
                 jc=jc,
                 line_twips=line_tw,
                 line_rule="atLeast",
-                before=35 if s_i == 0 else 0,
-                after=35 if s_i == len(segs) - 1 else 0,
+                before=cell_p_pad if s_i == 0 else 0,
+                after=cell_p_pad if s_i == len(segs) - 1 else 0,
                 right_twips=r_pad,
                 keep_next=keep_next,
+                snap_to_grid=False,
             )
             for s_i, seg in enumerate(segs)
         )
@@ -1744,7 +1784,8 @@ def _render_markdown_table(
                     keep_next=row_kn,
                 )
             )
-        tr_parts.append(f"<w:tr><w:trPr><w:cantSplit/></w:trPr>{''.join(row_cells_parts)}</w:tr>")
+        tr_h_xml = f'<w:trHeight w:val="{blank_row_tr_h}" w:hRule="atLeast"/>' if (blank_row_tr_h and not is_summary_row) else ""
+        tr_parts.append(f"<w:tr><w:trPr><w:cantSplit/>{tr_h_xml}</w:trPr>{''.join(row_cells_parts)}</w:tr>")
 
     if is_three_line:
         tbl_borders = (
@@ -1774,7 +1815,7 @@ def _render_markdown_table(
         '<w:tblInd w:w="0" w:type="dxa"/>'
         f"<w:tblBorders>{tbl_borders}</w:tblBorders>"
         '<w:tblLayout w:type="fixed"/>'
-        f'<w:tblCellMar><w:top w:w="70" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:left w:w="{lr_each}" w:type="dxa"/><w:right w:w="{lr_each}" w:type="dxa"/></w:tblCellMar>'
+        f'<w:tblCellMar><w:top w:w="{cell_tb_mar}" w:type="dxa"/><w:bottom w:w="{cell_tb_mar}" w:type="dxa"/><w:left w:w="{lr_each}" w:type="dxa"/><w:right w:w="{lr_each}" w:type="dxa"/></w:tblCellMar>'
         f"{tbl_cap}"
         "</w:tblPr>"
         f"<w:tblGrid>{grid_xml}</w:tblGrid>"
@@ -2255,6 +2296,7 @@ def build_docx(
                 and (
                     not parsed["title"]
                     or bool(parsed.get("approval_lines"))
+                    or bool(parsed.get("approval_table_lines"))
                     or bool(re.search(r"(?:请假|销假|续假|调休|年休假|休假|报备|证明|介绍信|委托书|承诺书)", parsed["title"]))
                 )
             )
@@ -2793,7 +2835,7 @@ def build_docx(
             elif sign_date:
                 blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=400, emit_char_units=False))
         else:
-            has_approval_slots = bool(parsed.get("approval_lines"))
+            has_approval_slots = bool(parsed.get("approval_lines") or parsed.get("approval_table_lines"))
             blocks.append(_blank_p(keep_next=True))
             blocks.append(_blank_p(keep_next=True))
             if not has_approval_slots:
@@ -2844,6 +2886,18 @@ def build_docx(
                     keep_next=(a_idx < len(approval_lines_render) - 1),
                 )
             )
+    approval_table_lines_render = parsed.get("approval_table_lines") or []
+    if approval_table_lines_render:
+        if has_signoff or postscript_lines or approval_lines_render:
+            blocks.append(_blank_p(keep_next=True))
+        app_tbl_items, _ = _parse_body_lines_shared(approval_table_lines_render, warnings)
+        _render_body_sequence(
+            app_tbl_items,
+            seq_in_article=False,
+            allow_signoff_bind=False,
+            seq_table_width=CONTENT_W,
+            allow_wide_auto_landscape=False,
+        )
 
     # Unified separate-page entity attachments: composite appended docs + explicit `=== 附件（横排） ===` blocks
     all_entity_atts: list[dict[str, object]] = list(parsed.get("appended_docs") or [])
@@ -3230,7 +3284,7 @@ def _estimate_pagination(
         if profile in {"formal-preprinted", "formal-digital", "letter"}:
             sign_blank = 1 if seal_mode == "unstamped" else 2
         else:
-            sign_blank = 2 if parsed.get("approval_lines") else 3
+            sign_blank = 2 if (parsed.get("approval_lines") or parsed.get("approval_table_lines")) else 3
         lines += sign_blank + len(sign_units) + (1 if parsed["sign_date"] else 0)
     if parsed.get("postscript"):
         lines += len(parsed["postscript"])
@@ -3245,6 +3299,8 @@ def _estimate_pagination(
             else:
                 ap_weight += 1.6
         lines += 1 + math.ceil(ap_weight)
+    if parsed.get("approval_table_lines"):
+        lines += 1 + max(2, len(parsed["approval_table_lines"]))
     for app_doc in parsed.get("appended_docs") or []:
         # Appended doc starts on a new page; round current line count up to page boundary
         if lines % 22 != 0:

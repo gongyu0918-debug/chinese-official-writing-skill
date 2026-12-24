@@ -51,4 +51,4 @@
 
 ## 版本与许可
 
-本技能仅含本地规范与离线脚本，不上传稿件数据；生成的内容与红头样式仅为拟稿参考，涉密材料勿输入公网模型，正式使用前请按单位流程审核并依法合规使用。当前版本为 2.5.2。采用 [MIT License](LICENSE)，源码与反馈见 [GitHub](https://github.com/gongyu0918-debug/chinese-official-writing-skill)。
+本技能仅含本地规范与离线脚本，不上传稿件数据；生成的内容与红头样式仅为拟稿参考，涉密材料勿输入公网模型，正式使用前请按单位流程审核并依法合规使用。当前版本为 2.5.3。采用 [MIT License](LICENSE)，源码与反馈见 [GitHub](https://github.com/gongyu0918-debug/chinese-official-writing-skill)。
