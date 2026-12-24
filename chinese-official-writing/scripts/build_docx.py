@@ -168,6 +168,11 @@ APPROVAL_BLANK_LINE_RE = re.compile(
     r"人事(?:[/／]考勤)?(?:部门|处|科|备案|核销)?|组织人事(?:部门|处|科)?|办公室|主管领导|领导|审批人?|审核人?|复核人?|"
     r"请假人|续假人|销假人|申请人|交接人|本人)(?:审核|审批|备查|备案|核实|核假|核销|确认)?(?:意见|批示|签字|签章|确认|核销)?[：:]\s*$"
 )
+APPROVAL_SUBLINE_RE = re.compile(
+    r"^(?:(?:负责人|领导|审批人?|审核人?|复核人?|经办人|部门|人事)?(?:签字|签名|签章|盖章)(?:[（(](?:盖章|签章|日期)[）)])?[：:]"
+    r"[_\s\u3000]*(?:(?:日期|时间)[：:][_\s\u3000]*(?:年[_\s\u3000]*月[_\s\u3000]*日)?[_\s\u3000]*)?|"
+    r"(?:日期|时间)[：:][_\s\u3000]*(?:年[_\s\u3000]*月[_\s\u3000]*日)?[_\s\u3000]*)$"
+)
 JOINT_ORG_SUFFIX_RE = re.compile(
     r"(?:委员会|办公厅|办公室|人民政府|政府|管委会|管委|管理局|指挥部|指挥所|领导小组|联席会议|专班|工作组|"
     r"党组|党委|党支部|支部|纪委|监委|人大|政协|法院|检察院|"
@@ -1134,12 +1139,17 @@ def parse_document(
     if stripped_notes:
         warnings.append("已自动剥离文末助手/拟生成提示行（不排入正式公文打印页）")
 
-    # Peel optional trailing blank approval/sign-off lines (e.g. 部门负责人意见： / 分管领导意见：) placed after date/sign-off
+    # Peel optional trailing blank approval/sign-off lines (e.g. 部门负责人意见： / 签字：  日期：) placed after date/sign-off
     approval_lines: list[str] = []
     probe_app = end
-    while probe_app > idx and APPROVAL_BLANK_LINE_RE.match(non_empty[probe_app - 1]):
+    while probe_app > idx and (
+        APPROVAL_BLANK_LINE_RE.match(non_empty[probe_app - 1])
+        or APPROVAL_SUBLINE_RE.match(non_empty[probe_app - 1])
+    ):
         probe_app -= 1
-    if probe_app < end and probe_app > idx:
+    if probe_app < end and probe_app > idx and any(
+        APPROVAL_BLANK_LINE_RE.match(x) for x in non_empty[probe_app:end]
+    ):
         prev_before_app = non_empty[probe_app - 1]
         if (
             DATE_LINE_RE.match(prev_before_app)
@@ -2821,11 +2831,16 @@ def build_docx(
         if has_signoff or postscript_lines:
             blocks.append(_blank_p(keep_next=True))
         for a_idx, ap_line in enumerate(approval_lines_render):
+            next_is_sub = (
+                a_idx + 1 < len(approval_lines_render)
+                and bool(APPROVAL_SUBLINE_RE.match(approval_lines_render[a_idx + 1]))
+            )
+            after_tw = 240 if next_is_sub else (360 if APPROVAL_SUBLINE_RE.match(ap_line) else 420)
             blocks.append(
                 _p(
                     _run(ap_line, fonts.body, 32, ascii_font=fonts.ascii),
                     jc="left",
-                    after=420,
+                    after=after_tw,
                     keep_next=(a_idx < len(approval_lines_render) - 1),
                 )
             )
@@ -3220,7 +3235,16 @@ def _estimate_pagination(
     if parsed.get("postscript"):
         lines += len(parsed["postscript"])
     if parsed.get("approval_lines"):
-        lines += 1 + math.ceil(1.6 * len(parsed["approval_lines"]))
+        ap_list = parsed["approval_lines"]
+        ap_weight = 0.0
+        for a_i, ap_ln in enumerate(ap_list):
+            if APPROVAL_SUBLINE_RE.match(ap_ln):
+                ap_weight += 1.25
+            elif a_i + 1 < len(ap_list) and APPROVAL_SUBLINE_RE.match(ap_list[a_i + 1]):
+                ap_weight += 1.4
+            else:
+                ap_weight += 1.6
+        lines += 1 + math.ceil(ap_weight)
     for app_doc in parsed.get("appended_docs") or []:
         # Appended doc starts on a new page; round current line count up to page boundary
         if lines % 22 != 0:

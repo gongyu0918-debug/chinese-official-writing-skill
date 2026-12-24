@@ -31,7 +31,7 @@
   - **国标信函式（GB/T 9704 §10.1，仅明确要求信函版式时）**：`--profile letter --org "××市××局" --doc-no "××函〔2026〕1号"`（首面上边距 30mm、170mm 红双线、首页底双线无页码、无反线抄送；不印红线加 `--no-red-lines`）。
   - **文壳分离与另面横排附件**：文首支持 `---` 元信息头集中写 `profile`/`org`/`doc_no`/`signer`/`party_star`/`cc`/`print_org`/`print_date`/`font_preset`（命令行优先）；纯文本用 `=== 附件：题名 ===` 或 `=== 附件（横排）：宽表名 ===` 切另面实体附件（已自动生居中题名，首行勿重抄；`≥6` 列宽表自动横排 225mm），正文宽表传 `--auto-landscape-wide-tables`。
   - **一步出件与自检**：内置 ZIP、国标与 `prose_lint` 自检（高危硬错或首行聊天外壳令 `ok: false` 退出非零且不落盘覆盖正式稿；纯版式导出加 `--format-only` 不阻断且保留原末行，输入前须确保无文外附言）。
-  - 返回 `ok: true` 即停交三样：正文前集中说明（位置、版式、核补项与“打印前建议在 Word 预览确认分页”；红头稿附“以上红头仅为拟稿参考，正式使用请按单位流程审核并依法合规使用。”不入正文；禁头尾夹心、不提草稿文件、不重复贴链接、不附菜单/术语）、完整正文与 Word，不建 `/tmp` 或调 `soffice`，至多重跑 1 次；验旧稿用 `--verify "<文件.docx>" --profile <版式>`。
+  - 返回 `ok: true` 即停交三样：正文前集中说明（位置、版式、核补项与“打印前建议在 Word 预览确认分页”；红头稿附“以上红头仅为拟稿参考，正式使用请按单位流程审核并依法合规使用。”不入正文；禁头尾夹心、不提草稿文件、不重复贴链接、不附菜单/术语）、完整正文与 Word，不读源码、不建 `/tmp` 或调 `soffice`，至多重跑 1 次；验旧稿用 `--verify "<文件.docx>" --profile <版式>`。
 - **既有 `.docx` 保真修改、原生修订与批注（`scripts/patch_docx.py`）**：保留未改部件字节级原封，替换支持正文、表格、`<w:sdt>` 内容控件、`<w:hyperlink>` 超链接、`<w:txbxContent>` 文本框、页眉页脚及既有 `<w:ins>`；**先执行替换后锚定批注**（批注 `comments` 锚点须写替换后文字，仅支持正文与表格段落）：
   1. 查索引：`python3 -B -X utf8 "<Skill目录>/scripts/patch_docx.py" --inspect "<原件.docx>"`
   2. 执行替换/修订/批注：`python3 -B -X utf8 "<Skill目录>/scripts/patch_docx.py" --input "<原件.docx>" --output "<新件.docx>" --plan -`
