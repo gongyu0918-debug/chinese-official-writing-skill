@@ -61,9 +61,9 @@
 
 如果需要更专业的写稿规则和更强的排版能力，用来处理多红头文件、照着单位原样排版，以及带大量数据和复杂表格的稿件，可以按需选用同作者专业版：
 
-- **SkillHub 云端版**：前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) 或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，写稿和审校跑在云端、不占自己模型额度且免装字体，支持支付宝 AI 付或在 [爱发电电铺](https://afdian.com/item/ff1645c2ff8a11f1ad0a525400c8052f) 购买激活码。
+- **SkillHub 云端版**：前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) 或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，写稿和审校跑在云端、不占自己模型额度且免装字体，支持支付宝 AI 付或在 [爱发电主页](https://afdian.com/a/dianzhihudie)「商品」区购买激活码。
 - **WorkBuddy 版**：前往 [WorkBuddy](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) 安装，推广期 **6 元无限次使用**。
-- **本地离线 Skill**：前往 [爱发电电铺](https://afdian.com/item/89af5b38ff8611f1bc1e52540083324c) 获取，**29.9 元一次性买断**当前版本，适合在 Claude Code、Codex、Cursor、OpenClaw 等本机助手里离线使用。
+- **本地离线 Skill**：前往 [爱发电主页](https://afdian.com/a/dianzhihudie)「商品」区获取，**29.9 元一次性买断**当前版本，适合在 Claude Code、Codex、Cursor、OpenClaw 等本机助手里离线使用。
 
 <details>
 <summary>查看专业版排版实拍</summary>
