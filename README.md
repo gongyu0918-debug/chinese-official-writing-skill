@@ -75,8 +75,9 @@
 
 ## 使用反馈与支持
 
-欢迎在 SkillHub 评论区分享使用体验和改进建议，也欢迎在 GitHub 提交问题与讨论：
+欢迎优先通过 WorkBuddy 作者主页联系作者，或在 SkillHub 评论区与 GitHub 提交问题和改进建议：
 
+- **WorkBuddy 内反馈（优先）**：前往 WorkBuddy 内作者主页，点击页面下方的**联系方式**直接反馈
 - **SkillHub 评论区**：[中文公文写作](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 - **GitHub 社区**：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)
 - **赞助开源**：如果这个开源项目帮到了你，欢迎在 [爱发电](https://afdian.com/a/dianzhihudie) 支持持续更新
