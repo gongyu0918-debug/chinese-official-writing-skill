@@ -61,7 +61,7 @@
 
 ## 专业版
 
-如果需要更专业的写稿规则和更强的排版能力，用来处理多红头文件、照着单位原样排版，以及带大量数据和复杂表格的稿件，可以按需选用同作者专业版：
+**免费版会长期持续更新，绝不会故意阉割或人为限制任何能力。** 同作者专业版是在免费版规则基础上的更深度优化，经历了更多轮真实业务校准与系统评测，并拓展了多红头文件混排、照着单位复杂原样排版，以及带大量数据和复杂合并表格等高阶排版能力，有进阶需求可按需选用：
 
 - **SkillHub 云端版**：前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) 或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，写稿和审校跑在云端、不占自己模型额度且免装字体，支持支付宝 AI 付或在 [爱发电主页](https://afdian.com/a/dianzhihudie)「商品」区购买激活码。
 - **WorkBuddy 版**：前往 [WorkBuddy](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) 安装，**推广期定价 6 元/永久使用**。
