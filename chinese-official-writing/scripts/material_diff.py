@@ -100,10 +100,10 @@ DATE_PATTERN = re.compile(
 QUANTITY_PATTERN = re.compile(
     r"(?<![\d,])(?:(?<![\dA-Za-z])[−－-])?(?:\d{1,3}(?:,\d{3}){1,6}|\d{1,18})(?:\.\d{1,6})?[ \t]{0,2}"
     r"(?:亿元|万元|元|万千瓦时|千瓦时|万平方米|平方米|万立方米|立方米/秒|立方米"
-    r"|万人次|万人|万家次|万家|万户|万件|万处|万项|万条|万套|万台|万份|万名|万场|万次|万个|万亩|万公里|万吨|万公斤"
-    r"|亿人次|亿人|亿件|亿户|亿吨|亿千瓦时|亿立方米"
+    r"|万人次|万人|万家次|万家|万户|万件|万处|万项|万条|万套|万台|万份|万名|万场|万次|万个|万亩|万公里|万吨|万公斤|万[ \t]?[Tt]okens?"
+    r"|亿人次|亿人|亿件|亿户|亿吨|亿千瓦时|亿立方米|亿[ \t]?[Tt]okens?"
     r"|个百分点|百分点|%|％|个工作日|工作日|人次|人|家次|家|户|处|项|条|件|套|台|份|名|场|轮|次|个|天|日|小时|分钟|个月|年|月"
-    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB|卡|张|P(?![A-Za-z])|亩|公里|吨|公斤"
+    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|[Tt]okens?|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB|卡|张|P(?![A-Za-z])|亩|公里|吨|公斤"
     r"|万(?![\u4e00-\u9fffA-Za-z])|亿(?![\u4e00-\u9fffA-Za-z]))"
 )
 RANGE_QUANTITY_PATTERN = re.compile(
@@ -111,10 +111,10 @@ RANGE_QUANTITY_PATTERN = re.compile(
     r"[ \t]{0,2}(?:[-—~～至到])[ \t]{0,2}"
     r"((?:(?<=[—~～至到])[−－-])?(?:\d{1,3}(?:,\d{3}){1,6}|\d{1,18})(?:\.\d{1,6})?)[ \t]{0,2}"
     r"(亿元|万元|元|万千瓦时|千瓦时|万平方米|平方米|万立方米|立方米/秒|立方米"
-    r"|万人次|万人|万家次|万家|万户|万件|万处|万项|万条|万套|万台|万份|万名|万场|万次|万个|万亩|万公里|万吨|万公斤"
-    r"|亿人次|亿人|亿件|亿户|亿吨|亿千瓦时|亿立方米"
+    r"|万人次|万人|万家次|万家|万户|万件|万处|万项|万条|万套|万台|万份|万名|万场|万次|万个|万亩|万公里|万吨|万公斤|万[ \t]?[Tt]okens?"
+    r"|亿人次|亿人|亿件|亿户|亿吨|亿千瓦时|亿立方米|亿[ \t]?[Tt]okens?"
     r"|个百分点|百分点|%|％|个工作日|工作日|人次|人|家次|家|户|处|项|条|件|套|台|份|名|场|轮|次|个|天|日|小时|分钟|个月|年|月"
-    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB|卡|张|P(?![A-Za-z])|亩|公里|吨|公斤"
+    r"|PFLOPS|EFLOPS|TFLOPS|GFLOPS|TOPS|[Tt]okens?|kWh|MWh|GWh|kVA|kW|MW|TB|GB|PB|卡|张|P(?![A-Za-z])|亩|公里|吨|公斤"
     r"|万(?![\u4e00-\u9fffA-Za-z])|亿(?![\u4e00-\u9fffA-Za-z]))"
 )
 CN_QTY_PATTERN = re.compile(
@@ -205,6 +205,7 @@ def _date_covered(target: str, pool: set[str]) -> bool:
 
 def _normalize_quantity(raw: str) -> str:
     s = re.sub(r"[\s,]+", "", raw).replace("％", "%").replace("−", "-").replace("－", "-")
+    s = re.sub(r"[Tt]okens?$", "Token", s)
     m = re.match(r"^(-?)(\d+(?:\.\d+)?)(\D.*)$", s)
     if m:
         sign, num, unit = m.group(1), m.group(2), m.group(3)
