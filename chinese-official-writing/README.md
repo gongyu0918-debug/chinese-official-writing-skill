@@ -50,12 +50,19 @@
 - **导出的 Word 提示无法覆盖或文件被占用怎么办？** 先在 Word/WPS 中关闭正在预览的同名文件，或换一个新文件名重新导出；如仅需文字内容也可直接复制对话正文。
 - **涉密或内部敏感材料怎么用？** 涉密材料切勿输入公网模型；内部稿件本技能全程本地离线脚本处理，不上传数据，对外公开前会自动提醒核查脱敏。
 
+## 反馈与建议
+
+如果遇到写稿不贴合、Word 排版异常或有新文种需求，欢迎优先联系作者反馈，便于持续改进本开源技能：
+
+- **GitHub 社区**：前往 [GitHub 项目页](https://github.com/gongyu0918-debug/chinese-official-writing-skill) 提交 Issue 或参与讨论。
+- **技能商店评论区**：直接在当前使用的技能商店评论区留言反馈。
+
 ## 专业版
 
-如果需要更专业的写稿规则和更强的排版能力，用来处理多红头文件、照着单位原样排版，以及带大量数据和复杂表格的稿件，可以按需选用同作者专业版：
+本免费开源版已覆盖日常办公材料、单机关正式红头、国标信函、会议纪要、2–5 列简表与离线审校留痕。如果你有 **3 个以上机关复杂联合红头、复杂合并单元格宽表、照着单位复杂原稿深度复刻，或免装公文字体直出标准 Word/PDF** 等进阶需求，可按需选用同作者专业版：
 
-- **SkillHub 云端版**：前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（`official-writing-pro`）或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，写稿和审校跑在云端、不占自己模型额度且免装字体，支持支付宝 AI 付或在 [爱发电主页](https://afdian.com/a/dianzhihudie)「商品」区购买激活码。
-- **WorkBuddy 版**：[中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) `chinese-official-writing-pro-workbuddy`，**推广期定价 6 元/永久使用**。
+- **SkillHub 云端版**：在 SkillHub 市场搜索 `official-writing-pro`（中文公文写作 Pro），写稿与审校在云端运行、免装字体。
+- **WorkBuddy 版**：在 WorkBuddy 市场搜索 **「中文公文写作专业版」**（`chinese-official-writing-pro-workbuddy`，推广期定价 6 元/永久使用）。
 
 ## 版本与许可
 
