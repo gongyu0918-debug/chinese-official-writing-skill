@@ -35,6 +35,7 @@ SEAL_MODES = ("stamped", "unstamped")
 PAGE_NUMBER_MODES = ("auto", "standard", "center", "none")
 TABLE_STYLES = ("grid", "three-line")
 FONT_PRESETS = ("standard", "macos")
+CAPTION_FONTS = ("auto", "fangsong", "heiti", "kaiti")
 
 # Exact GB/T 9704-2012 dimensions in twips (1 mm = 1440 / 25.4 twips)
 def mm_to_twips(mm: float) -> int:
@@ -122,6 +123,7 @@ _FRONTMATTER_KEY_MAP: dict[str, str] = {
     "page_number_mode": "page_numbers",
     "table_style": "table_style",
     "font_preset": "font_preset",
+    "caption_font": "caption_font",
     "party_star": "party_star",
     "with_star": "party_star",
     "no_red_lines": "no_red_lines",
@@ -143,11 +145,14 @@ ATTENDANCE_RE = re.compile(r"^(出席|主持|请假|列席|记录|参会单位)[
 ATTACHMENT_START_RE = re.compile(r"^附件[：:]\s*(.*)$")
 ATTACHMENT_CONT_RE = re.compile(r"^\d+\.(?!\d)\s*\S")
 RECIPIENT_RE = re.compile(r"^[^。！？；\n]{1,42}[：:]$")
-_DOCNO_CORE = r"[\u4e00-\u9fffA-Za-z0-9（）()]{1,18}[〔\[\(【（](?:19|20)\d{2}[〕\]\)】）]第?\d{1,5}号"
+_DOCNO_CORE = r"[\u4e00-\u9fffA-Za-z0-9（）()]{1,18}[〔\[\(【（](?:19|20)\d{2}[〕\]\)】）]第?(?:\d{1,5}|[\s　]{1,6})号"
 DOCNO_LINE_RE = re.compile(rf"^{_DOCNO_CORE}$")
 DOCNO_SIGNER_LINE_RE = re.compile(rf"^({_DOCNO_CORE})[\s　]+签发人[：:]\s*([^\n。！？；;]{{1,24}})$")
 SIGNER_LINE_RE = re.compile(r"^签发人[：:]\s*([^\n。！？；;]{1,24})$")
 LETTERHEAD_LINE_RE = re.compile(r"^(?!关于)[\u4e00-\u9fff（）()]{2,30}文件$")
+_CORP_LETTERHEAD_LINE_RE = re.compile(
+    r"^(?!关于)[\u4e00-\u9fff（）()]{4,32}(?:有限公司|有限责任公司|股份有限公司|集团公司|集团|公司|合伙企业|银行|事务所)$"
+)
 HEADER_META_LINE_RE = re.compile(r"^(?:办复类别|办理类别|分类意见|公开属性|信息公开属性|密级|紧急程度)[：:]\s*[^\n。！？；;]{1,32}$")
 _TITLE_GENRE_TAIL_RE = re.compile(
     r"(?:通知|请示|报告|意见|批复|通报|决定|决议|办法|方案|通告|公告|公示|纪要|函|说明|预案|细则|规程|规定|台账|清单|讲话|致辞|提醒|初报|续报|终报)(?:（[^）]{1,8}）)?$"
@@ -215,7 +220,10 @@ def _is_md_table_sep(line: str) -> bool:
         (c := cell.strip().strip(":")) != "" and set(c) == {"-"} for cell in cells
     )
 MD_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
-TABLE_CAPTION_RE = re.compile(r"^(?:附?表\s*[\d一二三四五六七八九十]+|表[：:])")
+TABLE_CAPTION_RE = re.compile(r"^(?:附?表\s*[\d一二三四五六七八九十]+(?:[\-—\.]\d+)?|表[：:])")
+FIGURE_CAPTION_RE = re.compile(
+    r"^(?:附?图\s*[\d一二三四五六七八九十]+(?:[\-—\.]\d+)?(?:[\s　：:]|$)|图[：:])"
+)
 TABLE_UNNUMBERED_CAPTION_RE = re.compile(
     r"^(?!附件|附表|注[：:]|备注[：:]|说明[：:]|[一二三四五六七八九十]+、|（[一二三四五六七八九十\d]+）|\(\d+\)|\d+[\.．、])"
     r"[^。！？；;：:，,\n]{3,38}(?:表|清单|台账|目录|一览|名册|明细)(?:[（(][^）)\n]{1,10}[）)])?$"
@@ -227,6 +235,14 @@ H1_NON_HEADING_PREFIX_RE = re.compile(r"^一、二(?:季度|月份|年级|批次
 def _is_table_caption_text(txt_s: str) -> bool:
     return len(txt_s) <= 44 and bool(
         TABLE_CAPTION_RE.match(txt_s) or TABLE_UNNUMBERED_CAPTION_RE.match(txt_s)
+    )
+
+
+def _is_figure_caption_text(txt_s: str) -> bool:
+    return (
+        len(txt_s) <= 48
+        and not txt_s.endswith(("。", "！", "？", "；", ";"))
+        and bool(FIGURE_CAPTION_RE.match(txt_s))
     )
 TABLE_FOOTNOTE_RE = re.compile(r"^(?:注(?:\d+)?|备注)[：:]")
 _TBL_SEQ_HDR_RE = re.compile(r"^(?:序号|编号|项次|代码|年份|年度|期号|组别|批次)$")
@@ -1048,6 +1064,10 @@ def parse_document(
         org_norm = (org or "").strip()
         is_lh = bool(LETTERHEAD_LINE_RE.match(first_ln)) or (
             bool(org_norm) and first_ln in {org_norm, f"{org_norm}文件"}
+        ) or (
+            bool(_CORP_LETTERHEAD_LINE_RE.match(first_ln))
+            and idx + 2 < len(non_empty)
+            and bool(DOCNO_LINE_RE.match(non_empty[idx + 1]) or DOCNO_SIGNER_LINE_RE.match(non_empty[idx + 1]))
         )
         if is_lh and _looks_like_header_or_title(non_empty[idx + 1]):
             inline_org = first_ln
@@ -2210,6 +2230,7 @@ def build_docx(
     page_numbers: str | None = None,
     table_style: str | None = None,
     font_preset: str | None = None,
+    caption_font: str | None = None,
     party_star: bool | None = None,
     no_red_lines: bool | None = None,
     letterhead_reserve_mm: float | None = None,
@@ -2235,6 +2256,7 @@ def build_docx(
     page_numbers = str(page_numbers if page_numbers is not None else (fm_meta.get("page_numbers") or "auto")).strip()
     table_style = str(table_style if table_style is not None else (fm_meta.get("table_style") or "grid")).strip()
     font_preset = str(font_preset if font_preset is not None else (fm_meta.get("font_preset") or "standard")).strip()
+    caption_font = str(caption_font if caption_font is not None else (fm_meta.get("caption_font") or "auto")).strip().lower()
     eff_party_star = bool(party_star if party_star is not None else fm_meta.get("party_star", False))
     eff_no_red_lines = bool(no_red_lines if no_red_lines is not None else fm_meta.get("no_red_lines", False))
     letterhead_reserve_mm = float(letterhead_reserve_mm if letterhead_reserve_mm is not None else fm_meta.get("letterhead_reserve_mm", 72.0))
@@ -2249,7 +2271,18 @@ def build_docx(
         raise ValueError(f"unsupported page_numbers: {page_numbers}")
     if table_style not in TABLE_STYLES:
         raise ValueError(f"unsupported table_style: {table_style}")
+    if caption_font not in CAPTION_FONTS:
+        raise ValueError(f"unsupported caption_font: {caption_font}")
     fonts = _resolve_fonts(font_preset)
+
+    def _caption_font_name(kind_cap: str) -> str:
+        if caption_font == "fangsong":
+            return fonts.body
+        if caption_font == "heiti":
+            return fonts.h1
+        if caption_font == "kaiti":
+            return fonts.h2
+        return fonts.body if kind_cap == "figure" else fonts.h1
     if not isinstance(letterhead_reserve_mm, (int, float)) or not math.isfinite(letterhead_reserve_mm) or not (0.0 <= float(letterhead_reserve_mm) <= 200.0):
         raise ValueError(f"letterhead_reserve_mm 必须为 0–200 之间的有限数值: {letterhead_reserve_mm!r}")
     if output_path.exists() and not overwrite:
@@ -2627,19 +2660,51 @@ def build_docx(
                 and prev_is_table
                 and bool(TABLE_FOOTNOTE_RE.match(txt_s))
             )
+            is_fig_caption = (
+                kind == "body"
+                and not is_tbl_caption
+                and not is_tbl_unit
+                and not is_tbl_footnote
+                and _is_figure_caption_text(txt_s)
+            )
 
             if is_tbl_caption:
                 if (next_is_wide_tbl or (next_is_unit_before_tbl and next2_is_wide_tbl)) and not in_inline_land:
                     _switch_orient("landscape")
                     in_inline_land = True
+                tbl_cap_font = _caption_font_name("table")
                 blocks.append(
                     _p(
-                        _run(txt_s, fonts.h1, 28, bold=True, ascii_font=fonts.ascii),
+                        _run(
+                            txt_s,
+                            tbl_cap_font,
+                            28,
+                            bold=(fonts.h1_bold if tbl_cap_font == fonts.h1 else False),
+                            ascii_font=fonts.ascii,
+                        ),
                         jc="center",
                         line_twips=420,
                         before=140,
                         after=40 if next_is_unit_before_tbl else 80,
                         keep_next=True,
+                    )
+                )
+                continue
+            if is_fig_caption:
+                fig_cap_font = _caption_font_name("figure")
+                blocks.append(
+                    _p(
+                        _run(
+                            txt_s,
+                            fig_cap_font,
+                            28,
+                            bold=(fonts.h1_bold if fig_cap_font == fonts.h1 else False),
+                            ascii_font=fonts.ascii,
+                        ),
+                        jc="center",
+                        line_twips=420,
+                        before=60,
+                        after=120,
                     )
                 )
                 continue
@@ -3680,6 +3745,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--page-numbers", choices=PAGE_NUMBER_MODES, default=None)
     parser.add_argument("--table-style", choices=TABLE_STYLES, default=None, help="数据表格样式：grid（公文全网格，默认）或 three-line（三线表，适合调研/可研报告）。")
     parser.add_argument("--font-preset", choices=FONT_PRESETS, default=None, help="字体预设：standard（GB/T 9704 正体，默认）或 macos（苹果预装字体回退：Songti SC / STFangsong / Heiti SC / Kaiti SC）。")
+    parser.add_argument("--caption-font", choices=CAPTION_FONTS, default=None, help="图表说明字体：auto（默认，图注4号仿宋不加粗、表题4号黑体不加粗）/ fangsong（图表均4号仿宋不加粗）/ heiti / kaiti。")
     parser.add_argument("--party-star", action="store_true", default=None, help="formal-digital 红头分隔线采用 GB/T 9704 §7.2.7 党委五角星红线。")
     parser.add_argument("--no-red-lines", action="store_true", default=None, help="letter 信函式省去上下 170mm 双红线（素函）。")
     parser.add_argument("--letterhead-reserve-mm", type=float, default=None, help="formal-preprinted 首面预留红头高度（毫米，默认 72）。")
@@ -3738,6 +3804,7 @@ def main(argv: list[str] | None = None) -> int:
             page_numbers=args.page_numbers,
             table_style=args.table_style,
             font_preset=args.font_preset,
+            caption_font=args.caption_font,
             party_star=args.party_star,
             no_red_lines=args.no_red_lines,
             letterhead_reserve_mm=args.letterhead_reserve_mm,

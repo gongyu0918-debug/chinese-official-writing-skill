@@ -52,7 +52,7 @@ metadata:
 
 | 命中主题 / 动作 | 按需加读 |
 | --- | --- |
-| **正版化、招投标与技术采购、验收、AI 算力、信息化运维**（已选勿重读） | `references/domain-tech-procurement.md` |
+| **正版化、招投标与技术采购、验收、AI 算力、信息化运维与网安漏洞整改**（已选勿重读） | `references/domain-tech-procurement.md` |
 | **突发事件初报、续报、阶段终报** | `references/domain-incident-reporting.md` |
 | **字段表单、结构重排、多材料归并与连续统稿** | `references/editing-and-multisource.md` |
 | **Markdown/多维转表、台账、`.xlsx`/`.csv` 核验汇总或宽表** | `references/table-and-data.md` |
