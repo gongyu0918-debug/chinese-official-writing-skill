@@ -62,7 +62,7 @@
 **本免费开源版会长期持续更新，绝不会故意阉割或人为限制任何能力**，已完整覆盖日常办公材料、单机关正式红头、国标信函、会议纪要、2–5 列简表与离线审校留痕。同作者专业版是在免费版规则基础上的更深度优化，经历了更多轮真实场景校准与系统评测，并拓展支持 **3 个以上机关复杂联合红头、复杂合并单元格宽表、照着单位复杂原稿深度复刻，以及免装公文字体直出标准 Word/PDF** 等进阶需求，可按需选用：
 
 - **SkillHub 云端版**：在 SkillHub 市场搜索 `official-writing-pro`（中文公文写作 Pro），写稿与审校在云端运行、免装字体。
-- **WorkBuddy 版**：在 WorkBuddy 市场搜索 **「中文公文写作专业版」**（`chinese-official-writing-pro-workbuddy`，推广期定价 6 元/永久使用）。
+- **WorkBuddy 版**：前往 [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（`chinese-official-writing-pro-workbuddy`，推广期定价 6 元/永久使用）。
 
 ## 版本与许可
 
