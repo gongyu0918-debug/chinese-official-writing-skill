@@ -846,6 +846,7 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
         "新年贺词", "获奖感言", "对照检查", "工作回眸", "大事记", "通报表扬", "放假安排",
         "运营管理", "质量管控", "产销协同", "推进工作", "专题会议", "会议纪要",
         "监测", "预警", "预报", "雨量", "水位", "气象", "雷达", "申请", "拨付", "请拨", "商请", "函商",
+        "院前", "急救", "转运", "车辆", "购置", "救护", "医疗", "床位", "门诊", "住院", "公卫", "疾控",
         "征求", "复函", "说明", "清单", "排查", "清淤", "疏通", "维修", "抢修", "迁改", "替换", "更换",
         "维护", "运维", "抗旱", "防火", "防雷", "防灾", "减灾", "救灾", "隐患", "风险", "食品", "校园",
         "食堂", "餐饮", "冷链", "卫生", "公交", "停车", "泊位", "路侧", "桥梁", "隧道", "排水", "供水",
@@ -3474,6 +3475,8 @@ def build_docx(
         p_date = "" if is_letter_colophon else (print_date or "").strip()
         if not is_letter_colophon and cc and not p_org and not p_date:
             warnings.append("仅提供了抄送机关，未提供印发机关与印发日期，版记未自动补填印发栏（如需完整版记请显式传入 --print-org 与 --print-date）")
+        if profile == "minutes" and p_date and not p_org:
+            warnings.append("minutes 版式版记仅含印发日期、未提供 --print-org（如“××市人民政府办公室”），版记左侧将留空；建议补传 --print-org")
         cur_f_refs = footer_refs_first if not first_section_closed else footer_refs_cont
         if colophon_separate_page and not is_letter_colophon:
             need_empty_footer = True
@@ -3667,7 +3670,7 @@ def build_docx(
         pagination_note = ""
         if est_pages >= 2 and 1 <= tail_lines <= 3:
             colophon_tip = (
-                "；若版记单独挤落末页，可在核页后改用 --colophon-separate-page 分节不编页码"
+                "；若版记单独挤落末页，建议删减正文冗余括号或复述 2–3 行收进上一页，或在核页后改用 --colophon-separate-page 分节不编页码"
                 if (has_colophon and not colophon_separate_page)
                 else ""
             )
@@ -3767,7 +3770,8 @@ def _estimate_pagination(
     if profile == "formal-preprinted":
         lines += max(round((letterhead_reserve_mm - 37.0) / 9.88), 0) + (1 if has_doc_no else 0) + 2
     elif profile == "formal-digital":
-        lines += (3 if has_org else 0) + (1 if has_doc_no else 0) + 2
+        # GB/T 9704 §7.2.4–§7.2.7 单机关实渲版头（30.5mm上空+42pt红头+2行空+文号签发人+4mm红线+2行空）约占10行
+        lines += (9 if has_org else 0) + (1 if has_doc_no else 0) + (0 if has_org else 2)
     elif profile == "letter":
         lines += (3 if has_org else 0) + (1 if has_doc_no else 0) + 1
     elif profile == "minutes":
@@ -3793,7 +3797,10 @@ def _estimate_pagination(
             sign_blank = 2 if (parsed.get("approval_lines") or parsed.get("approval_table_lines")) else 3
         lines += sign_blank + len(sign_units) + (1 if parsed["sign_date"] else 0)
     if parsed.get("postscript"):
-        lines += len(parsed["postscript"])
+        ps_list = parsed["postscript"]
+        lines += len(ps_list)
+        if ps_list and (sign_units or parsed["sign_date"]) and seal_mode != "unstamped" and _display_width_chars(ps_list[0]) > 14.0:
+            lines += 1
     if parsed.get("approval_lines"):
         ap_list = parsed["approval_lines"]
         ap_weight = 0.0
@@ -4269,7 +4276,7 @@ def _colophon_table(
         )
     return (
         "<w:tbl><w:tblPr>"
-        '<w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="180" w:bottomFromText="0" '
+        '<w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="100" w:bottomFromText="0" '
         'w:vertAnchor="margin" w:horzAnchor="margin" w:tblpXSpec="center" w:tblpYSpec="bottom"/>'
         '<w:tblOverlap w:val="never"/>'
         f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/>'

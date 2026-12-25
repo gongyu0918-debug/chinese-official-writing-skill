@@ -5770,6 +5770,19 @@ _PEER_HAN_IMPLICIT_AUTH_RE = re.compile(
 )
 _ENG_SLANG_METAPHOR_RE = re.compile(r"(?:回归复测|兜底整改|原子级|彻底堵死|堵死漏洞|打补丁|排查定位为)")
 _ORG_YUNYING_BRANCH_RE = re.compile(r"(运营|营运)([一二三四五六七八九十0-9]{1,2}分公司|分公司|调度中心|管理部)")
+_WRONG_FAIR_COMP_REVIEWER_RE = re.compile(
+    r"(?:报送|送请|交由|由)[\u4e00-\u9fff]{0,6}司法(?:局|厅|行政部门)[^。！？；;\n]{0,18}(?:合法性审查[与和及、])?公平竞争审查"
+)
+_REVIEW_DELIB_MISMATCH_RE = re.compile(
+    r"已经[^。！？；;\n]{0,20}(?:合法性审查|公平竞争审查)[^。！？；;\n]{0,16}[与和及][^。！？；;\n]{0,24}(?:审议通过|研究通过)"
+)
+_DATA_ASIDE_PAREN_RE = re.compile(
+    r"（(?:占(?:比)?\s*\d|占(?:实际|总|全|当)|同比|环比|单价\s*\d|上升\s*\d|下降\s*\d|增长\s*\d|减少\s*\d|"
+    r"销号率\s*\d|完成率\s*\d|作为[^（）\n]{2,14}主管部门|附[^（）\n]{2,16}材料|特别是[^（）\n]{2,18}|"
+    r"另(?:外|两|一)[^（）\n]{2,20}|具体[^（）\n]{6,40}另行明确)[^（）\n]{0,40}）"
+)
+_META_EXPLAIN_PAREN_RE = re.compile(r"（具体[^（）\n]{10,45}(?:另行明确|另行确定|按[^（）\n]{2,14}明确)）")
+_HEADING_CUTOFF_PAREN_RE = re.compile(r"^(?:[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）)[^。\n]{2,24}（截至[^（）\n]{2,14}）$")
 _CONCRETE_DELIVERABLE_RE = re.compile(
     r"(?:清单|台账|系统|平台|接口|设备|改造|更换|清淤|抽检|抽查|复核|复验|验收|演练|手册|留样|探头|"
     r"泊位|线路|流水线|审核|拦截|告警|排查|整改|维修|抢修|施工|采购|审批|核准|备案|公示|听证|评估|"
@@ -5895,6 +5908,16 @@ def cold_audit_precision_findings(path_label: str, source: ScanSource) -> list[F
             "疑似由原整改单位或原经办人自查自验销号，请改为异岗复核、牵头部门抽验或有权机构验收确认。",
             skip_prohibited=True,
         )
+        _scan_pat(
+            _WRONG_FAIR_COMP_REVIEWER_RE,
+            "wrong-fair-competition-reviewer",
+            "疑似将公平竞争审查机关错写为司法行政部门；依《公平竞争审查条例》，拟由本级政府出台政策的公平竞争审查应由本级市场监管部门会同起草单位开展（司法部门负责合法性审查）。",
+        )
+        _scan_pat(
+            _REVIEW_DELIB_MISMATCH_RE,
+            "review-deliberation-mismatch",
+            "“已经……审查和……会议审议通过”存在动宾搭配不当（审查不能“审议通过”），且对外印发通知宜直写经本级政府同意或常务会议审议通过，内部前置审查留存起草说明或核稿单。",
+        )
 
         if has_dec_early_date:
             if jiezhi_line is None and _YEAREND_JIEZHI_RE.search(raw):
@@ -5958,6 +5981,52 @@ def cold_audit_precision_findings(path_label: str, source: ScanSource) -> list[F
                     excerpt=f"同文对同一机构先后混用“运营{suffix}”与“营运{suffix}”，请按正式注册或内部全称全篇统一。",
                 )
             )
+
+    # 反滥用括号夹注（真实公文极少在正文用括号夹注占比/单价/增幅/补充解释或标题挂截止日期括号）
+    data_paren_hits: list[tuple[int, str]] = []
+    for idx, raw in enumerate(lines, start=1):
+        s = raw.strip()
+        if not s or s.startswith("|"):
+            continue
+        q_spans = source.quoted_spans[idx - 1] if idx - 1 < len(source.quoted_spans) else []
+        if _HEADING_CUTOFF_PAREN_RE.match(s):
+            findings.append(
+                Finding(
+                    path=path_label,
+                    line=idx,
+                    severity="medium",
+                    label="excessive-explanatory-parens",
+                    match=s[:48],
+                    excerpt="一级/二级大标题末尾不宜挂“（截至×月×日）”括号夹注，请将统计时点自然融入首段正文。",
+                )
+            )
+        for m_meta in _META_EXPLAIN_PAREN_RE.finditer(raw):
+            if not inside_spans(q_spans, m_meta.start(), m_meta.end()):
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx,
+                        severity="medium",
+                        label="excessive-explanatory-parens",
+                        match=m_meta.group(0)[:48],
+                        excerpt="正文末尾不宜塞入长段括号元说明；请以平实正文句收束，待补考核口径放文外回复说明。",
+                    )
+                )
+        for m_dp in _DATA_ASIDE_PAREN_RE.finditer(raw):
+            if not inside_spans(q_spans, m_dp.start(), m_dp.end()):
+                data_paren_hits.append((idx, m_dp.group(0)))
+    if len(data_paren_hits) >= 2:
+        sample = "、".join(m for _, m in data_paren_hits[:3])
+        findings.append(
+            Finding(
+                path=path_label,
+                line=data_paren_hits[0][0],
+                severity="medium",
+                label="excessive-explanatory-parens",
+                match=f"正文夹注括号{len(data_paren_hits)}处（{sample[:32]}）",
+                excerpt="正文多处用括号夹注占比、单价、增幅或补充说明（真实公文极少如此用括号）；请改用逗号自然融入句内，括号仅留层级序号、文号简称、附件引注、行政区划并写及法定联系人。",
+            )
+        )
 
     return findings
 
