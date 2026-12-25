@@ -24,7 +24,7 @@
 
 - **与排版专项技能协同**：若宿主已安装 `chinese-document-formatting`，且涉及复杂红头复刻、多附文合排或 LibreOffice/WPS 视觉分页验收，由本技能先定稿核实，再移交其精排核页；其余场景直接调用内置脚本。
 - **纯文本一步直出规范 `.docx`（`scripts/build_docx.py`）**：
-  - **一步直出原则**：**正文经标准输入一次性传给 `build_docx.py` 导出，按本页参数直接执行，无需翻看脚本代码、检索目录、探测办公软件或另建临时草稿文件**。
+  - **一步直出原则**：**正文经标准输入一次性传给 `build_docx.py` 导出，按本页参数直接执行，不要翻看脚本代码、列目录、查帮助、探测办公软件或建临时草稿文件**。
   - 脚本零依赖自动配 A4、国标边距、双字体（**仅用户明言缺仿宋并指定苹果字体才加 `--font-preset macos`**）、28 磅行距、梯形断行、管道表转原生表（`<br>`、数值右齐、表题/单位/表注与 `--table-style grid|three-line`，见 `table-and-data.md`）、联合落款/联系人、大纲、防拆页与奇偶页码。
   - **1) 普通 Word（请假条、总结、一般通知等，最常用）**：
     `python3 -B -X utf8 "<Skill目录>/scripts/build_docx.py" --input - --output "./<题名>.docx" --profile ordinary <<'EOF'`
