@@ -55,6 +55,9 @@ LETTER_BLEED_TWIPS = mm_to_twips(7.0)  # 397 dxa (170mm rule = 156mm + 7mm each 
 M_FOOTER = mm_to_twips(23.0) # 1304 (~7mm below text bottom edge)
 M_LETTER_FOOTER = mm_to_twips(20.0)  # 1134 (GB/T 9704 §10.1)
 M_HEADER = mm_to_twips(15.0)
+RED_4MM_GAP = mm_to_twips(4.0)       # 227 dxa (GB/T 9704 §7.2.7 / §10.1)
+LINE_1 = 560
+LINE_2 = 1120
 EMU_PER_MM = 36000
 
 FONT_TITLE = "方正小标宋简体"
@@ -132,7 +135,9 @@ _FRONTMATTER_KEY_MAP: dict[str, str] = {
     "auto_landscape_wide_tables": "auto_landscape_wide_tables",
 }
 
-DATE_LINE_RE = re.compile(r"^\d{4}年\d{1,2}月\d{1,2}日(?:[\s　]*\d{1,2}时(?:\d{1,2}分)?)?$")
+DATE_LINE_RE = re.compile(
+    r"^(?:(?:日期|申请日期|填报日期|落款日期|时间)[：:]\s*)?\d{4}年\d{1,2}月\d{1,2}日(?:[\s　]*\d{1,2}时(?:\d{1,2}分)?)?$"
+)
 PLACEHOLDER_DATE_LINE_RE = re.compile(r"^【待(?:补|核|定)[：:][^】]{0,16}(?:日期|时间|年月日)[^】]{0,8}】$")
 ZERO_PAD_DATE_RE = re.compile(r"20\d{2}年0[1-9]月|月0[1-9]日")
 H1_RE = re.compile(r"^[一二三四五六七八九十]+、\S")
@@ -263,10 +268,13 @@ _TBL_NUMERIC_RE = re.compile(
     r"万千瓦时|千瓦时|kWh|MWh|GWh|MW|kW|TB|GB|PB|℃|MPa|台|套|个|处|项|条|件|家|户|人|人次|天|日|小时|分钟|部|座|辆|张|亩|公里|吨|公斤))?"
     r"|[—\-–/]+)$"
 )
-_TBL_DATE_RE = re.compile(r"^\d{4}年\d{1,2}月\d{1,2}日前?$")
+_TBL_DATE_RE = re.compile(
+    r"^(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:[—\-~～至到](?:\d{4}年)?(?:\d{1,2}月)?\d{1,2}日)?前?$"
+)
 _TBL_DOCNO_RE = re.compile(r"^[\u4e00-\u9fff]{1,10}〔\d{4}〕\d+号$")
 _TBL_HDR_PAREN_RE = re.compile(r"\(([^()]{1,12})\)")
 _TBL_HDR_UNIT_SPLIT_RE = re.compile(r"^(.{1,12}?)(（[^（）]{1,8}）)$")
+_FANGSONG_FONTS = frozenset({"仿宋_GB2312", "仿宋", "STFangsong", "FangSong"})
 
 
 def _rpr(
@@ -277,7 +285,8 @@ def _rpr(
     unbold: bool = False,
     color: str | None = None,
     ascii_font: str = FONT_ASCII,
-    char_spacing: int = 0,
+    char_spacing: int | None = None,
+    char_scale: int | None = None,
 ) -> str:
     if bold:
         b_xml = "<w:b/><w:bCs/>"
@@ -286,12 +295,17 @@ def _rpr(
     else:
         b_xml = ""
     c_xml = f'<w:color w:val="{color}"/>' if color else ""
-    sp_xml = f'<w:spacing w:val="{char_spacing}"/>' if char_spacing else ""
+    # GB/T 9704 §5.2.2: 16pt FangSong body defaults to -5 twips (-0.25pt) so 156mm holds 28 CJK chars/line cleanly
+    eff_sp = (-5 if (sz_half_pt == 32 and east_asia in _FANGSONG_FONTS) else 0) if char_spacing is None else char_spacing
+    sp_xml = f'<w:spacing w:val="{eff_sp}"/>' if eff_sp else ""
+    w_xml = f'<w:w w:val="{char_scale}"/>' if char_scale else ""
     return (
         "<w:rPr>"
         f'<w:rFonts w:ascii="{xml_escape(ascii_font)}" w:hAnsi="{xml_escape(ascii_font)}" '
-        f'w:eastAsia="{xml_escape(east_asia)}" w:cs="{xml_escape(ascii_font)}"/>'
-        f"{b_xml}{c_xml}{sp_xml}"
+        f'w:eastAsia="{xml_escape(east_asia)}" w:cs="{xml_escape(ascii_font)}" w:hint="eastAsia"/>'
+        f"{b_xml}"
+        '<w:snapToGrid w:val="0"/>'
+        f"{c_xml}{sp_xml}{w_xml}"
         f'<w:sz w:val="{sz_half_pt}"/><w:szCs w:val="{sz_half_pt}"/>'
         "</w:rPr>"
     )
@@ -306,10 +320,11 @@ def _run(
     unbold: bool = False,
     color: str | None = None,
     ascii_font: str = FONT_ASCII,
-    char_spacing: int = 0,
+    char_spacing: int | None = None,
+    char_scale: int | None = None,
 ) -> str:
     return (
-        f'<w:r>{_rpr(east_asia, sz_half_pt, bold=bold, unbold=unbold, color=color, ascii_font=ascii_font, char_spacing=char_spacing)}'
+        f'<w:r>{_rpr(east_asia, sz_half_pt, bold=bold, unbold=unbold, color=color, ascii_font=ascii_font, char_spacing=char_spacing, char_scale=char_scale)}'
         f'<w:t xml:space="preserve">{xml_escape(_sanitize_xml_text(text))}</w:t></w:r>'
     )
 
@@ -337,7 +352,7 @@ def _p(
     bottom_border: tuple[str, int, str] | None = None,
     top_border: tuple[str, int, str] | None = None,
     p_mark_sz: int | None = None,
-    snap_to_grid: bool = True,
+    snap_to_grid: bool = False,
 ) -> str:
     ppr_parts: list[str] = []
     if style_id:
@@ -353,6 +368,7 @@ def _p(
         if bottom_border:
             b_items.append(f'<w:bottom w:val="{bottom_border[0]}" w:sz="{bottom_border[1]}" w:space="4" w:color="{bottom_border[2]}"/>')
         ppr_parts.append(f"<w:pBdr>{''.join(b_items)}</w:pBdr>")
+    ppr_parts.append('<w:kinsoku w:val="1"/><w:overflowPunct w:val="1"/><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/>')
     if not snap_to_grid:
         ppr_parts.append('<w:snapToGrid w:val="0"/>')
     ppr_parts.append(f'<w:spacing w:before="{before}" w:after="{after}" w:line="{line_twips}" w:lineRule="{line_rule}"/>')
@@ -417,6 +433,13 @@ def _make_double_rule_png(thick_top: bool = True) -> bytes:
             pos = y * w * 4
             buf[pos : pos + w * 4] = row_bytes
     return _encode_png_rgba(w, h, buf)
+
+
+@lru_cache(maxsize=2)
+def _make_single_rule_png() -> bytes:
+    """600-DPI crisp #CC0000 156mm × 0.53mm single red divider rule (GB/T 9704 §7.2.7)."""
+    w, h = 3685, 13
+    return _encode_png_rgba(w, h, bytearray(b"\xcc\x00\x00\xff" * (w * h)))
 
 
 @lru_cache(maxsize=2)
@@ -682,6 +705,56 @@ def _blank_p(line_twips: int = 560, *, keep_next: bool = False) -> str:
     return _p("", jc="left", line_twips=line_twips, keep_next=keep_next)
 
 
+def _vspacer_p(height_twips: int, *, keep_next: bool = False) -> str:
+    """Non-collapsible cross-renderer vertical spacer using w:after (honored by Word, WPS, LibreOffice, QuickLook)."""
+    if height_twips <= 0:
+        return ""
+    if height_twips >= 320:
+        line_twips = 320
+        after_twips = height_twips - 320
+    else:
+        line_twips = max(20, height_twips)
+        after_twips = 0
+    return _p(
+        f'<w:r>{_rpr("宋体", 2, ascii_font="宋体", char_spacing=0)}<w:t xml:space="preserve"> </w:t></w:r>',
+        jc="left",
+        line_twips=line_twips,
+        line_rule="exact",
+        after=after_twips,
+        keep_next=keep_next,
+        p_mark_sz=2,
+    )
+
+
+def _redhead_font_metrics(
+    orgs: list[str],
+    *,
+    base_hp: int = 84,
+    min_hp: int = 36,
+    usable_pt: float = 428.0,
+    min_scale: int = 75,
+) -> tuple[int, int, int | None]:
+    """Compute (sz_half_pt, line_twips, char_scale_pct) preserving tall GB/T 9704 single-redhead height via <w:w> before shrinking font size."""
+    max_chars = max((sum(1.0 if ord(c) > 127 else 0.55 for c in o) for o in orgs), default=8.0)
+    base_pt = base_hp / 2.0
+    if max_chars * base_pt <= usable_pt:
+        sz = base_hp
+        char_scale: int | None = None
+    else:
+        raw_scale = int(math.floor((usable_pt / max(max_chars * base_pt, 1.0)) * 100.0))
+        if raw_scale >= min_scale:
+            sz = base_hp
+            char_scale = min(98, raw_scale) if raw_scale < 100 else None
+        else:
+            fit_pt = usable_pt / max(max_chars * (min_scale / 100.0), 1.0)
+            sz = max(min_hp, min(base_hp, int(fit_pt) * 2))
+            eff_pt = sz / 2.0
+            re_scale = int(math.floor((usable_pt / max(max_chars * eff_pt, 1.0)) * 100.0))
+            char_scale = max(min_scale, min(98, re_scale)) if re_scale < 100 else None
+    lt = max(int(sz * 12.5), 560)
+    return sz, lt, char_scale
+
+
 def _strip_md_noise(line: str) -> str:
     s = line.strip().lstrip("\u3000")
     # Strip accidental Markdown heading markers or outer bold markers
@@ -720,6 +793,8 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
         "大数据", "云计算", "新能源", "制造业", "供应链", "产业链", "服务业", "集中供暖", "消防隐患",
         "技能大师", "数据中心", "隐患排查", "终端安全", "公共资源", "资源交易", "交易平台", "数据共享", "监测站",
         "中小企业", "中小微企业", "小微企业", "国有企业", "民营企业", "技术改造", "配套资金", "贴息资金",
+        "建筑施工", "施工安全", "节能降碳", "降碳", "工业园区", "园区", "智慧政务", "政务平台", "运维升级", "升级改造",
+        "专项检查", "用电量", "监测数据",
         "统筹建设", "算力统筹", "专题调研", "调研报告", "农村道路", "交通安全", "食品安全", "农贸市场",
         "建筑垃圾", "信用分级", "合法性审查", "公平竞争", "政府采购", "规范性文件", "第一批", "第二批", "第三批", "第四批",
         "共享开放", "共享", "开放", "公共", "资源", "交易", "平台", "扩容", "加固", "升级", "预算",
@@ -1625,6 +1700,9 @@ def _render_markdown_table(
                 two_u = max(_display_width_chars(m_hu.group(1)), _display_width_chars(m_hu.group(2))) + 0.35
                 max_w = max(max_data_w + 0.6, min(hdr_w, two_u))
                 floor_c = min(max(max_data_w + 0.3, min(two_u, 4.2)), 4.6)
+            elif ncols <= 6 and hdr_w <= 6.5:
+                max_w = hdr_w
+                floor_c = hdr_w + 0.3
             elif ncols <= 4 and hdr_w <= 7.5:
                 max_w = hdr_w
                 floor_c = hdr_w + 0.25
@@ -1634,7 +1712,7 @@ def _render_markdown_table(
             eff_w = max(3.5, min(max_w, 7.0) + (max(0.0, max_w - 7.0) ** 0.88))
         elif is_date_or_docno and ncols <= 7:
             max_w = max(hdr_w, max_data_w)
-            floor_c = min(max_data_w + 0.4, 9.5 if ncols <= 5 else 7.2)
+            floor_c = min(max_data_w + 0.8, 11.8 if ncols <= 5 else 8.0)
             eff_w = max(3.5, min(max_w, 7.0) + (max(0.0, max_w - 7.0) ** 0.88))
         else:
             max_w = max(hdr_w, max_data_w)
@@ -2009,7 +2087,7 @@ def _render_inline_heading_or_body(
             fonts.body,
             32,
             ascii_font=fonts.ascii,
-            char_spacing=_orphan_condense_spacing_twips(text, first_line_chars=2.0),
+            char_spacing=min(-5, _orphan_condense_spacing_twips(text, first_line_chars=2.0)),
         ),
         before=before,
         after=after,
@@ -2433,6 +2511,7 @@ def build_docx(
     need_letter_first_footer = profile == "letter"
 
     # 1. Letterhead / Header zone
+    title_before = 0
     if profile == "formal-preprinted":
         extra_mm = max(letterhead_reserve_mm - 37.0, 0.0)
         if extra_mm > 0:
@@ -2455,72 +2534,138 @@ def build_docx(
         blocks.append(_blank_p())
     elif profile == "formal-digital":
         if len(org_list) >= 2:
+            # 开源版仅保留基础双机关联合头（多排联合红头与复杂盖章矩阵归属专业版分层能力）
             if len(org_list) > 2:
                 warnings.append("开源版标准联合发文红头面向基础双机关联合头；3家以上多排联合盖章矩阵请在专业版中处理")
             blocks.append(_render_joint_redhead_table(org_list, fonts=fonts))
             blocks.append(_blank_p(line_twips=200))
+            if eff_party_star:
+                media_parts["word/media/gbt9704_rule_party_star.png"] = _make_star_rule_png()
+                doc_rels_extra.append(
+                    '<Relationship Id="rIdPartyStar" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/gbt9704_rule_party_star.png"/>'
+                )
+                if effective_doc_no and effective_signer:
+                    blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer, red_rule=False, fonts=fonts))
+                elif effective_doc_no:
+                    blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=80))
+                elif effective_signer:
+                    blocks.append(
+                        _p(
+                            _run("签发人：", fonts.body, 32, ascii_font=fonts.ascii) + _run(effective_signer, fonts.h2, 32, ascii_font=fonts.ascii),
+                            jc="right",
+                            right_chars=100,
+                            after=80,
+                            emit_char_units=False,
+                        )
+                    )
+                blocks.append(_render_rule_drawing_p("rIdPartyStar", 901, "GBT9704_RULE_PARTY_STAR", 156.0, 5.1, before=60, after=80))
+            else:
+                if effective_doc_no and effective_signer:
+                    blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer, red_rule=False, fonts=fonts))
+                    blocks.append(_p(_run(" ", fonts.body, 8, ascii_font=fonts.ascii), jc="left", line_twips=60, after=80, bottom_border=("single", 18, RED_HEX)))
+                elif effective_doc_no:
+                    blocks.append(
+                        _p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=160, bottom_border=("single", 18, RED_HEX))
+                    )
+                elif effective_signer:
+                    blocks.append(
+                        _p(
+                            _run("签发人：", fonts.body, 32, ascii_font=fonts.ascii) + _run(effective_signer, fonts.h2, 32, ascii_font=fonts.ascii),
+                            jc="right",
+                            right_chars=100,
+                            after=160,
+                            emit_char_units=False,
+                            bottom_border=("single", 18, RED_HEX),
+                        )
+                    )
+                else:
+                    blocks.append(_p(_run(" ", fonts.body, 8, ascii_font=fonts.ascii), jc="left", line_twips=120, bottom_border=("single", 18, RED_HEX)))
+            blocks.append(_blank_p())
+            blocks.append(_blank_p())
         else:
+            # 单机关标准电子红头（GB/T 9704—2012 §7.2.4–§7.2.7 精准几何：上落35mm、标志下空二行、字号下4mm居中156mm红线、线下空二行）
+            blocks.append(_vspacer_p(mm_to_twips(35.0)))
             banner_text = (org_primary or parsed.get("inline_org") or parsed["sign_unit"] or "").strip()
             if not org_primary and not parsed.get("inline_org") and parsed["sign_unit"]:
                 warnings.append("formal-digital 版式未显式传 --org，已临时借用落款单位作版头；正式红头通常须以“……文件”结尾，请显式传入 --org")
             if banner_text:
-                b_lines, b_sz, b_line_twips = _redhead_banner_spec(banner_text, minutes=False)
+                rh_sz, _, rh_scale = _redhead_font_metrics([banner_text], base_hp=84, usable_pt=428.0)
                 blocks.append(
-                    _p(_render_banner_runs(b_lines, b_sz, fonts=fonts), jc="center", line_twips=b_line_twips, before=100, after=240)
+                    _p(
+                        _run(
+                            banner_text,
+                            fonts.title,
+                            rh_sz,
+                            bold=fonts.title_bold,
+                            color=RED_HEX,
+                            ascii_font=fonts.ascii,
+                            char_spacing=0,
+                            char_scale=rh_scale,
+                        ),
+                        jc="center",
+                        line_twips=240,
+                        line_rule="auto",
+                        before=0,
+                        after=0,
+                    )
                 )
-        if eff_party_star:
-            media_parts["word/media/gbt9704_rule_party_star.png"] = _make_star_rule_png()
-            doc_rels_extra.append(
-                '<Relationship Id="rIdPartyStar" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/gbt9704_rule_party_star.png"/>'
-            )
+            has_doc_meta = bool(effective_doc_no or effective_signer)
             if effective_doc_no and effective_signer:
+                blocks.append(_vspacer_p(LINE_2))
                 blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer, red_rule=False, fonts=fonts))
             elif effective_doc_no:
-                blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=80))
+                blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", before=LINE_2, after=0))
             elif effective_signer:
                 blocks.append(
                     _p(
                         _run("签发人：", fonts.body, 32, ascii_font=fonts.ascii) + _run(effective_signer, fonts.h2, 32, ascii_font=fonts.ascii),
                         jc="right",
                         right_chars=100,
-                        after=80,
+                        before=LINE_2,
+                        after=0,
                         emit_char_units=False,
                     )
                 )
-            blocks.append(_render_rule_drawing_p("rIdPartyStar", 901, "GBT9704_RULE_PARTY_STAR", 156.0, 5.1, before=60, after=80))
-        else:
-            if effective_doc_no and effective_signer:
-                blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer, red_rule=False, fonts=fonts))
-                blocks.append(_p(_run(" ", fonts.body, 8, ascii_font=fonts.ascii), jc="left", line_twips=60, after=80, bottom_border=("single", 18, RED_HEX)))
-            elif effective_doc_no:
-                blocks.append(
-                    _p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=160, bottom_border=("single", 18, RED_HEX))
+            if eff_party_star:
+                media_parts["word/media/gbt9704_rule_party_star.png"] = _make_star_rule_png()
+                doc_rels_extra.append(
+                    '<Relationship Id="rIdPartyStar" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/gbt9704_rule_party_star.png"/>'
                 )
-            elif effective_signer:
-                blocks.append(
-                    _p(
-                        _run("签发人：", fonts.body, 32, ascii_font=fonts.ascii) + _run(effective_signer, fonts.h2, 32, ascii_font=fonts.ascii),
-                        jc="right",
-                        right_chars=100,
-                        after=160,
-                        emit_char_units=False,
-                        bottom_border=("single", 18, RED_HEX),
-                    )
-                )
+                star_before = mm_to_twips(3.2) if has_doc_meta else LINE_1
+                blocks.append(_render_rule_drawing_p("rIdPartyStar", 901, "GBT9704_RULE_PARTY_STAR", 156.0, 5.1, before=star_before, after=0))
+                title_before = 900
             else:
-                blocks.append(_p(_run(" ", fonts.body, 8, ascii_font=fonts.ascii), jc="left", line_twips=120, bottom_border=("single", 18, RED_HEX)))
-        blocks.append(_blank_p())
-        blocks.append(_blank_p())
+                media_parts["word/media/gbt9704_rule_single.png"] = _make_single_rule_png()
+                doc_rels_extra.append(
+                    '<Relationship Id="rIdRuleSingle" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/gbt9704_rule_single.png"/>'
+                )
+                rule_before = RED_4MM_GAP if has_doc_meta else LINE_1
+                blocks.append(_render_rule_drawing_p("rIdRuleSingle", 901, "GBT9704_RULE_SINGLE", 156.0, 0.53, before=rule_before, after=0))
+                title_before = LINE_2
     elif profile == "letter":
         # GB/T 9704 §10.1 信函式：上边距30mm，标志下4mm印170mm上粗下细红双线，发文字号顶格居版心右边缘排于第一条红双线下，首页底双线无页码
         banner_text = (org_primary or parsed.get("inline_org") or parsed["sign_unit"] or "").strip()
         if banner_text:
             clean_let_banner = re.sub(r"文件$", "", banner_text).strip() or banner_text
-            b_lines, b_sz, b_line_twips = _redhead_banner_spec(clean_let_banner, minutes=False)
-            b_sz = min(b_sz, 64)
-            b_line_twips = min(b_line_twips, 780)
+            let_sz, _, let_scale = _redhead_font_metrics([clean_let_banner], base_hp=72, usable_pt=428.0)
             blocks.append(
-                _p(_render_banner_runs(b_lines, b_sz, fonts=fonts), jc="center", line_twips=b_line_twips, before=0, after=160)
+                _p(
+                    _run(
+                        clean_let_banner,
+                        fonts.title,
+                        let_sz,
+                        bold=fonts.title_bold,
+                        color=RED_HEX,
+                        ascii_font=fonts.ascii,
+                        char_spacing=0,
+                        char_scale=let_scale,
+                    ),
+                    jc="center",
+                    line_twips=240,
+                    line_rule="auto",
+                    before=0,
+                    after=0,
+                )
             )
         if not eff_no_red_lines:
             media_parts["word/media/gbt9704_rule_letter_top.png"] = _make_double_rule_png(thick_top=True)
@@ -2529,27 +2674,64 @@ def build_docx(
             )
             blocks.append(
                 _render_rule_drawing_p(
-                    "rIdLetterTop", 902, "GBT9704_RULE_LETTER_TOP", 170.0, 2.0, bleed_twips=LETTER_BLEED_TWIPS, before=40, after=220
+                    "rIdLetterTop", 902, "GBT9704_RULE_LETTER_TOP", 170.0, 2.0, bleed_twips=LETTER_BLEED_TWIPS, before=RED_4MM_GAP, after=0
                 )
             )
         if effective_doc_no:
-            blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=0, after=80, emit_char_units=False))
-        blocks.append(_blank_p())
+            blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=0, before=120, after=0, emit_char_units=False))
+        title_before = 380 if effective_doc_no else 560
     elif profile == "minutes":
+        if org_primary or effective_doc_no:
+            blocks.append(_vspacer_p(mm_to_twips(35.0)))
         if org_primary:
-            m_lines, m_sz, m_line_twips = _redhead_banner_spec(org_primary, minutes=True)
-            blocks.append(_p(_render_banner_runs(m_lines, m_sz, fonts=fonts), jc="center", line_twips=m_line_twips, after=120))
+            min_sz, _, min_scale = _redhead_font_metrics([org_primary], base_hp=64, usable_pt=428.0)
+            blocks.append(
+                _p(
+                    _run(
+                        org_primary,
+                        fonts.title,
+                        min_sz,
+                        bold=fonts.title_bold,
+                        color=RED_HEX,
+                        ascii_font=fonts.ascii,
+                        char_spacing=0,
+                        char_scale=min_scale,
+                    ),
+                    jc="center",
+                    line_twips=240,
+                    line_rule="auto",
+                    before=0,
+                    after=0,
+                )
+            )
         if effective_doc_no:
-            blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=120, bottom_border=("single", 12, RED_HEX)))
-        elif org_primary:
-            blocks.append(_p("", jc="left", line_twips=80, bottom_border=("single", 12, RED_HEX)))
-        blocks.append(_blank_p())
+            blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", before=LINE_1, after=0))
+        if org_primary or effective_doc_no:
+            media_parts["word/media/gbt9704_rule_single.png"] = _make_single_rule_png()
+            doc_rels_extra.append(
+                '<Relationship Id="rIdRuleSingle" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/gbt9704_rule_single.png"/>'
+            )
+            blocks.append(
+                _render_rule_drawing_p(
+                    "rIdRuleSingle", 901, "GBT9704_RULE_SINGLE", 156.0, 0.53, before=(RED_4MM_GAP if effective_doc_no else LINE_1), after=0
+                )
+            )
+            title_before = LINE_2
 
     # 1.5 Optional header metadata lines (e.g. 办理类别：B类 / 公开属性：主动公开) above title
     if parsed.get("header_meta"):
-        for hm_line in parsed["header_meta"]:
-            blocks.append(_p(_run(hm_line, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=100, emit_char_units=False, keep_next=True))
-        blocks.append(_blank_p(keep_next=True))
+        for hm_idx, hm_line in enumerate(parsed["header_meta"]):
+            blocks.append(
+                _p(
+                    _run(hm_line, fonts.body, 32, ascii_font=fonts.ascii),
+                    jc="right",
+                    right_chars=100,
+                    before=(title_before if hm_idx == 0 else 0),
+                    emit_char_units=False,
+                    keep_next=True,
+                )
+            )
+        title_before = 560
 
     # 2. Main Title (独立样式，不入目录，二号方正小标宋简体/Songti SC，梯形/菱形智能断行，固定行距31磅=620 twips)
     display_title = parsed["title"]
@@ -2567,14 +2749,14 @@ def build_docx(
         title_runs_parts: list[str] = []
         for idx_t, t_seg in enumerate(title_lines):
             if idx_t > 0:
-                title_runs_parts.append(f'<w:r>{_rpr(fonts.title, 44, bold=fonts.title_bold, ascii_font=fonts.ascii)}<w:br/></w:r>')
-            title_runs_parts.append(_run(t_seg, fonts.title, 44, bold=fonts.title_bold, ascii_font=fonts.ascii))
+                title_runs_parts.append(f'<w:r>{_rpr(fonts.title, 44, bold=fonts.title_bold, ascii_font=fonts.ascii, char_spacing=0)}<w:br/></w:r>')
+            title_runs_parts.append(_run(t_seg, fonts.title, 44, bold=fonts.title_bold, ascii_font=fonts.ascii, char_spacing=0))
         blocks.append(
             _p(
                 "".join(title_runs_parts),
                 jc="center",
                 line_twips=620,
-                before=0,
+                before=title_before,
                 after=0,
                 style_id="GongwenTitle",
                 keep_next=True,
@@ -2595,7 +2777,7 @@ def build_docx(
             blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=80, keep_next=True))
         if profile == "ordinary" and signer:
             warnings.append("ordinary 版式不含红头签发人栏，传入的 --signer 未排入正文；正式上行红头请改用 formal-preprinted 或 formal-digital")
-        blocks.append(_blank_p())
+        blocks.append(_blank_p(line_twips=360 if profile == "letter" else 560))
 
     # 3. Main Recipient
     if parsed["recipient"]:
@@ -2949,7 +3131,9 @@ def build_docx(
                         )
                     )
 
-    # 6. Sign-off Unit(s) & Date (bind keepNext across separator blanks & signing units to prevent orphan sign-off pages)
+    # 6. Sign-off Unit(s) & Date (bind keepNext across separator blanks, signing units, and trailing postscript to prevent orphan pages)
+    postscript_lines = parsed.get("postscript") or []
+    has_ps = bool(postscript_lines)
     if has_signoff:
         if is_formal and seal_mode == "unstamped":
             blocks.append(_blank_p(keep_next=True))
@@ -2967,7 +3151,7 @@ def build_docx(
                         uw = _signoff_width_chars(u)
                         u_rc = max(round(longest_rc + (max_uw - uw) * 100), 0)
                         blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=True))
-                    blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False))
+                    blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False, keep_next=has_ps))
                 else:
                     if max_uw >= dw + 2.0:
                         unit_rc = 200
@@ -2976,18 +3160,19 @@ def build_docx(
                         date_rc = 200
                         unit_rc = round((dw - max_uw + 2.0) * 100) + 200
                     blocks.append(_p(_run(sign_units[0], fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=unit_rc, emit_char_units=False, keep_next=True))
-                    blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False))
+                    blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False, keep_next=has_ps))
             elif sign_units:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 for i_u, u in enumerate(sign_units):
                     uw = _signoff_width_chars(u)
                     u_rc = max(round(200 + (max_uw - uw) * 50), 0)
-                    blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1)))
+                    blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1 or has_ps)))
             elif sign_date:
-                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=200, emit_char_units=False))
+                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=200, emit_char_units=False, keep_next=has_ps))
         elif is_formal and seal_mode == "stamped":
             blocks.append(_blank_p(keep_next=True))
-            blocks.append(_blank_p(keep_next=True))
+            if not (profile == "letter" and parsed["attachments"]):
+                blocks.append(_blank_p(keep_next=True))
             if sign_units and sign_date:
                 dw = _signoff_width_chars(sign_date)
                 date_rc = 400
@@ -2995,21 +3180,18 @@ def build_docx(
                     uw = _signoff_width_chars(u)
                     unit_rc = max(round(date_rc + (dw - uw) * 50), 0)
                     blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=unit_rc, emit_char_units=False, keep_next=True))
-                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False))
+                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False, keep_next=has_ps))
             elif sign_units:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 for i_u, u in enumerate(sign_units):
                     uw = _signoff_width_chars(u)
                     u_rc = max(round(400 + (max_uw - uw) * 50), 0)
-                    blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1)))
+                    blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1 or has_ps)))
             elif sign_date:
-                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=400, emit_char_units=False))
+                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=400, emit_char_units=False, keep_next=has_ps))
         else:
-            has_approval_slots = bool(parsed.get("approval_lines") or parsed.get("approval_table_lines"))
             blocks.append(_blank_p(keep_next=True))
             blocks.append(_blank_p(keep_next=True))
-            if not has_approval_slots:
-                blocks.append(_blank_p(keep_next=True))
             if sign_units and sign_date:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 dw_raw = _signoff_width_chars(sign_date)
@@ -3025,18 +3207,17 @@ def build_docx(
                     u_rc = max(round(unit_rc + (max_uw - uw) * 50), 200)
                     blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=True))
                 render_date = (sign_date + "　　　　　") if (BLANK_SIGN_DATE_RE.match(sign_date) and len(sign_date.strip()) <= 4) else sign_date
-                blocks.append(_p(_run(render_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False))
+                blocks.append(_p(_run(render_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False, keep_next=has_ps))
             elif sign_units:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 for i_u, u in enumerate(sign_units):
                     uw = _signoff_width_chars(u)
                     u_rc = max(round(200 + (max_uw - uw) * 50), 0)
-                    blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1)))
+                    blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1 or has_ps)))
             elif sign_date:
-                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=200, emit_char_units=False))
+                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=200, emit_char_units=False, keep_next=has_ps))
 
     # Optional trailing contact / public-release postscript block directly below sign-off date (GB/T 9704 §7.3.6: no blank line)
-    postscript_lines = parsed.get("postscript") or []
     if postscript_lines:
         for ps_line in postscript_lines:
             blocks.append(_p(_run(ps_line, fonts.body, 32, ascii_font=fonts.ascii), first_line_chars=200))
@@ -3183,8 +3364,15 @@ def build_docx(
             blocks.append('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>')
             sect_pr = _make_sect_pr(cur_f_refs, orient="portrait", is_first_sect=False, v_align="bottom")
         else:
-            blocks.append(_blank_p())
+            # Bottom-docked colophon uses 0.05pt boundary anchors (never a full blank line) to prevent ghost trailing pages
+            boundary_p = (
+                '<w:p><w:pPr><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/><w:snapToGrid w:val="0"/>'
+                '<w:spacing w:before="0" w:after="0" w:line="1" w:lineRule="exact"/>'
+                '<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr></w:pPr></w:p>'
+            )
+            blocks.append(boundary_p)
             blocks.append(_colophon_table(cc=effective_cc, print_org=p_org, print_date=p_date, fonts=fonts, is_letter=is_letter_colophon))
+            blocks.append(boundary_p)
             sect_pr = _make_sect_pr(cur_f_refs, orient=cur_orient, is_first_sect=not first_section_closed)
     else:
         cur_f_refs = footer_refs_first if not first_section_closed else footer_refs_cont
@@ -3686,6 +3874,7 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
         has_red_elem = (
             f'w:val="{RED_HEX}"' in doc_xml
             or 'w:val="FF0000"' in doc_xml
+            or "GBT9704_RULE_SINGLE" in doc_xml
             or "GBT9704_RULE_PARTY_STAR" in doc_xml
         )
         checks.append(("digital-redhead-present", has_red_elem, "电子红头含红色要素"))
