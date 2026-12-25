@@ -13,6 +13,13 @@ import sys
 # Resolve the packaged sibling module even when the host enables safe-path mode.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from _cli_errors import (  # noqa: E402
+    MAX_JSON_INPUT_BYTES,
+    check_text_length,
+    decode_utf8_stdin_bytes,
+    format_cli_error,
+    read_limited_bytes,
+)
 from material_diff import occurrences, read_plain
 
 
@@ -108,6 +115,8 @@ def write_candidate(original: str, plan: dict, output: str) -> dict:
     if path.suffix.lower() not in {".txt", ".md"}:
         raise ValueError("输出仅支持新的 UTF-8 TXT/MD 文件")
     payload = expected.encode("utf-8")
+    if path.exists():
+        raise FileExistsError(f"输出文件已存在，已拒绝覆盖原稿: {path}")
     with path.open("xb") as stream:
         stream.write(payload)
     return {
@@ -137,7 +146,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.stdin:
             if args.original or args.plan or args.output is not None or args.candidate is not None:
                 raise ValueError("--stdin 模式不可与文件路径参数混用")
-            raw = json.loads(sys.stdin.read().lstrip("\ufeff"))
+            raw_stdin = decode_utf8_stdin_bytes(read_limited_bytes(None, max_bytes=MAX_JSON_INPUT_BYTES, label="<stdin>"), label="<stdin>")
+            raw = json.loads(raw_stdin)
             if not isinstance(raw, dict):
                 raise ValueError("--stdin 输入必须为 JSON 对象")
             allowed_keys = {"original", "edits", "source_sha256", "candidate"}
@@ -146,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
             original = raw.get("original")
             if not isinstance(original, str):
                 raise ValueError("--stdin 必须包含字符串字段 original")
+            check_text_length(original, label="<stdin:original>")
             plan = {"edits": raw.get("edits")}
             if "source_sha256" in raw:
                 plan["source_sha256"] = raw["source_sha256"]
@@ -153,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
                 candidate = raw["candidate"]
                 if not isinstance(candidate, str):
                     raise ValueError("--stdin 的 candidate 必须为字符串")
+                check_text_length(candidate, label="<stdin:candidate>")
                 report = check_scope(original, candidate, plan)
                 print(json.dumps(report, ensure_ascii=False, indent=2))
                 return 0 if report["matches"] else 1
@@ -163,27 +175,24 @@ def main(argv: list[str] | None = None) -> int:
         if not args.original or not args.plan or (args.output is None and args.candidate is None):
             raise ValueError("非 --stdin 模式必须提供 --original、--plan 以及 --output 或 --candidate")
         if args.plan == "-":
-            plan = json.loads(sys.stdin.read().lstrip("\ufeff"))
+            plan = json.loads(decode_utf8_stdin_bytes(read_limited_bytes(None, max_bytes=MAX_JSON_INPUT_BYTES, label="<plan-stdin>"), label="<plan-stdin>"))
         else:
-            plan = json.loads(Path(args.plan).read_bytes().decode("utf-8-sig"))
-        original = read_plain(args.original)
+            plan = json.loads(decode_utf8_stdin_bytes(read_limited_bytes(args.plan, max_bytes=MAX_JSON_INPUT_BYTES, label=args.plan), label=args.plan))
+        original = check_text_length(read_plain(args.original), label=args.original)
         if args.output == "-":
             sys.stdout.write(expected_text(original, plan))
             return 0
         if args.output is not None:
             report = write_candidate(original, plan, args.output)
         else:
-            report = check_scope(original, read_plain(args.candidate), plan)
+            report = check_scope(original, check_text_length(read_plain(args.candidate), label=args.candidate), plan)
     except BrokenPipeError:
         return 0
-    except KeyboardInterrupt:
-        print("ERROR: interrupted by user", file=sys.stderr)
+    except KeyboardInterrupt as exc:
+        print(format_cli_error(exc), file=sys.stderr)
         return 130
-    except (ValueError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-    except Exception as exc:
-        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001
+        print(format_cli_error(exc), file=sys.stderr)
         return 2
     try:
         print(json.dumps(report, ensure_ascii=False, indent=2))

@@ -26,6 +26,15 @@ from typing import Any
 import xml.etree.ElementTree as ET
 import zipfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cli_errors import (  # noqa: E402
+    MAX_JSON_INPUT_BYTES,
+    atomic_write_bytes,
+    decode_utf8_stdin_bytes,
+    format_cli_error,
+    read_limited_bytes,
+)
+
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
@@ -1790,8 +1799,7 @@ def patch_docx(
         if comments_to_write:
             ET.fromstring(zf.read("word/comments.xml"))
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_bytes(buf.getvalue())
+    atomic_write_bytes(output_path, buf.getvalue())
 
     return {
         "ok": len(missed) == 0,
@@ -1829,21 +1837,18 @@ def main(argv: list[str] | None = None) -> int:
         if not args.input or not args.output or not args.plan:
             raise ValueError("改稿模式必须同时提供 --input、--output 和 --plan（查看段落请用 --inspect <docx>）")
         if args.plan == "-":
-            raw = sys.stdin.read().lstrip("\ufeff")
+            raw = decode_utf8_stdin_bytes(read_limited_bytes(None, max_bytes=MAX_JSON_INPUT_BYTES, label="<plan-stdin>"), label="<plan-stdin>")
         else:
-            raw = Path(args.plan).read_bytes().decode("utf-8-sig")
+            raw = decode_utf8_stdin_bytes(read_limited_bytes(args.plan, max_bytes=MAX_JSON_INPUT_BYTES, label=args.plan), label=args.plan)
         plan = json.loads(raw)
         res = patch_docx(Path(args.input), Path(args.output), plan, overwrite=args.overwrite)
     except BrokenPipeError:
         return 0
-    except KeyboardInterrupt:
-        print("ERROR: interrupted by user", file=sys.stderr)
+    except KeyboardInterrupt as exc:
+        print(format_cli_error(exc), file=sys.stderr)
         return 130
-    except (ValueError, OSError, zipfile.BadZipFile, ET.ParseError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-    except Exception as exc:
-        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001
+        print(format_cli_error(exc), file=sys.stderr)
         return 2
     try:
         print(json.dumps(res, ensure_ascii=False, indent=2))

@@ -14,6 +14,13 @@ import sys
 # Resolve the packaged sibling module even when the host enables safe-path mode.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from _cli_errors import (  # noqa: E402
+    MAX_JSON_INPUT_BYTES,
+    check_text_length,
+    decode_utf8_stdin_bytes,
+    format_cli_error,
+    read_limited_bytes,
+)
 from prose_lint import InputReadError, read_docx
 
 
@@ -21,10 +28,10 @@ def read_plain(path: str) -> str:
     """Read TXT/MD (UTF-8 or GB18030 fallback), preserving whitespace and line endings."""
     if Path(path).suffix.lower() not in {".txt", ".md"}:
         raise ValueError(f"仅支持 TXT/MD: {path}")
-    raw = Path(path).read_bytes()
+    raw = read_limited_bytes(path, label=path)
     for enc in ("utf-8-sig", "utf-8", "gb18030"):
         try:
-            return raw.decode(enc)
+            return check_text_length(raw.decode(enc), label=path)
         except UnicodeDecodeError:
             continue
     raise ValueError(f"无法按 UTF-8 或 GB18030 解码文本文件: {path}")
@@ -639,7 +646,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.stdin:
             if args.source or args.draft or args.literal:
                 raise ValueError("--stdin 模式不可与 --source/--draft/--literal 混用")
-            payload = json.loads(sys.stdin.read().lstrip("\ufeff"))
+            raw_stdin = decode_utf8_stdin_bytes(read_limited_bytes(None, max_bytes=MAX_JSON_INPUT_BYTES, label="<stdin>"), label="<stdin>")
+            payload = json.loads(raw_stdin)
             if not isinstance(payload, dict):
                 raise ValueError("--stdin 输入必须为 JSON 对象")
             source_text = payload.get("source")
@@ -647,6 +655,8 @@ def main(argv: list[str] | None = None) -> int:
             literals = payload.get("literals")
             if not isinstance(source_text, str) or not isinstance(draft_text, str):
                 raise ValueError("--stdin JSON 必须包含字符串 source 和 draft")
+            check_text_length(source_text, label="<stdin:source>")
+            check_text_length(draft_text, label="<stdin:draft>")
             if args.audit:
                 report = audit_material(source_text, draft_text)
                 if isinstance(literals, list) and literals:
@@ -683,14 +693,11 @@ def main(argv: list[str] | None = None) -> int:
             source_label, draft_label = args.source, args.draft
     except BrokenPipeError:
         return 0
-    except KeyboardInterrupt:
-        print("ERROR: interrupted by user", file=sys.stderr)
+    except KeyboardInterrupt as exc:
+        print(format_cli_error(exc), file=sys.stderr)
         return 130
-    except (ValueError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-    except Exception as exc:
-        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001
+        print(format_cli_error(exc), file=sys.stderr)
         return 2
     try:
         print(json.dumps({"source": source_label, "draft": draft_label, **report}, ensure_ascii=False, indent=2))

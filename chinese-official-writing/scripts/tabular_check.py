@@ -18,6 +18,14 @@ from typing import Any
 import xml.etree.ElementTree as ET
 import zipfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cli_errors import (  # noqa: E402
+    check_text_length,
+    decode_utf8_stdin_bytes,
+    format_cli_error,
+    read_limited_bytes,
+)
+
 _XLSX_MAX_PART_BYTES = 20 * 1024 * 1024
 _XLSX_MAX_TOTAL_BYTES = 60 * 1024 * 1024
 _XLSX_MAX_COMPRESSION_RATIO = 100
@@ -1486,28 +1494,23 @@ def main(argv: list[str] | None = None) -> int:
         if not args.stdin and args.input is None and sys.stdin.isatty():
             raise ValueError("必须提供输入文件路径，或通过管道 / --stdin / '-' 传入表格文本")
         if args.stdin or args.input is None or args.input == "-":
-            if hasattr(sys.stdin, "buffer"):
-                raw_bytes = sys.stdin.buffer.read()
-                try:
-                    raw = raw_bytes.decode("utf-8-sig")
-                except UnicodeDecodeError as exc:
-                    raise ValueError("stdin 包含非法 UTF-8 字节序列，请转换编码后重试") from exc
-            else:
-                raw = sys.stdin.read().lstrip("\ufeff")
-                if any(0xD800 <= ord(ch) <= 0xDFFF for ch in raw):
-                    raise ValueError("stdin 包含非法 UTF-8 字节序列，请转换编码后重试")
+            raw = decode_utf8_stdin_bytes(read_limited_bytes(None, label="<stdin>"), label="<stdin>")
+            raw = check_text_length(raw, label="<stdin>")
             table = load_text_table(raw)
         else:
             p = Path(args.input)
-            if not p.is_file():
+            if not p.exists():
                 raise FileNotFoundError(f"输入文件不存在: {p}")
+            if p.is_dir():
+                raise IsADirectoryError(f"输入路径是目录而非文件: {p}")
             suf = p.suffix.lower()
             if suf == ".xlsx":
                 table = load_xlsx(p, sheet=args.sheet)
             elif suf in {".csv", ".tsv"}:
+                read_limited_bytes(p, label=str(p))
                 table = load_csv(p)
             else:
-                raw_b = p.read_bytes()
+                raw_b = read_limited_bytes(p, label=str(p))
                 raw_txt = None
                 for enc in ("utf-8-sig", "utf-8", "gb18030"):
                     try:
@@ -1517,7 +1520,7 @@ def main(argv: list[str] | None = None) -> int:
                         continue
                 if raw_txt is None:
                     raise ValueError(f"无法按 UTF-8/GB18030 解码文本表格: {p}")
-                table = load_text_table(raw_txt)
+                table = load_text_table(check_text_length(raw_txt, label=str(p)))
 
         if args.to_markdown:
             if not table.get("headers"):
@@ -1548,8 +1551,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except BrokenPipeError:
         return 0
+    except KeyboardInterrupt as exc:
+        print(format_cli_error(exc), file=sys.stderr)
+        return 130
     except Exception as exc:  # noqa: BLE001
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(format_cli_error(exc), file=sys.stderr)
         return 2
 
 

@@ -13,6 +13,13 @@ from pathlib import Path
 # Resolve the packaged sibling module even when the host enables safe-path mode.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from _cli_errors import (  # noqa: E402
+    MAX_JSON_INPUT_BYTES,
+    check_text_length,
+    decode_utf8_stdin_bytes,
+    format_cli_error,
+    read_limited_bytes,
+)
 from material_diff import audit_material
 from prose_lint import (
     InputReadError,
@@ -390,11 +397,11 @@ def main(argv: list[str] | None = None) -> int:
         return _run_cli(args, parser)
     except BrokenPipeError:
         return 0
-    except KeyboardInterrupt:
-        print("ERROR: interrupted by user", file=sys.stderr)
+    except KeyboardInterrupt as exc:
+        print(format_cli_error(exc), file=sys.stderr)
         return 130
-    except Exception as exc:
-        print(printable(f"ERROR: {type(exc).__name__}: {exc}"), file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001
+        print(printable(format_cli_error(exc)), file=sys.stderr)
         return 2
 
 
@@ -403,21 +410,17 @@ def _run_cli(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         if args.files and args.files != ["-"]:
             parser.error("--bundle-stdin cannot be combined with positional file arguments")
         try:
-            if hasattr(sys.stdin, "buffer"):
-                try:
-                    raw = sys.stdin.buffer.read().decode("utf-8-sig")
-                except UnicodeDecodeError as exc:
-                    raise ValueError("标准输入包含非法 UTF-8 字节序列，请转换编码后重试") from exc
-            else:
-                raw = sys.stdin.read().lstrip("\ufeff")
-                if any(0xD800 <= ord(ch) <= 0xDFFF for ch in raw):
-                    raise ValueError("标准输入包含非法 UTF-8 字节序列，请转换编码后重试")
+            raw = decode_utf8_stdin_bytes(read_limited_bytes(None, max_bytes=MAX_JSON_INPUT_BYTES, label="<bundle-stdin>"), label="<bundle-stdin>")
             payload = json.loads(raw)
+            if isinstance(payload, dict) and isinstance(payload.get("draft"), str):
+                check_text_length(payload["draft"], label="<bundle-stdin:draft>")
+            if isinstance(payload, dict) and isinstance(payload.get("source"), str):
+                check_text_length(payload["source"], label="<bundle-stdin:source>")
             report = run_bundle_audit(payload, args)
         except BrokenPipeError:
             return 0
-        except (ValueError, OSError) as exc:
-            print(printable(f"ERROR: {exc}"), file=sys.stderr)
+        except Exception as exc:  # noqa: BLE001
+            print(printable(format_cli_error(exc)), file=sys.stderr)
             return 2
         print(printable(json.dumps(report, ensure_ascii=False, indent=2)))
         if report.get("trial_notice") and not report["trial_notice"]["ok"]:
@@ -446,7 +449,7 @@ def _run_cli(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 docx_skip_hidden=not args.include_hidden,
             )
         except InputReadError as exc:
-            print(printable(f"ERROR: {exc}"), file=sys.stderr)
+            print(printable(format_cli_error(exc)), file=sys.stderr)
             had_error = True
             continue
         report = measure_draft(
@@ -488,7 +491,7 @@ def _run_cli(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 )
                 report["facts_verified"] = False
             except InputReadError as exc:
-                print(printable(f"ERROR: {exc}"), file=sys.stderr)
+                print(printable(format_cli_error(exc)), file=sys.stderr)
                 had_error = True
         reports.append(report)
     if args.json or args.scan or args.trial:

@@ -7,7 +7,7 @@ metadata:
 
 # 中文公文写作
 
-处理办公材料、公文与新闻稿起草、改写、审校与 Word 排版。寒暄或写法问答直答；查能力读 `README.md`。
+处理办公材料、公文与新闻稿起草、改写、审校与 Word 排版。寒暄或写法问答直答；查能力读 `README.md`，常见问题与故障速查读 `references/faq.md`。
 
 ## 1. 先按任务分流
 
@@ -22,7 +22,7 @@ metadata:
   - 直写对象动作条件时限渠道；限字用 `python3 -B -X utf8 "<Skill目录>/scripts/draft_length.py" --max-chars <上限> -`。
 - **完整写稿 / 改写 / 润色 / 统稿**：
   - 读 `references/writing-rules.md` + 主文种页（复合件合读）+ 命中专项页（出 Word 加读 `references/format-gbt9704.md`）。
-  - **仅润色或压缩片段只读 `references/writing-rules.md`**（规章/评论/算力补对应页），不读无关页或源码。
+  - **仅润色或压缩片段只读 `references/writing-rules.md`**（规章/评论/算力补对应页），不读无关页或脚本代码。
 
 ## 2. 完整路径：定前提，再两步选页
 
@@ -43,7 +43,7 @@ metadata:
 | 情况说明（调研/起草/政策解读）、建议与建议信、投诉反映、调查核实与诉求答复 | `references/genre-explanation-feedback.md` |
 | 活动/实施/建设方案、整改方案、制度/规定/办法/细则/操作规程、应急预案 | `references/genre-plan-rules.md` |
 | 议题单、会议纪要、抄告单、会议记录、会务筹备与参会手册、调研提纲/报告、可研、评审意见 | `references/genre-meetings-research.md` |
-| 讲话（年终讲话、新年贺词、年会致辞、获奖感言）、表态/交流发言、演讲、党课、主持词、讲解 | `references/genre-speech-hosting.md` |
+| 讲话（年终讲话、新年贺词、年会致辞、获奖感言）、表态/交流发言、演讲、专题授课、主持词、讲解 | `references/genre-speech-hosting.md` |
 | 新闻消息、动态简报、年度大事记与回眸、编者按、新闻评论、宣传手册 | `references/genre-news-commentary.md` |
 | 干部任免、评优推荐与事迹、鉴定考察、证明介绍信、委托/承诺/责任书、交接、对照检查与谈心谈话 | `references/genre-personnel-certificates.md` |
 | 独立技术需求书、软件/接口需求说明 | `references/domain-tech-procurement.md` |
@@ -76,4 +76,4 @@ metadata:
   - 标题独行无句号空一行，正文落款顶格，**独立成行各级标题末不加句号**（同段紧接加句号），`一、`/`（一）`/`1.` 统一；附件落款前各空一行，**多附件连排、落款日期紧排**。
 - **清洁来料与使用边界**：
   - 网页稿去栏目责编与打印信息；“关于印发……”壳与正文分开；正文“附件：”转规范题名（去后缀留年份），链接留原名。
-  - 敏感信息按公开范围脱敏，涉密或禁留草稿走内存/`--stdin`，不建 `/tmp`。**使用边界**：仅作拟稿参考，发文单位与审批状态以提供材料为准，盖章和正式发文由单位线下完成。
+  - 敏感信息按公开范围脱敏，涉密或禁留草稿走内存标准输入，不落盘留临时草稿。**使用边界**：仅作拟稿参考，发文单位与审批状态以提供材料为准，盖章和正式发文由单位线下完成。

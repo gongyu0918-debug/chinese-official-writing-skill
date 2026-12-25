@@ -28,6 +28,13 @@ import zlib
 # Resolve sibling prose_lint for post-build verification
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import math
+from _cli_errors import (  # noqa: E402
+    check_text_length,
+    decode_utf8_stdin_bytes,
+    format_cli_error,
+    read_limited_bytes,
+    replace_with_retry,
+)
 from prose_lint import external_note_heading, read_docx, scan  # noqa: E402
 
 PROFILES = ("ordinary", "formal-preprinted", "formal-digital", "letter", "minutes")
@@ -3628,7 +3635,7 @@ def build_docx(
         if not final_ok and had_existing_output:
             warnings.append("成稿自检未通过，已保护既有正式文件未被覆盖")
         else:
-            os.replace(tmp_path, output_path)
+            replace_with_retry(tmp_path, output_path)
     finally:
         if tmp_path.exists():
             try:
@@ -4227,7 +4234,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--table-style", choices=TABLE_STYLES, default=None, help="数据表格样式：grid（公文全网格，默认）或 three-line（三线表，适合调研/可研报告）。")
     parser.add_argument("--font-preset", choices=FONT_PRESETS, default=None, help="字体预设：standard（GB/T 9704 正体，默认）或 macos（苹果预装字体回退：Songti SC / STFangsong / Heiti SC / Kaiti SC）。")
     parser.add_argument("--caption-font", choices=CAPTION_FONTS, default=None, help="图表说明字体：auto（默认，图注4号仿宋不加粗、表题4号黑体不加粗）/ fangsong（图表均4号仿宋不加粗）/ heiti / kaiti。")
-    parser.add_argument("--party-star", action="store_true", default=None, help="formal-digital 红头分隔线采用 GB/T 9704 §7.2.7 党委五角星红线。")
+    parser.add_argument("--party-star", action="store_true", default=None, help="formal-digital 红头分隔线采用 GB/T 9704 §7.2.7 居中五角星红线。")
     parser.add_argument("--no-red-lines", action="store_true", default=None, help="letter 信函式省去上下 170mm 双红线（素函）。")
     parser.add_argument("--letterhead-reserve-mm", type=float, default=None, help="formal-preprinted 首面预留红头高度（毫米，默认 72）。")
     parser.add_argument("--colophon-separate-page", action="store_true", default=None, help="将版记独立分节排于末页且不编页码（符合 GB/T 9704 §7.4）。")
@@ -4250,17 +4257,9 @@ def main(argv: list[str] | None = None) -> int:
             if in_p.resolve() == out_path.resolve() or (in_p.exists() and out_path.exists() and os.path.samefile(in_p, out_path)):
                 raise ValueError("禁止原地覆盖输入文件，请将 --output 指向新的 .docx 路径")
         if args.input == "-":
-            if hasattr(sys.stdin, "buffer"):
-                try:
-                    raw = sys.stdin.buffer.read().decode("utf-8-sig")
-                except UnicodeDecodeError as exc:
-                    raise ValueError("标准输入包含非法 UTF-8 字节序列，请转换编码后重试") from exc
-            else:
-                raw = sys.stdin.read().lstrip("\ufeff")
-                if any(0xD800 <= ord(ch) <= 0xDFFF for ch in raw):
-                    raise ValueError("标准输入包含非法 UTF-8 字节序列，请转换编码后重试")
+            raw = decode_utf8_stdin_bytes(read_limited_bytes(None, label="<stdin>"), label="<stdin>")
         else:
-            raw_bytes = Path(args.input).read_bytes()
+            raw_bytes = read_limited_bytes(args.input, label=args.input)
             raw = None
             for enc in ("utf-8-sig", "utf-8", "gb18030"):
                 try:
@@ -4270,6 +4269,7 @@ def main(argv: list[str] | None = None) -> int:
                     continue
             if raw is None:
                 raise ValueError(f"无法按 UTF-8 或 GB18030 解码输入文件: {args.input}")
+        raw = check_text_length(raw, label=args.input)
         result = build_docx(
             raw,
             out_path,
@@ -4296,14 +4296,11 @@ def main(argv: list[str] | None = None) -> int:
         )
     except BrokenPipeError:
         return 0
-    except KeyboardInterrupt:
-        print("ERROR: interrupted by user", file=sys.stderr)
+    except KeyboardInterrupt as exc:
+        print(format_cli_error(exc), file=sys.stderr)
         return 130
-    except (ValueError, OSError, zipfile.BadZipFile, ET.ParseError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-    except Exception as exc:
-        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001
+        print(format_cli_error(exc), file=sys.stderr)
         return 2
     try:
         print(json.dumps(result, ensure_ascii=False, indent=2))

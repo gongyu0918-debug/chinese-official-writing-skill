@@ -1,6 +1,6 @@
 # 脚本工具使用指南（计数、扫描、定位与精确替换）
 
-供实测篇幅、扫描、定位或精确替换（DOCX 见 `references/format-gbt9704.md`，报表见 `references/table-and-data.md` `scripts/tabular_check.py`）。均为 Python 3.9+ 标准库，按 `SKILL.md` 目录定位并加 `-B`。脚本输出仅供内部核对不入回复；受限时人工核对，不宣称实测达标。
+供实测篇幅、扫描、定位或精确替换（DOCX 见 `references/format-gbt9704.md`，报表见 `references/table-and-data.md` `scripts/tabular_check.py`）。均为 Python 3.9+ 标准库，按 `SKILL.md` 目录定位并加 `-B`。脚本输出仅供内部核对不入回复；异常统一映射中文错误码与建议（`scripts/_cli_errors.py`，退出码 `0` 正常、`1` 待修、`2` 输入错误，超 10 MB 限体积防卡死，写入自动重试），受限时人工核对降级交付。
 
 ---
 
@@ -17,7 +17,7 @@ python3 -B -X utf8 "<Skill目录>/scripts/draft_length.py" --bundle-stdin
 
 ## 二、机械风险、冷审排雷与脱敏扫描（`scripts/prose_lint.py`）
 
-用于审稿及**整改/实施/总结稿冷审、对外脱敏与长条文核验**，自动排查 AI 旁白、空帽外壳、跨节复述、格式错词，以及**小标题写成句中叙事、空洞口号措施、措施缺执行主体（未落人）、无头“报菜名”均匀列项、隐性权责陷阱、研发口语/错位隐喻、杂糅与双重否定反转、高频动宾错配、自查自验/过时处分旧称、政府办发文缺授权及年底时点混用**：
+用于审稿及整改/实施/总结稿冷审、对外脱敏与长条文核验，自动排查 AI 旁白、空帽、跨节复述、格式错词、小标题写成句中叙事、空洞口号、措施未落人、无头“报菜名”、隐性权责、研发口语、语病反转、动宾错配、自查自验、过时处分旧称、政府办缺授权及年底时点混用：
 ```text
 python3 -B -X utf8 "<Skill目录>/scripts/prose_lint.py" --delivery-mode draft-body --format --structure -
 ```

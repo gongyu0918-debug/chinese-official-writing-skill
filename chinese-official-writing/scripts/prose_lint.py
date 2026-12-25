@@ -23,6 +23,9 @@ from pathlib import Path
 from typing import Iterable
 from xml.etree import ElementTree
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cli_errors import format_cli_error  # noqa: E402
+
 
 @dataclass
 class Finding:
@@ -1595,7 +1598,7 @@ def fence_marker_transition(current_marker: str | None, line: str) -> tuple[bool
 
 
 def body_lines(lines: list[str]) -> list[str]:
-    """返回文末明确文后提示区之前的正文行；仅允许在文末尾部（剩余非空行 ≤ 7 且其后无正文大节/条文/结语/落款日期）截断，杜绝正文前部夹带绕过检查。"""
+    """返回文末明确文后提示区之前的正文行；仅允许在文末尾部（剩余非空行 ≤ 7 且其后无正文大节/条文/结语/落款日期）截断，避免正文前部夹带导致漏检。"""
     result: list[str] = []
     fence_marker: str | None = None
     seen_nonempty = 0
@@ -1734,7 +1737,7 @@ def paragraph_blocks(lines: list[str]) -> list[tuple[int, str, int]]:
 
 
 def _normalized_tier_thresholds(text: str) -> set[str]:
-    """统一中/阿数字后再提取分级阈值，避免“十人以上”与“10人以上”绕过复核。"""
+    """统一中/阿数字后再提取分级阈值，避免“十人以上”与“10人以上”漏过复核。"""
 
     out: set[str] = set()
     for num_str, unit in TIER_THRESHOLD_RE.findall(text):
@@ -6613,7 +6616,7 @@ def scan_input_files(
                     )
                 )
             except InputReadError as exc:
-                print(printable(f"ERROR: {exc}"), file=sys.stderr)
+                print(printable(format_cli_error(exc)), file=sys.stderr)
                 had_read_error = True
     return unique_findings(all_findings), had_read_error
 
@@ -6677,11 +6680,11 @@ def main(argv: list[str] | None = None) -> int:
         return determine_exit_code(all_findings, had_read_error, args.strict, args.fail_on)
     except BrokenPipeError:
         return EXIT_SUCCESS
-    except KeyboardInterrupt:
-        print("ERROR: interrupted by user", file=sys.stderr)
+    except KeyboardInterrupt as exc:
+        print(printable(format_cli_error(exc)), file=sys.stderr)
         return 130
-    except Exception as exc:
-        print(printable(f"ERROR: {type(exc).__name__}: {exc}"), file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001
+        print(printable(format_cli_error(exc)), file=sys.stderr)
         return EXIT_INPUT_ERROR
 
 
