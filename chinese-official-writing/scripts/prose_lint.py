@@ -5768,7 +5768,29 @@ _QINGSHI_IMPLICIT_AUTH_RE = re.compile(
 _PEER_HAN_IMPLICIT_AUTH_RE = re.compile(
     r"务必于[^。！？；;\n]{1,18}前(?:完成|落实|报送)|将(?:依法)?予以通报批评|严肃追责问责"
 )
-_ENG_SLANG_METAPHOR_RE = re.compile(r"(?:回归复测|兜底整改|原子级|彻底堵死|堵死漏洞|打补丁)")
+_ENG_SLANG_METAPHOR_RE = re.compile(r"(?:回归复测|兜底整改|原子级|彻底堵死|堵死漏洞|打补丁|排查定位为)")
+_ORG_YUNYING_BRANCH_RE = re.compile(r"(运营|营运)([一二三四五六七八九十0-9]{1,2}分公司|分公司|调度中心|管理部)")
+_CONCRETE_DELIVERABLE_RE = re.compile(
+    r"(?:清单|台账|系统|平台|接口|设备|改造|更换|清淤|抽检|抽查|复核|复验|验收|演练|手册|留样|探头|"
+    r"泊位|线路|流水线|审核|拦截|告警|排查|整改|维修|抢修|施工|采购|审批|核准|备案|公示|听证|评估|"
+    r"试点|补贴|补助|奖补|拨付|退款|追缴|销号|约谈|立案|查处|通报|培训|考核|考试|实训|签约|挂牌|"
+    r"建档|留痕|值守|巡检|监测|预警|方案|机制建立|前完成|月底|月中旬|日前|工作日)"
+)
+_CLICHE_HEADING_ATOM = (
+    r"(?:提高(?:政治)?站位|提高思想认识|统一思想认识|强化组织领导|加强组织领导|周密安排部署|周密部署|"
+    r"压实(?:工作|主体)?责任|强化(?:担当作为|责任担当|保障措施|宣传引导|统筹协调|督促检查)|"
+    r"突出重点|精准施策|多措并举|综合施策|狠抓(?:工作)?落实|营造良好氛围)"
+)
+_CLICHE_HEADING_RE = re.compile(
+    rf"^(?:[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）){_CLICHE_HEADING_ATOM}"
+    rf"(?:[，,、与和及]{_CLICHE_HEADING_ATOM}){{1,2}}$"
+)
+_CHRONO_EXEMPT_TITLE_RE = re.compile(
+    r"(?:大事记|回眸|日程|议程|排期|值班|突发|续报|初报|终报|经过|纪实|投诉|反映|来信|记录|纪要|"
+    r"公告|公示|通告|决定|命令|办法|规定|细则|条例|规则|规程|预案)"
+)
+_SENTENCE_OPEN_DATE_RE = re.compile(r"(?:^|[。；;！：:])\s*(?:\d{4}年)?(\d{1,2}月\d{1,2}日)")
+_PARA_OPEN_DATE_RE = re.compile(r"^(?:\d{4}年)?(\d{1,2}月\d{1,2}日)[，,、：:\s]")
 _ZA_ROU_BINGJU_RE = re.compile(r"在[\u4e00-\u9fff]{2,14}(?:不深入|不到位|不够|缺失|薄弱)等问题")
 _DOUBLE_NEG_FLIP_RE = re.compile(
     r"(?:(?:防止|避免|杜绝|严防)[^。！？；;\n]{1,16}不再(?:发生|出现|反弹|重演|复发)|减少[\u4e00-\u9fff]{0,4}无事不扰)"
@@ -5913,6 +5935,29 @@ def cold_audit_precision_findings(path_label: str, source: ScanSource) -> list[F
                 excerpt="年底前成文稿件同时混用“截至目前/12月×日”与“全年完成/累计”统计时点，请统一截算时点或在未满年处加“预计”。",
             )
         )
+
+    # 同文“运营/营运+同后缀机构名”前后打架检测
+    yunying_seen: dict[str, dict[str, int]] = {}
+    for idx, raw in enumerate(lines, start=1):
+        q_spans = source.quoted_spans[idx - 1] if idx - 1 < len(source.quoted_spans) else []
+        for m_oy in _ORG_YUNYING_BRANCH_RE.finditer(raw):
+            if inside_spans(q_spans, m_oy.start(), m_oy.end()):
+                continue
+            prefix, suffix = m_oy.group(1), m_oy.group(2)
+            bucket = yunying_seen.setdefault(suffix, {})
+            bucket.setdefault(prefix, idx)
+    for suffix, bucket in yunying_seen.items():
+        if "运营" in bucket and "营运" in bucket:
+            findings.append(
+                Finding(
+                    path=path_label,
+                    line=max(bucket["运营"], bucket["营运"]),
+                    severity="medium",
+                    label="org-name-inconsistency",
+                    match=f"运营{suffix} / 营运{suffix}",
+                    excerpt=f"同文对同一机构先后混用“运营{suffix}”与“营运{suffix}”，请按正式注册或内部全称全篇统一。",
+                )
+            )
 
     return findings
 
@@ -6107,20 +6152,46 @@ def actionability_and_subheading_findings(path_label: str, source: ScanSource) -
                         )
                     )
 
-        # 2. 空洞口号措施段
+        # 2. 空洞口号措施段（兼查“见事不见人”与“见人不见具体事”）
         if in_measure_sec or re.match(r"^(?:下一步|下步|今后)", s):
             slogan_hits = sum(1 for pat in _HOLLOW_SLOGAN_PATTERNS if pat.search(s))
-            if slogan_hits >= 2 and not _MEASURE_ACTOR_RE.search(s) and not re.search(r"\d", s):
-                findings.append(
-                    Finding(
-                        path=path_label,
-                        line=idx,
-                        severity="medium",
-                        label="hollow-slogan-measure",
-                        match=s[:48],
-                        excerpt="措施段堆叠泛化口号且缺少具体责任岗位与可核验动作，请拆落至牵头人、责任岗位、具体做法与验收销号方式。",
+            if slogan_hits >= 2 and not re.search(r"\d", s):
+                has_actor = bool(_MEASURE_ACTOR_RE.search(s))
+                if not has_actor:
+                    findings.append(
+                        Finding(
+                            path=path_label,
+                            line=idx,
+                            severity="medium",
+                            label="hollow-slogan-measure",
+                            match=s[:48],
+                            excerpt="措施段堆叠泛化口号且缺少具体责任岗位与可核验动作，请拆落至牵头人、责任岗位、具体做法与验收销号方式。",
+                        )
                     )
+                elif not _CONCRETE_DELIVERABLE_RE.search(s) and (slogan_hits >= 3 or len(s) <= 95):
+                    findings.append(
+                        Finding(
+                            path=path_label,
+                            line=idx,
+                            severity="medium",
+                            label="hollow-slogan-measure",
+                            match=s[:48],
+                            excerpt="该措施段虽写明责任主体但堆叠泛化口号、缺少具体办理事项与验收标准（见人不见具体事），请写实具体动作、节点与复核销号方式。",
+                        )
+                    )
+
+        # 2b. 万能虚帽空标题（不含任何业务实词的套话并列标题）
+        if not is_statutory and _CLICHE_HEADING_RE.match(s):
+            findings.append(
+                Finding(
+                    path=path_label,
+                    line=idx,
+                    severity="medium",
+                    label="cliche-section-heading",
+                    match=s[:48],
+                    excerpt="该小标题为不含业务实词的万能套话帽，请改为带具体事项的业务化标题，并保持同级标题维度一致。",
                 )
+            )
 
         # 3. 隐性权责陷阱
         for pat, msg in _IMPLICIT_AUTHORITY_PATTERNS:
@@ -6173,6 +6244,49 @@ def actionability_and_subheading_findings(path_label: str, source: ScanSource) -
                 )
 
     _flush_section()
+
+    # 4. 小段落机械按日期记流水账检测（豁免大事记/日程/突发续报/规章条文等文种）
+    if not is_statutory and not _CHRONO_EXEMPT_TITLE_RE.search(first_nonempty):
+        consec_date_paras: list[tuple[int, str]] = []
+        reported_consec = False
+        for idx, raw in enumerate(lines, start=1):
+            s = raw.strip()
+            if not s or s.startswith("|") or s.startswith("附件") or re.match(r"^\d{4}年\d{1,2}月\d{1,2}日$", s):
+                consec_date_paras = []
+                continue
+            if len(s) >= 45 and not re.match(r"^(?:[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）|\d+\.)", s):
+                open_dates = list(dict.fromkeys(_SENTENCE_OPEN_DATE_RE.findall(s)))
+                if len(open_dates) >= 3:
+                    findings.append(
+                        Finding(
+                            path=path_label,
+                            line=idx,
+                            severity="medium",
+                            label="chronological-log-dump",
+                            match="、".join(open_dates[:3]) + "流水账",
+                            excerpt="该段落连续按多个日期平铺零散过程（疑似记流水账）；请按业务主题与主次轻重归并提炼结果，删去无关紧要的内部过程日期。",
+                        )
+                    )
+            m_po = _PARA_OPEN_DATE_RE.match(s)
+            if m_po and len(s) <= 110:
+                consec_date_paras.append((idx, m_po.group(1)))
+                if len(consec_date_paras) >= 3 and not reported_consec:
+                    uniq_d = list(dict.fromkeys(d for _, d in consec_date_paras))
+                    if len(uniq_d) >= 3:
+                        findings.append(
+                            Finding(
+                                path=path_label,
+                                line=consec_date_paras[0][0],
+                                severity="medium",
+                                label="chronological-log-dump",
+                                match="、".join(uniq_d[:3]) + "分段流水账",
+                                excerpt="连续多段以日期开头平铺零散工作记录（疑似记流水账）；建议按业务主题归类合并并突出办理结果与卡点。",
+                            )
+                        )
+                        reported_consec = True
+            else:
+                consec_date_paras = []
+
     return findings
 
 
