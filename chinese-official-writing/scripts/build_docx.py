@@ -526,11 +526,12 @@ def _render_rule_drawing_p(
     cx = round(w_mm * EMU_PER_MM)
     cy = round(h_mm * EMU_PER_MM)
     drawing = _inline_pic_run(rid, doc_id, name, f"{name}.png", cx, cy)
+    exact_lh = max(40, round(h_mm * 1440.0 / 25.4) + 20)
     return _p(
         drawing,
         jc="center",
-        line_twips=240,
-        line_rule="auto",
+        line_twips=exact_lh,
+        line_rule="exact",
         before=before,
         after=after,
         left_twips=-bleed_twips if bleed_twips else None,
@@ -551,16 +552,34 @@ def _build_letter_first_footer_rels_xml() -> str:
 
 
 def _build_letter_first_footer_xml(*, red_lines: bool = True) -> str:
-    """GB/T 9704 §10.1 letter page-1 footer: no page number, optional 170mm red thin-thick bottom rule."""
+    """GB/T 9704 §10.1 letter page-1 footer: no page number, optional 170mm red thin-thick rule pinned 20mm above bottom paper edge."""
     if red_lines:
-        body = _render_rule_drawing_p(
-            "rIdFooterRule",
-            904,
-            "GBT9704_RULE_LETTER_BOT",
-            170.0,
-            2.0,
-            bleed_twips=LETTER_BLEED_TWIPS,
+        cx = round(170.0 * EMU_PER_MM)
+        cy = round(2.0 * EMU_PER_MM)
+        pos_x = round(21.0 * EMU_PER_MM)    # centered on 156mm text box [28mm..184mm] with 7mm bleed each side
+        pos_y = round(275.0 * EMU_PER_MM)   # 275mm top + 2mm height = 277mm bottom = exact 20.0mm from A4 297mm bottom edge
+        anchored = (
+            "<w:r><w:drawing>"
+            '<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" '
+            'relativeHeight="251658240" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1">'
+            '<wp:simplePos x="0" y="0"/>'
+            f'<wp:positionH relativeFrom="page"><wp:posOffset>{pos_x}</wp:posOffset></wp:positionH>'
+            f'<wp:positionV relativeFrom="page"><wp:posOffset>{pos_y}</wp:posOffset></wp:positionV>'
+            f'<wp:extent cx="{cx}" cy="{cy}"/>'
+            '<wp:effectExtent l="0" t="0" r="0" b="0"/>'
+            "<wp:wrapNone/>"
+            '<wp:docPr id="904" name="GBT9704_RULE_LETTER_BOT"/>'
+            '<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>'
+            '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+            '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+            '<pic:nvPicPr><pic:cNvPr id="904" name="GBT9704_RULE_LETTER_BOT.png"/><pic:cNvPicPr/></pic:nvPicPr>'
+            '<pic:blipFill><a:blip r:embed="rIdFooterRule"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+            f'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+            "</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"
         )
+        body = _p(anchored, jc="center", line_twips=40, line_rule="exact", p_mark_sz=2)
     else:
         body = _p("", jc="left", line_twips=200)
     return (
@@ -1716,7 +1735,8 @@ def _render_markdown_table(
             eff_w = max(3.5, min(max_w, 7.0) + (max(0.0, max_w - 7.0) ** 0.88))
         else:
             max_w = max(hdr_w, max_data_w)
-            floor_c = min(max(max_data_w, min(hdr_w, 4.5)), 4.6)
+            cap_text = 7.8 if (ncols <= 5 and max_data_w <= 8.2) else 4.6
+            floor_c = min(max(max_data_w + (0.3 if cap_text > 4.6 else 0.0), min(hdr_w, 4.5)), cap_text)
             # Protect short headers (<=4.5 ems) from single-char orphan wraps
             if 0.0 < hdr_w <= 4.5 and ncols <= 7:
                 floor_c = max(floor_c, hdr_w + 0.25)
@@ -2096,13 +2116,23 @@ def _render_inline_heading_or_body(
     )
 
 
-def _orphan_condense_spacing_twips(text: str, *, first_line_chars: float = 2.0) -> int:
-    """微幅字符紧缩（≤1.3pt），将正文中仅溢出末行 1–2 字的孤字（如“天。”“系。”）拉回上一行。"""
+def _orphan_condense_spacing_twips(
+    text: str,
+    *,
+    first_line_chars: float = 2.0,
+    line_width_mm: float = 156.0,
+) -> int:
+    """微幅字符紧缩（≤1.1pt），将正文中仅溢出末行 1–2 字的孤字（如“站：”“持！”“下：”“排。”“要”）拉回上一行。"""
     s = text.strip()
     if len(s) < 16 or len(s) > 260 or "\n" in s:
         return 0
     vis = 0.0
-    for ch in s:
+    prev_is_ascii_alnum = False
+    for idx_ch, ch in enumerate(s):
+        is_ascii_alnum = ord(ch) < 128 and ch.isalnum()
+        is_cjk = "\u4e00" <= ch <= "\u9fff"
+        if idx_ch > 0 and ((prev_is_ascii_alnum and is_cjk) or (not prev_is_ascii_alnum and ord(s[idx_ch - 1]) >= 128 and is_ascii_alnum)):
+            vis += 0.16  # LibreOffice / Word subtle CJK-ASCII transition breathing width
         if ord(ch) < 128:
             if ch in " .,:;!'|":
                 vis += 0.30
@@ -2113,25 +2143,27 @@ def _orphan_condense_spacing_twips(text: str, *, first_line_chars: float = 2.0) 
             else:
                 vis += 0.52
         elif ch in "，。；：！？、（）《》“”‘’":
-            vis += 0.82
+            vis += 0.85
         else:
             vis += 1.0
+        prev_is_ascii_alnum = is_ascii_alnum
     eff_u = first_line_chars + vis
-    body_w_pt = 156.0 * 72.0 / 25.4
-    font_pt = 16.0
+    body_w_pt = line_width_mm * 72.0 / 25.4
+    base_font_pt = 15.75  # 16pt FangSong with default -5 twips (-0.25pt)
     best = 0
-    for scale in (1.045, 1.0):
-        cap = body_w_pt / (font_pt * scale)
+    for scale in (1.02, 1.0):
+        cap = body_w_pt / (base_font_pt * scale)
         if eff_u <= cap - 0.15:
             continue
         n_lines = math.ceil(eff_u / cap)
         if n_lines < 2 or n_lines > 8:
             continue
         overflow_u = eff_u - (n_lines - 1) * cap
-        if 0.0 < overflow_u <= 2.45:
-            need_pt = (overflow_u + 0.55) * font_pt * scale
-            cand = -math.ceil((need_pt / max(1, len(s) - 1)) * 20.0)
-            if -26 <= cand < 0 and (best == 0 or cand < best):
+        if 0.0 < overflow_u <= 2.35:
+            need_pt = (overflow_u + 0.50) * base_font_pt * scale
+            extra_tw = math.ceil((need_pt / max(1, len(s) - 1)) * 20.0)
+            cand = -(5 + extra_tw)
+            if -22 <= cand < -5 and (best == 0 or cand < best):
                 best = cand
     return best
 
@@ -2583,8 +2615,8 @@ def build_docx(
             blocks.append(_blank_p())
             blocks.append(_blank_p())
         else:
-            # 单机关标准电子红头（GB/T 9704—2012 §7.2.4–§7.2.7 精准几何：上落35mm、标志下空二行、字号下4mm居中156mm红线、线下空二行）
-            blocks.append(_vspacer_p(mm_to_twips(35.0)))
+            # 单机关标准电子红头（GB/T 9704—2012 §7.2.4–§7.2.7 精准实渲落位：红墨上缘距版心上缘35mm、标志下空二行、字号下4mm居中156mm红线、线下空二行）
+            blocks.append(_vspacer_p(mm_to_twips(30.5)))
             banner_text = (org_primary or parsed.get("inline_org") or parsed["sign_unit"] or "").strip()
             if not org_primary and not parsed.get("inline_org") and parsed["sign_unit"]:
                 warnings.append("formal-digital 版式未显式传 --org，已临时借用落款单位作版头；正式红头通常须以“……文件”结尾，请显式传入 --org")
@@ -2611,17 +2643,17 @@ def build_docx(
                 )
             has_doc_meta = bool(effective_doc_no or effective_signer)
             if effective_doc_no and effective_signer:
-                blocks.append(_vspacer_p(LINE_2))
+                blocks.append(_vspacer_p(960))
                 blocks.append(_doc_no_signer_table(effective_doc_no, effective_signer, red_rule=False, fonts=fonts))
             elif effective_doc_no:
-                blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", before=LINE_2, after=0))
+                blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", before=960, after=0))
             elif effective_signer:
                 blocks.append(
                     _p(
                         _run("签发人：", fonts.body, 32, ascii_font=fonts.ascii) + _run(effective_signer, fonts.h2, 32, ascii_font=fonts.ascii),
                         jc="right",
                         right_chars=100,
-                        before=LINE_2,
+                        before=960,
                         after=0,
                         emit_char_units=False,
                     )
@@ -2641,13 +2673,15 @@ def build_docx(
                 )
                 rule_before = RED_4MM_GAP if has_doc_meta else LINE_1
                 blocks.append(_render_rule_drawing_p("rIdRuleSingle", 901, "GBT9704_RULE_SINGLE", 156.0, 0.53, before=rule_before, after=0))
-                title_before = LINE_2
+                title_before = 1000
     elif profile == "letter":
-        # GB/T 9704 §10.1 信函式：上边距30mm，标志下4mm印170mm上粗下细红双线，发文字号顶格居版心右边缘排于第一条红双线下，首页底双线无页码
+        # GB/T 9704 §10.1 信函式：上边距30mm，清秀小红标宋标志下4mm印170mm上粗下细红双线，发文字号距双线3号字高7/8顶格居版心右边缘，字号下空二行排标题
         banner_text = (org_primary or parsed.get("inline_org") or parsed["sign_unit"] or "").strip()
         if banner_text:
             clean_let_banner = re.sub(r"文件$", "", banner_text).strip() or banner_text
-            let_sz, _, let_scale = _redhead_font_metrics([clean_let_banner], base_hp=72, usable_pt=428.0)
+            let_len = _display_width_chars(clean_let_banner)
+            let_base_hp = 72 if let_len <= 7.0 else (64 if let_len <= 12.0 else 58)
+            let_sz, _, let_scale = _redhead_font_metrics([clean_let_banner], base_hp=let_base_hp, usable_pt=428.0)
             blocks.append(
                 _p(
                     _run(
@@ -2661,8 +2695,8 @@ def build_docx(
                         char_scale=let_scale,
                     ),
                     jc="center",
-                    line_twips=240,
-                    line_rule="auto",
+                    line_twips=let_sz * 10 + 20,
+                    line_rule="exact",
                     before=0,
                     after=0,
                 )
@@ -2674,15 +2708,26 @@ def build_docx(
             )
             blocks.append(
                 _render_rule_drawing_p(
-                    "rIdLetterTop", 902, "GBT9704_RULE_LETTER_TOP", 170.0, 2.0, bleed_twips=LETTER_BLEED_TWIPS, before=RED_4MM_GAP, after=0
+                    "rIdLetterTop", 902, "GBT9704_RULE_LETTER_TOP", 170.0, 2.0, bleed_twips=LETTER_BLEED_TWIPS, before=180, after=0
                 )
             )
         if effective_doc_no:
-            blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=0, before=120, after=0, emit_char_units=False))
-        title_before = 380 if effective_doc_no else 560
+            blocks.append(
+                _p(
+                    _run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii),
+                    jc="right",
+                    right_chars=0,
+                    line_twips=420,
+                    line_rule="exact",
+                    before=160,
+                    after=0,
+                    emit_char_units=False,
+                )
+            )
+        title_before = 960 if effective_doc_no else 720
     elif profile == "minutes":
         if org_primary or effective_doc_no:
-            blocks.append(_vspacer_p(mm_to_twips(35.0)))
+            blocks.append(_vspacer_p(mm_to_twips(30.5)))
         if org_primary:
             min_sz, _, min_scale = _redhead_font_metrics([org_primary], base_hp=64, usable_pt=428.0)
             blocks.append(
@@ -2716,7 +2761,7 @@ def build_docx(
                     "rIdRuleSingle", 901, "GBT9704_RULE_SINGLE", 156.0, 0.53, before=(RED_4MM_GAP if effective_doc_no else LINE_1), after=0
                 )
             )
-            title_before = LINE_2
+            title_before = 1000
 
     # 1.5 Optional header metadata lines (e.g. 办理类别：B类 / 公开属性：主动公开) above title
     if parsed.get("header_meta"):
@@ -2777,11 +2822,12 @@ def build_docx(
             blocks.append(_p(_run(effective_doc_no, fonts.body, 32, ascii_font=fonts.ascii), jc="center", after=80, keep_next=True))
         if profile == "ordinary" and signer:
             warnings.append("ordinary 版式不含红头签发人栏，传入的 --signer 未排入正文；正式上行红头请改用 formal-preprinted 或 formal-digital")
-        blocks.append(_blank_p(line_twips=360 if profile == "letter" else 560))
+        blocks.append(_blank_p())
 
-    # 3. Main Recipient
+    # 3. Main Recipient (apply gentle orphan-condense when a long recipient overflows by 1-2 chars like “站：”)
     if parsed["recipient"]:
-        blocks.append(_p(_run(parsed["recipient"], fonts.body, 32, ascii_font=fonts.ascii), jc="left", keep_next=True))
+        rec_sp = min(-5, _orphan_condense_spacing_twips(parsed["recipient"], first_line_chars=0.0))
+        blocks.append(_p(_run(parsed["recipient"], fonts.body, 32, ascii_font=fonts.ascii, char_spacing=rec_sp), jc="left", keep_next=True))
 
     # Section helpers (declared early so body wide-tables and landscape attachments share unified section switches)
     footer_refs_cont = ""
@@ -2823,7 +2869,8 @@ def build_docx(
             tp = ""
         else:
             top_m = M_LETTER_TOP if (profile == "letter" and is_first_sect) else M_TOP
-            ftr_m = M_LETTER_FOOTER if (profile == "letter" and is_first_sect) else M_FOOTER
+            # Keep standard M_FOOTER on letter sections so Page 2+ page numbers sit at GB/T 9704 §7.5 (7mm below body); Page 1 bottom rule uses page-anchored drawing
+            ftr_m = M_FOOTER
             pg_sz = f'<w:pgSz w:w="{A4_W}" w:h="{A4_H}"/>'
             pg_mar = (
                 f'<w:pgMar w:top="{top_m}" w:right="{M_RIGHT}" w:bottom="{M_BOT}" w:left="{M_LEFT}" '
@@ -3112,9 +3159,11 @@ def build_docx(
                 m_num = re.match(r"^(\d+\.\s*)", att_line)
                 if m_num:
                     num_c = _att_num_prefix_chars(m_num.group(1))
+                    att_w_mm = 156.0 - ((500 + num_c) * 3.2 * 25.4 / 1440.0)
+                    att_sp = min(-5, _orphan_condense_spacing_twips(att_line, first_line_chars=0.0, line_width_mm=att_w_mm))
                     blocks.append(
                         _p(
-                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii),
+                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=att_sp),
                             left_chars=500 + num_c,
                             hanging_chars=num_c,
                             emit_char_units=False,
@@ -3122,9 +3171,11 @@ def build_docx(
                         )
                     )
                 else:
+                    att_w_mm = 156.0 - (500 * 3.2 * 25.4 / 1440.0)
+                    att_sp = min(-5, _orphan_condense_spacing_twips(att_line, first_line_chars=0.0, line_width_mm=att_w_mm))
                     blocks.append(
                         _p(
-                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii),
+                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=att_sp),
                             left_chars=500,
                             emit_char_units=False,
                             keep_next=kn,
@@ -3171,8 +3222,7 @@ def build_docx(
                 blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=200, emit_char_units=False, keep_next=has_ps))
         elif is_formal and seal_mode == "stamped":
             blocks.append(_blank_p(keep_next=True))
-            if not (profile == "letter" and parsed["attachments"]):
-                blocks.append(_blank_p(keep_next=True))
+            blocks.append(_blank_p(keep_next=True))
             if sign_units and sign_date:
                 dw = _signoff_width_chars(sign_date)
                 date_rc = 400
@@ -3194,8 +3244,8 @@ def build_docx(
             blocks.append(_blank_p(keep_next=True))
             if sign_units and sign_date:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
-                dw_raw = _signoff_width_chars(sign_date)
-                dw = max(dw_raw, 8.0) if BLANK_SIGN_DATE_RE.match(sign_date) else dw_raw
+                render_date = "日期：　　年　月　日" if (BLANK_SIGN_DATE_RE.match(sign_date) and len(sign_date.strip()) <= 4) else sign_date
+                dw = _signoff_width_chars(render_date)
                 if max_uw >= dw:
                     unit_rc = 200
                     date_rc = max(round(unit_rc + (max_uw - dw) * 50), 200)
@@ -3206,7 +3256,6 @@ def build_docx(
                     uw = _signoff_width_chars(u)
                     u_rc = max(round(unit_rc + (max_uw - uw) * 50), 200)
                     blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=True))
-                render_date = (sign_date + "　　　　　") if (BLANK_SIGN_DATE_RE.match(sign_date) and len(sign_date.strip()) <= 4) else sign_date
                 blocks.append(_p(_run(render_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False, keep_next=has_ps))
             elif sign_units:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
@@ -3215,12 +3264,18 @@ def build_docx(
                     u_rc = max(round(200 + (max_uw - uw) * 50), 0)
                     blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=(i_u < len(sign_units) - 1 or has_ps)))
             elif sign_date:
-                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=200, emit_char_units=False, keep_next=has_ps))
+                render_date = "日期：　　年　月　日" if (BLANK_SIGN_DATE_RE.match(sign_date) and len(sign_date.strip()) <= 4) else sign_date
+                blocks.append(_p(_run(render_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=200, emit_char_units=False, keep_next=has_ps))
 
-    # Optional trailing contact / public-release postscript block directly below sign-off date (GB/T 9704 §7.3.6: no blank line)
+    # Optional trailing contact / public-release postscript block below sign-off date (GB/T 9704 §7.3.6; add 1-line seal clearance for long lines crossing the 40mm stamped seal zone)
     if postscript_lines:
-        for ps_line in postscript_lines:
-            blocks.append(_p(_run(ps_line, fonts.body, 32, ascii_font=fonts.ascii), first_line_chars=200))
+        for ps_i, ps_line in enumerate(postscript_lines):
+            ps_before = (
+                560
+                if (ps_i == 0 and has_signoff and seal_mode != "unstamped" and _display_width_chars(ps_line) > 14.0)
+                else 0
+            )
+            blocks.append(_p(_run(ps_line, fonts.body, 32, ascii_font=fonts.ascii), before=ps_before, first_line_chars=200))
 
     # Optional blank approval/sign-off slots below sign-off (e.g. leave/internal applications)
     approval_lines_render = parsed.get("approval_lines") or []
@@ -3232,7 +3287,7 @@ def build_docx(
                 a_idx + 1 < len(approval_lines_render)
                 and bool(APPROVAL_SUBLINE_RE.match(approval_lines_render[a_idx + 1]))
             )
-            blank_slot_after = 640 if len(approval_lines_render) <= 3 else 420
+            blank_slot_after = 1360 if len(approval_lines_render) <= 3 else 720
             after_tw = 240 if next_is_sub else (480 if APPROVAL_SUBLINE_RE.match(ap_line) else blank_slot_after)
             blocks.append(
                 _p(
