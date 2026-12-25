@@ -816,6 +816,10 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
     unbreakable_terms = (
         "数字化", "转型", "容灾", "备份", "容灾备份", "灾备", "中心", "灾备中心", "异地灾备", "信息化",
         "老旧小区", "基础设施", "政务服务", "政务云", "政务外网", "示范车间", "专项经费", "专项资金",
+        "智慧康养示范园", "康养示范园", "智慧康养", "示范园", "低空物流", "低空经济", "物流航线", "航线管理",
+        "征求意见稿", "征求意见", "值班值守", "春节假期", "假期值班", "安全防范", "廉洁过节", "实施细则",
+        "老旧电梯", "更新补贴", "考核登记", "有关工作", "有关事项", "防汛防台", "森林防火", "应急演练",
+        "风险隐患", "自查自纠", "专项督查", "政务公开", "财政补贴", "资金监管",
         "安全隐患", "燃气安全", "餐饮场所", "排查整治", "联合排查", "专项排查", "集中整治", "专项行动",
         "电动自行车", "充电设施", "应急处置", "防汛救灾", "救护车辆", "急救转运", "差旅报销", "质量安全",
         "管理办法", "实施方案", "安全生产", "高质量发展", "财政资金", "应急管理", "数据安全", "工作进展",
@@ -1731,6 +1735,7 @@ def _render_markdown_table(
     keep_with_footnote: bool = False,
     table_width: int = CONTENT_W,
     fonts: FontSpec = _DEFAULT_FONTS,
+    compact_rows: bool = False,
 ) -> str:
     """Render a Markdown pipe table as a clean GB/T 9704 fixed-width OOXML table (`grid` or `three-line`)."""
     headers: list[str] = [_normalize_cjk_header_parens(h) for h in tbl_data["headers"]]
@@ -1902,8 +1907,8 @@ def _render_markdown_table(
         if data_cells and all((not v or _TBL_PLACEHOLDER_RE.fullmatch(v)) for v in data_cells):
             blank_data_rows += 1
     is_blank_fill_table = len(non_summary_rows) >= 6 and blank_data_rows * 5 >= len(non_summary_rows) * 4
-    cell_tb_mar = 45 if is_blank_fill_table else 70
-    cell_p_pad = 20 if is_blank_fill_table else 35
+    cell_tb_mar = 45 if is_blank_fill_table else (42 if compact_rows else 70)
+    cell_p_pad = 20 if is_blank_fill_table else (14 if compact_rows else 35)
     blank_row_tr_h = (420 if table_width > CONTENT_W else 460) if is_blank_fill_table else 0
 
     def _three_line_tc_bdr(*, is_hdr: bool, is_last: bool, is_sum: bool) -> str:
@@ -3009,6 +3014,26 @@ def build_docx(
     has_signoff = bool(sign_units or sign_date)
     body_items = parsed["body_items"]
     in_article_doc = any(k == "article" for k, _ in body_items)
+    _pre_ord_pages, _pre_ord_tail = (
+        _estimate_pagination(
+            profile=profile,
+            letterhead_reserve_mm=letterhead_reserve_mm,
+            has_org=bool(org_list or (profile in {"formal-digital", "letter"} and (parsed.get("inline_org") or parsed["sign_unit"]))),
+            has_doc_no=bool(effective_doc_no),
+            title_line_count=len(title_lines),
+            parsed=parsed,
+            has_colophon=bool(effective_cc or print_org or print_date),
+            seal_mode=seal_mode,
+        )
+        if (profile == "ordinary" and not parsed.get("appended_docs"))
+        else (1, 0)
+    )
+    compact_ordinary_tail = bool(
+        profile == "ordinary"
+        and not parsed.get("appended_docs")
+        and _pre_ord_pages >= 2
+        and 1 <= _pre_ord_tail <= 3
+    )
 
     def _render_body_sequence(
         items_seq: list[tuple[str, object]],
@@ -3066,6 +3091,7 @@ def build_docx(
                         keep_with_footnote=next_is_tbl_footnote,
                         table_width=cur_tw,
                         fonts=fonts,
+                        compact_rows=compact_ordinary_tail,
                     )
                 )
                 if in_inline_land and not next_is_tbl_footnote:
@@ -3347,7 +3373,8 @@ def build_docx(
                 blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=400, emit_char_units=False, keep_next=has_ps))
         else:
             blocks.append(_blank_p(keep_next=True))
-            blocks.append(_blank_p(keep_next=True))
+            if not compact_ordinary_tail:
+                blocks.append(_blank_p(keep_next=True))
             if sign_units and sign_date:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 render_date = "日期：　　年　月　日" if (BLANK_SIGN_DATE_RE.match(sign_date) and len(sign_date.strip()) <= 4) else sign_date
@@ -3381,7 +3408,7 @@ def build_docx(
                 if (ps_i == 0 and has_signoff and seal_mode != "unstamped" and _display_width_chars(ps_line) > 14.0)
                 else 0
             )
-            blocks.append(_p(_run(ps_line, fonts.body, 32, ascii_font=fonts.ascii), before=ps_before, first_line_chars=200))
+            blocks.append(_p(_run(ps_line, fonts.body, 32, ascii_font=fonts.ascii), jc="left", before=ps_before, first_line_chars=200))
 
     # Optional blank approval/sign-off slots below sign-off (e.g. leave/internal applications)
     approval_lines_render = parsed.get("approval_lines") or []
@@ -3589,6 +3616,10 @@ def build_docx(
         '<w:pPr><w:outlineLvl w:val="3"/></w:pPr>'
         f"{_rpr(fonts.body, 32, ascii_font=fonts.ascii)}"
         "</w:style>"
+        '<w:style w:type="character" w:styleId="CommentReference">'
+        '<w:name w:val="annotation reference"/>'
+        '<w:rPr><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>'
+        "</w:style>"
         "</w:styles>"
     )
 
@@ -3691,13 +3722,22 @@ def build_docx(
             parsed=parsed,
             has_colophon=has_colophon,
             seal_mode=seal_mode,
+            compact_ordinary=compact_ordinary_tail,
         )
         pagination_note = ""
         if est_pages >= 2 and 1 <= tail_lines <= 3:
+            has_multi_row_tbl = any(
+                k == "table" and isinstance(it, dict) and len(it.get("rows") or []) >= 5
+                for k, it in parsed["body_items"]
+            )
             colophon_tip = (
                 "；若版记单独挤落末页，建议删减正文冗余括号或复述 2–3 行收进上一页，或在核页后改用 --colophon-separate-page 分节不编页码"
                 if (has_colophon and not colophon_separate_page)
-                else ""
+                else (
+                    "；正文含多行表格，建议将该表移作另面附件（=== 附件：表名 ===）或精简正文 2–3 行收进上一页"
+                    if has_multi_row_tbl
+                    else ""
+                )
             )
             pagination_note = (
                 f"按国标22行/页粗略估算约{est_pages}页、末页余约{tail_lines}行（仅供参考，非实际渲染页数），"
@@ -3789,6 +3829,7 @@ def _estimate_pagination(
     parsed: dict,
     has_colophon: bool,
     seal_mode: str = "stamped",
+    compact_ordinary: bool = False,
 ) -> tuple[int, int]:
     """按 GB/T 9704-2012 每面 22 行 × 每行 28 字估算总页数与末页行数。"""
     lines = 0
@@ -3806,7 +3847,8 @@ def _estimate_pagination(
         lines += max(1, math.ceil(_display_width_chars(parsed["recipient"]) / 28.0))
     for kind, item in parsed["body_items"]:
         if kind == "table" and isinstance(item, dict):
-            lines += len(item.get("rows", [])) + 2
+            nrows_t = len(item.get("rows", []))
+            lines += nrows_t + (1 if (compact_ordinary and nrows_t >= 5) else 2)
         else:
             w = _display_width_chars(str(item)) + 2.0  # first-line 2-char indent
             lines += max(1, math.ceil(w / 28.0))
@@ -3819,7 +3861,7 @@ def _estimate_pagination(
         if profile in {"formal-preprinted", "formal-digital", "letter"}:
             sign_blank = 1 if seal_mode == "unstamped" else 2
         else:
-            sign_blank = 2 if (parsed.get("approval_lines") or parsed.get("approval_table_lines")) else 3
+            sign_blank = 1 if compact_ordinary else 2
         lines += sign_blank + len(sign_units) + (1 if parsed["sign_date"] else 0)
     if parsed.get("postscript"):
         ps_list = parsed["postscript"]
@@ -4250,7 +4292,7 @@ def _colophon_table(
         )
         return (
             "<w:tbl><w:tblPr>"
-            '<w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="180" w:bottomFromText="0" '
+            '<w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="100" w:bottomFromText="0" '
             'w:vertAnchor="margin" w:horzAnchor="margin" w:tblpXSpec="center" w:tblpYSpec="bottom"/>'
             '<w:tblOverlap w:val="never"/>'
             f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/>{no_bdr}<w:tblLayout w:type="fixed"/>'

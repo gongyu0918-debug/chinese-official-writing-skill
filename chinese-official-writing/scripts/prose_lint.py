@@ -5783,6 +5783,10 @@ _DATA_ASIDE_PAREN_RE = re.compile(
 )
 _META_EXPLAIN_PAREN_RE = re.compile(r"（具体[^（）\n]{10,45}(?:另行明确|另行确定|按[^（）\n]{2,14}明确)）")
 _HEADING_CUTOFF_PAREN_RE = re.compile(r"^(?:[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）)[^。\n]{2,24}（截至[^（）\n]{2,14}）$")
+_BARE_SINGLE_BOOK_TITLE_RE = re.compile(r"〈[^〉\n]{1,80}〉")
+_CLOSING_LINE_RE = re.compile(r"^\s*(?:特此函复|特此通知|此复|特此批复|特此报告|特此函达)[。．.]?\s*$")
+_STANDALONE_CONTACT_RE = re.compile(r"^\s*联系人[：:]")
+_PAREN_WRAP_PLACEHOLDER_RE = re.compile(r"（[^（）\n]{0,20}【待补[^】\n]*】[^（）\n]{0,10}）")
 _CONCRETE_DELIVERABLE_RE = re.compile(
     r"(?:清单|台账|系统|平台|接口|设备|改造|更换|清淤|抽检|抽查|复核|复验|验收|演练|手册|留样|探头|"
     r"泊位|线路|流水线|审核|拦截|告警|排查|整改|维修|抢修|施工|采购|审批|核准|备案|公示|听证|评估|"
@@ -6015,6 +6019,51 @@ def cold_audit_precision_findings(path_label: str, source: ScanSource) -> list[F
         for m_dp in _DATA_ASIDE_PAREN_RE.finditer(raw):
             if not inside_spans(q_spans, m_dp.start(), m_dp.end()):
                 data_paren_hits.append((idx, m_dp.group(0)))
+        for m_ph in _PAREN_WRAP_PLACEHOLDER_RE.finditer(raw):
+            if not inside_spans(q_spans, m_ph.start(), m_ph.end()):
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx,
+                        severity="medium",
+                        label="excessive-explanatory-parens",
+                        match=m_ph.group(0)[:48],
+                        excerpt="不宜用圆括号嵌套“【待补：……】”占位；请去圆括号改用逗号平铺入句。",
+                    )
+                )
+        # GB/T 15834: 单书名号〈〉仅可嵌套于双书名号《》内部，外层无《》时严禁裸用
+        stripped_bt = BOOK_TITLE_SPAN_PATTERN.sub(lambda m: " " * len(m.group(0)), raw)
+        for m_bt in _BARE_SINGLE_BOOK_TITLE_RE.finditer(stripped_bt):
+            if not inside_spans(q_spans, m_bt.start(), m_bt.end()) and "《" not in stripped_bt[: m_bt.start()]:
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx,
+                        severity="high",
+                        label="bare-single-book-title",
+                        match=m_bt.group(0)[:48],
+                        excerpt="主标题或正文外层无双书名号“《》”时，不得裸用单书名号“〈〉”；请改用双书名号“《……》”。",
+                    )
+                )
+    # 联系人行不得孤立夹在“特此函复/特此通知”结语与落款署名之间
+    for i_ln, raw_ln in enumerate(lines):
+        if _CLOSING_LINE_RE.match(raw_ln):
+            for j_ln in range(i_ln + 1, min(len(lines), i_ln + 4)):
+                nxt_s = lines[j_ln].strip()
+                if not nxt_s:
+                    continue
+                if _STANDALONE_CONTACT_RE.match(nxt_s):
+                    findings.append(
+                        Finding(
+                            path=path_label,
+                            line=j_ln + 1,
+                            severity="medium",
+                            label="contact-after-closing",
+                            match=nxt_s[:48],
+                            excerpt="联系人行不宜夹在“特此函复/特此通知”与落款署名之间；请融入结语前正文末句，或按国标加圆括号作附注置于成文日期下一行。",
+                        )
+                    )
+                break
     if len(data_paren_hits) >= 2:
         sample = "、".join(m for _, m in data_paren_hits[:3])
         findings.append(
