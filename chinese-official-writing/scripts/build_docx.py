@@ -816,6 +816,8 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
     unbreakable_terms = (
         "数字化", "转型", "容灾", "备份", "容灾备份", "灾备", "中心", "灾备中心", "异地灾备", "信息化",
         "老旧小区", "基础设施", "政务服务", "政务云", "政务外网", "示范车间", "专项经费", "专项资金",
+        "安全隐患", "燃气安全", "餐饮场所", "排查整治", "联合排查", "专项排查", "集中整治", "专项行动",
+        "电动自行车", "充电设施", "应急处置", "防汛救灾", "救护车辆", "急救转运", "差旅报销", "质量安全",
         "管理办法", "实施方案", "安全生产", "高质量发展", "财政资金", "应急管理", "数据安全", "工作进展",
         "加装电梯", "生态环境", "营商环境", "乡村振兴", "城市更新", "医疗卫生", "社会保障", "人工智能",
         "大数据", "云计算", "新能源", "制造业", "供应链", "产业链", "服务业", "集中供暖", "消防隐患",
@@ -1808,7 +1810,7 @@ def _render_markdown_table(
         col_weights.append(eff_w)
         col_floor_chars.append(floor_c)
         col_mins.append(max(620 if is_seq_col else 820, round(floor_c * char_tw) + cell_lr_pad + 80))
-        if m_hu and ncols <= 6 and hdr_w <= 10.0 and max_data_w > 0.0:
+        if m_hu and max_data_w > 0.0 and hdr_w <= 10.0 and (ncols <= 6 or (table_width > CONTENT_W and ncols <= 8)):
             single_need_dxa = round((hdr_w + 0.15) * char_tw) + cell_lr_pad + 40
             hdr_unit_single_mins.append((c_idx, single_need_dxa, hdr_w + 0.15))
 
@@ -1950,16 +1952,39 @@ def _render_markdown_table(
         cell_txt = txt
         if header and "\n" not in cell_txt:
             m_hu = _TBL_HDR_UNIT_SPLIT_RE.match(cell_txt.strip())
-            if m_hu and _display_width_chars(cell_txt.strip()) * char_tw > (width - cell_lr_pad - 20):
+            # Do not split admin-unit prefixes like 县（市、区） / 市（州） away from their parens
+            if (
+                m_hu
+                and len(m_hu.group(1)) >= 2
+                and not re.fullmatch(r"[省市县区乡镇]", m_hu.group(1))
+                and _display_width_chars(cell_txt.strip()) * char_tw > (width - cell_lr_pad - 20)
+            ):
                 cell_txt = f"{m_hu.group(1)}\n{m_hu.group(2)}"
         is_ascii_summary = bool(is_summary and not header and cell_txt.strip() and not re.search(r"[\u4e00-\u9fff]", cell_txt))
+        is_mixed_num_summary = bool(
+            is_summary and not header and not is_ascii_summary and re.search(r"[0-9]", cell_txt)
+        )
         font_use = fonts.body if is_ascii_summary else (fonts.h1 if (header or is_summary) else fonts.body)
         cell_base_bold = True if is_ascii_summary else (fonts.h1_bold if (header or is_summary) else bold)
         r_pad = 40 if (jc == "right" and not header) else 0
         segs = cell_txt.splitlines() or [""]
+        def _summary_cell_runs(seg_text: str) -> str:
+            if not is_mixed_num_summary:
+                return _runs_from_inline_md(seg_text, font_use, sz, base_bold=cell_base_bold)
+            # In mixed summary cells (e.g. 2026年5月31日 / 145万元), bold ASCII numeric spans on non-heavy font while keeping CJK in Heiti (no faux-bold)
+            out_r: list[str] = []
+            for tok in re.split(r"([0-9][0-9.,%+\-/]*)", _strip_inline_bold_markers(seg_text)):
+                if not tok:
+                    continue
+                if re.fullmatch(r"[0-9][0-9.,%+\-/]*", tok):
+                    out_r.append(_run(tok, fonts.body, sz, bold=True, ascii_font=fonts.ascii))
+                else:
+                    out_r.append(_run(tok, fonts.h1, sz, bold=fonts.h1_bold, ascii_font=fonts.ascii))
+            return "".join(out_r) or _run(seg_text, fonts.h1, sz, bold=fonts.h1_bold, ascii_font=fonts.ascii)
+
         ps = "".join(
             _p(
-                _runs_from_inline_md(seg, font_use, sz, base_bold=cell_base_bold),
+                _summary_cell_runs(seg),
                 jc=jc,
                 line_twips=line_tw,
                 line_rule="atLeast",
