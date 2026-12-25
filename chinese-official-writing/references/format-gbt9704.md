@@ -33,7 +33,7 @@
   - **2) 电子红头 / 联合红头（仅用户明确要求时）**：
     `python3 -B -X utf8 "<Skill目录>/scripts/build_docx.py" --input - --output "./<题名>.docx" --profile formal-digital --org "甲单位|乙单位" --doc-no "××发〔2026〕1号" <<'EOF'`
     单机关写 `--org "××市人民政府文件"`，红星分隔线加 `--party-star`，上行加 `--signer "姓名"`，版记加 `--cc`/`--print-org`/`--print-date`/`--colophon-separate-page`；联合落款在文末逐行写单位、末行日期。
-  - **3) 其他版式参数**：预印套打（首面留白 72mm）用 `--profile formal-preprinted`（不盖章加 `--seal-mode unstamped`）；纪要用 `--profile minutes`；国标信函式（§10.1，明确要求时）用 `--profile letter --org "××市××局" --doc-no "××函〔2026〕1号"`（不印红线加 `--no-red-lines`）。
+  - **3) 其他版式参数**：预印套打（首面留白 72mm）用 `--profile formal-preprinted`（不盖章加 `--seal-mode unstamped`）；纪要用 `--profile minutes --org "××会议纪要" --doc-no "第×期"`（配红头时正文直从首段起笔或仅写议题，不叠写两遍“会议纪要”）；国标信函式（§10.1，明确要求时）用 `--profile letter --org "××市××局" --doc-no "××函〔2026〕1号"`（不印红线加 `--no-red-lines`）。
   - **4) 另面横排宽表附件与文首元信息**：在正文末尾空一行写 `=== 附件：题名 ===` 或 `=== 附件（横排）：宽表名 ===` 切另面实体附件（自动生成居中题名，首行勿重抄；`≥6` 列宽表自动横排 225mm），正文宽表传 `--auto-landscape-wide-tables`。文首亦支持 `---` 元信息头集中写 `profile`/`org`/`doc_no`/`signer`/`party_star`/`cc`/`print_org`/`print_date`/`font_preset`/`caption_font`（命令行优先）。
   - **5) 返回 `"ok": true` 立刻交付**：脚本内置 ZIP、国标与 `prose_lint` 自检（高危硬错或首行聊天外壳时返回 `"ok": false` 不覆写正式稿；纯版式导出加 `--format-only`）。看到 `"ok": true` 立即停手交三样：
     - 正文前简明说明（位置、版式、核补项与“打印前建议在 Word 预览确认分页”；红头稿附“以上红头仅为拟稿参考，正式使用请按单位流程审核并依法合规使用。”不入正文；不提草稿文件、不附菜单/术语）、完整正文与 Word；若失败只修错重跑 1 次；验旧稿用 `--verify "<文件.docx>" --profile <版式>`。

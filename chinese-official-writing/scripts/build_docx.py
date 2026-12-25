@@ -165,6 +165,10 @@ NON_UNIT_PREFIX_RE = re.compile(r"^(?:附件|特此|妥否|当否|以上|此复|
 PERSONAL_SIGNOFF_RE = re.compile(
     r"^(?:申请人|请假人|续假人|销假人|述职人|承诺人|委托人|汇报人|交接人|填报人|经办人)[：:]\s*[^\n。！？!?；;：:,，|]{1,24}$"
 )
+BLANK_SIGN_DATE_RE = re.compile(
+    r"^(?:日期|时间)[：:][_\s\u3000]*(?:年[_\s\u3000]*月[_\s\u3000]*日)?[_\s\u3000]*$"
+)
+INTERNAL_NOTE_BANNER_RE = re.compile(r"^【以下为(?:内部)?核对提示[^】]{0,28}】$")
 PLACEHOLDER_UNIT_LINE_RE = re.compile(
     r"^[【\[]\s*待补[：:][^】\]\n。！？!?；;]{1,24}[】\]]$"
 )
@@ -732,7 +736,7 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
         "工作总结", "年度工作总结", "年度总结", "工作计划", "年度工作计划", "述职报告", "廉洁履职",
         "请假申请", "年休假申请", "报备申请", "续假申请", "推荐意见", "慰问信", "感谢信",
         "新年贺词", "获奖感言", "对照检查", "工作回眸", "大事记", "通报表扬", "放假安排",
-        "运营管理", "质量管控", "产销协同",
+        "运营管理", "质量管控", "产销协同", "推进工作", "专题会议", "会议纪要",
     )
     protected_suffix = re.search(r"的(?:通知|请示|报告|意见|批复|通报|决定|办法|方案|通告|公告|纪要|函|说明|预案|细则|规程|规定)$", t)
     protect_start = protected_suffix.start() if protected_suffix else len(t)
@@ -1149,6 +1153,15 @@ def parse_document(
     trial_notice: str | None = None
     stripped_notes: list[str] = []
     if strip_trailing_notes:
+        for scan_i in range(max(idx, end - 21), end):
+            if INTERNAL_NOTE_BANNER_RE.match(non_empty[scan_i].strip()):
+                tail_slice = non_empty[scan_i:end]
+                if not any(DATE_LINE_RE.match(x.strip()) for x in tail_slice[1:]):
+                    stripped_notes.extend(reversed(tail_slice))
+                    end = scan_i
+                    if end > idx and re.fullmatch(r"-{3,}", non_empty[end - 1].strip()):
+                        end -= 1
+                    break
         while end > idx and (
             non_empty[end - 1].strip() == TRIAL_NOTICE_EXACT
             or external_note_heading(non_empty[end - 1].strip()) is not None
@@ -1171,6 +1184,12 @@ def parse_document(
         or APPROVAL_SUBLINE_RE.match(non_empty[probe_app - 1])
     ):
         probe_app -= 1
+    while (
+        probe_app < end
+        and APPROVAL_SUBLINE_RE.match(non_empty[probe_app])
+        and not APPROVAL_BLANK_LINE_RE.match(non_empty[probe_app])
+    ):
+        probe_app += 1
     if probe_app < end and probe_app > idx and any(
         APPROVAL_BLANK_LINE_RE.match(x) for x in non_empty[probe_app:end]
     ):
@@ -1178,6 +1197,7 @@ def parse_document(
         if (
             DATE_LINE_RE.match(prev_before_app)
             or PLACEHOLDER_DATE_LINE_RE.match(prev_before_app)
+            or BLANK_SIGN_DATE_RE.match(prev_before_app)
             or PERSONAL_SIGNOFF_RE.match(prev_before_app)
             or CONTACT_LINE_RE.match(prev_before_app)
             or POSTSCRIPT_LINE_RE.match(prev_before_app)
@@ -1330,7 +1350,18 @@ def parse_document(
     sign_date: str | None = None
     sign_units: list[str] = []
 
-    if end > idx and (DATE_LINE_RE.match(non_empty[end - 1]) or PLACEHOLDER_DATE_LINE_RE.match(non_empty[end - 1])):
+    if end > idx and (
+        DATE_LINE_RE.match(non_empty[end - 1])
+        or PLACEHOLDER_DATE_LINE_RE.match(non_empty[end - 1])
+        or (
+            BLANK_SIGN_DATE_RE.match(non_empty[end - 1])
+            and end - 2 >= idx
+            and (
+                PERSONAL_SIGNOFF_RE.match(non_empty[end - 2])
+                or PLACEHOLDER_UNIT_LINE_RE.match(non_empty[end - 2])
+            )
+        )
+    ):
         sign_date = non_empty[end - 1]
         if ZERO_PAD_DATE_RE.search(sign_date):
             warnings.append(f"成文日期含补零（{sign_date}），国标规范一般不补零")
@@ -1964,7 +1995,59 @@ def _render_inline_heading_or_body(
                 emit_char_units=False,
                 keep_next=extra_keep_next,
             )
-    return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+    return _p(
+        _run(
+            text,
+            fonts.body,
+            32,
+            ascii_font=fonts.ascii,
+            char_spacing=_orphan_condense_spacing_twips(text, first_line_chars=2.0),
+        ),
+        before=before,
+        after=after,
+        first_line_chars=200,
+        keep_next=extra_keep_next,
+    )
+
+
+def _orphan_condense_spacing_twips(text: str, *, first_line_chars: float = 2.0) -> int:
+    """微幅字符紧缩（≤1.3pt），将正文中仅溢出末行 1–2 字的孤字（如“天。”“系。”）拉回上一行。"""
+    s = text.strip()
+    if len(s) < 16 or len(s) > 260 or "\n" in s:
+        return 0
+    vis = 0.0
+    for ch in s:
+        if ord(ch) < 128:
+            if ch in " .,:;!'|":
+                vis += 0.30
+            elif "0" <= ch <= "9":
+                vis += 0.52
+            elif "A" <= ch <= "Z":
+                vis += 0.72
+            else:
+                vis += 0.52
+        elif ch in "，。；：！？、（）《》“”‘’":
+            vis += 0.82
+        else:
+            vis += 1.0
+    eff_u = first_line_chars + vis
+    body_w_pt = 156.0 * 72.0 / 25.4
+    font_pt = 16.0
+    best = 0
+    for scale in (1.045, 1.0):
+        cap = body_w_pt / (font_pt * scale)
+        if eff_u <= cap - 0.15:
+            continue
+        n_lines = math.ceil(eff_u / cap)
+        if n_lines < 2 or n_lines > 8:
+            continue
+        overflow_u = eff_u - (n_lines - 1) * cap
+        if 0.0 < overflow_u <= 2.45:
+            need_pt = (overflow_u + 0.55) * font_pt * scale
+            cand = -math.ceil((need_pt / max(1, len(s) - 1)) * 20.0)
+            if -26 <= cand < 0 and (best == 0 or cand < best):
+                best = cand
+    return best
 
 
 def _display_width_chars(s: str) -> float:
@@ -2461,8 +2544,18 @@ def build_docx(
         blocks.append(_blank_p(keep_next=True))
 
     # 2. Main Title (独立样式，不入目录，二号方正小标宋简体/Songti SC，梯形/菱形智能断行，固定行距31磅=620 twips)
-    title_lines = _wrap_trapezoid_title(parsed["title"]) if parsed["title"] else []
-    if parsed["title"] and not (profile == "minutes" and org_primary and org_primary.strip() == parsed["title"].strip()):
+    display_title = parsed["title"]
+    if profile == "minutes" and org_primary and display_title:
+        if org_primary.strip() == display_title.strip():
+            display_title = ""
+        elif org_primary.strip().endswith("纪要") and display_title.strip().endswith("会议纪要"):
+            trimmed_t = re.sub(r"纪要$", "", display_title.strip()).strip()
+            if len(trimmed_t) >= 4:
+                display_title = trimmed_t
+        if not effective_doc_no:
+            warnings.append("纪要红头未提供期号（--doc-no 如“第1期”），正式印制前建议补齐期号")
+    title_lines = _wrap_trapezoid_title(display_title) if display_title else []
+    if display_title:
         title_runs_parts: list[str] = []
         for idx_t, t_seg in enumerate(title_lines):
             if idx_t > 0:
@@ -2754,7 +2847,7 @@ def build_docx(
                 added_headings += 1
 
             if kind == "attendance" and s_idx > 0 and items_seq[s_idx - 1][0] != "attendance":
-                blocks.append(_blank_p(keep_next=True))
+                blocks.append(_blank_p(keep_next=False))
             next_is_attendance = next_item is not None and next_item[0] == "attendance"
             est_att_lines = sum(
                 max(1, math.ceil((_display_width_chars(a) + 3.0) / 28.0))
@@ -2907,7 +3000,8 @@ def build_docx(
                 blocks.append(_blank_p(keep_next=True))
             if sign_units and sign_date:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
-                dw = _signoff_width_chars(sign_date)
+                dw_raw = _signoff_width_chars(sign_date)
+                dw = max(dw_raw, 8.0) if BLANK_SIGN_DATE_RE.match(sign_date) else dw_raw
                 if max_uw >= dw:
                     unit_rc = 200
                     date_rc = max(round(unit_rc + (max_uw - dw) * 50), 200)
@@ -2918,7 +3012,8 @@ def build_docx(
                     uw = _signoff_width_chars(u)
                     u_rc = max(round(unit_rc + (max_uw - uw) * 50), 200)
                     blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=True))
-                blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False))
+                render_date = (sign_date + "　　　　　") if (BLANK_SIGN_DATE_RE.match(sign_date) and len(sign_date.strip()) <= 4) else sign_date
+                blocks.append(_p(_run(render_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False))
             elif sign_units:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 for i_u, u in enumerate(sign_units):
@@ -2946,7 +3041,8 @@ def build_docx(
                 a_idx + 1 < len(approval_lines_render)
                 and bool(APPROVAL_SUBLINE_RE.match(approval_lines_render[a_idx + 1]))
             )
-            after_tw = 240 if next_is_sub else (360 if APPROVAL_SUBLINE_RE.match(ap_line) else 420)
+            blank_slot_after = 640 if len(approval_lines_render) <= 3 else 420
+            after_tw = 240 if next_is_sub else (480 if APPROVAL_SUBLINE_RE.match(ap_line) else blank_slot_after)
             blocks.append(
                 _p(
                     _run(ap_line, fonts.body, 32, ascii_font=fonts.ascii),
@@ -3522,6 +3618,9 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
     checks.append(("heading-styles-defined", heading_ids == {"Heading1", "Heading2", "Heading3", "Heading4"}, "Heading1-4 样式已定义"))
     if page_numbers == "none":
         checks.append(("page-number-footer-none", "PAGE" not in footer_all, "按参数关闭页码（无 PAGE 域）"))
+    elif page_numbers == "auto" and profile == "ordinary" and "PAGE" not in footer_all:
+        body_nonws = len(re.sub(r"\s+", "", "".join(t.text or "" for t in doc_root.iter(_w("t")))))
+        checks.append(("page-number-footer", body_nonws <= 950, f"单页普通公文自动省略页码（约 {body_nonws} 字）"))
     else:
         checks.append(("page-number-footer", "PAGE" in footer_all and "—" in footer_all, "一字线页码域"))
 

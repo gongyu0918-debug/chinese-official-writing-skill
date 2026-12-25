@@ -1521,6 +1521,9 @@ def external_note_heading(line: str) -> re.Match[str] | None:
         + r"(?:文后提示|待核提示|核对提示|影响正式报送的待确认事项|待用户确认事项|补充以下信息后(?:，文章会更完整)?|正文外待确认|正文外提示)"
         + heading_end
     )
+    internal_banner_start = re.compile(
+        r"^(?P<number>)【以下为(?:内部)?核对提示[^】]{0,28}】$"
+    )
     contextual_trailing_tip = re.compile(
         heading_prefix
         + r"(?:提示|补充提醒)(?=[ \t]{0,4}[：:])"
@@ -1537,7 +1540,8 @@ def external_note_heading(line: str) -> re.Match[str] | None:
         r"(?:[ \t]{0,4}[）)】\]])?(?:[ \t]{0,4}[：:]|$)"
     )
     hit = (
-        explicit_note_start.search(stripped)
+        internal_banner_start.search(stripped)
+        or explicit_note_start.search(stripped)
         or marked_legacy_note_start.search(stripped)
         or wrapped_standard_note_start.search(stripped)
     )
@@ -1608,7 +1612,8 @@ def body_lines(lines: list[str]) -> list[str]:
         if fence_marker is None and external_note_heading(line) and seen_nonempty >= 1:
             tail = [ln.strip() for ln in lines[idx + 1 :] if ln.strip()]
             has_later_body = any(_later_body_re.match(ln) for ln in tail)
-            if len(tail) <= 7 and not has_later_body:
+            max_tail = 20 if re.match(r"^【以下为(?:内部)?核对提示", line.strip()) else 7
+            if len(tail) <= max_tail and not has_later_body:
                 break
         if line.strip():
             seen_nonempty += 1
@@ -5763,7 +5768,7 @@ _PEER_HAN_IMPLICIT_AUTH_RE = re.compile(
 _ENG_SLANG_METAPHOR_RE = re.compile(r"(?:回归复测|兜底整改|原子级|彻底堵死|堵死漏洞|打补丁)")
 _ZA_ROU_BINGJU_RE = re.compile(r"在[\u4e00-\u9fff]{2,14}(?:不深入|不到位|不够|缺失|薄弱)等问题")
 _DOUBLE_NEG_FLIP_RE = re.compile(
-    r"(?:防止|避免|杜绝|严防)[^。！？；;\n]{1,16}不再(?:发生|出现|反弹|重演|复发)"
+    r"(?:(?:防止|避免|杜绝|严防)[^。！？；;\n]{1,16}不再(?:发生|出现|反弹|重演|复发)|减少[\u4e00-\u9fff]{0,4}无事不扰)"
 )
 _DONGBIN_CUOPEI_RE = re.compile(
     r"(?:夯实[\u4e00-\u9fff]{0,8}能力(?!基础|根基|底座)|疏通[\u4e00-\u9fff]{0,12}难点|"

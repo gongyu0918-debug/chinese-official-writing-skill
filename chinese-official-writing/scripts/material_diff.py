@@ -531,9 +531,32 @@ def _docno_covered(target_key: str, pool_keys: set[str]) -> bool:
     return False
 
 
+def _strip_trailing_external_note(draft: str) -> str:
+    """剥离文末显式内部核对提示区，防止文外提醒中引用原错数或补充日期掩盖/污染正文对账。"""
+    lines = draft.splitlines()
+    for idx, raw in enumerate(lines):
+        s = raw.strip()
+        if idx >= 1 and (
+            re.match(r"^【以下为(?:内部)?核对提示[^】]{0,28}】$", s)
+            or re.match(r"^(?:文后提示|核对提示|待核提示)[：:]", s)
+        ):
+            tail = [ln.strip() for ln in lines[idx + 1 :] if ln.strip()]
+            has_later_body = any(
+                re.match(r"^(?:[一二三四五六七八九十]+、|\d{4}年\d{1,2}月\d{1,2}日$|特此(?:报告|通知|函复|复函))", ln)
+                for ln in tail
+            )
+            if len(tail) <= 20 and not has_later_body:
+                cut = idx
+                while cut > 0 and (not lines[cut - 1].strip() or re.fullmatch(r"-{3,}", lines[cut - 1].strip())):
+                    cut -= 1
+                return "\n".join(lines[:cut])
+    return draft
+
+
 def audit_material(source: str, draft: str) -> dict:
     """自动抽取素材与成稿中的日期、带单位数量与书名号专名进行双向对账。"""
 
+    draft = _strip_trailing_external_note(draft)
     src_dates = _extract_dates(source)
     drf_dates = _extract_dates(draft)
     src_date_set, drf_date_set = set(src_dates), set(drf_dates)
