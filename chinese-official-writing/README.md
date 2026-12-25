@@ -9,6 +9,18 @@
 - **发前审稿与核账**：支持“只审不改”逐条查出说话分寸、上下级关系、前后数字矛盾、表格合计误差和公开前敏感信息漏遮挡。
 - **三合一成品交付与留痕修改**：写完或改完默认一次交付**简明大白话说明 + 完整正文文字 + 排好版的成品 Word**（单页日常 Word 自动不加多余页码、可留审批栏，也支持国标红头、双单位联合红头、信函、会议纪要和横排宽表 Word；只需要纯文字时说一句“只要文字稿”或“直接给我稿件”即可），并支持直接在原 Word 上留修改痕迹、加批注。
 
+## 效果对比与实拍
+
+| 常见问题 | 直接让 AI 写 | 用这个 Skill |
+| --- | --- | --- |
+| **隐性要挟** | “我单位收到项目款后，立刻按指标推进监测工作。” | “前期准备正同步推进，经费批复后即组织实施。” |
+| **冗余叠甲** | “拟申请经费 180 万元；需要说明的是，我单位本年度不新增财政预算，也不构成后续追加依据。” | “拟从本年度信息化专项结余中统筹调剂 180 万元（存储 120 万、链路 60 万），不再另行申请追加预算。” |
+| **详略失衡** | 先铺大段常规成效，末段才顺带提“另 3 处转运点缺口 26 万元”。 | 首段直切 2 处急需协调的难点与缺口占比，常规工作压成 1 句支撑。 |
+| **权责失衡** | “目前尚不清楚事故原因，相关维护抢修工作尚未进行。” | “现场已采取临时保障措施，事故原因正联合核查、抢修同步衔接，进展将及时向社会公布。” |
+| **措施流水账** | “1.补齐查询校验；2.加固接口；3.下步加强学习、压实责任、完善巡检。” | 分主次写清谁牵头、组织谁排查修复与独立复测，单标另行发现，下步落岗定人与常态巡检。 |
+
+![公文 Word 红头请示示例](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.13/demo-gbt9704-qingshi-preview.png)
+
 ## 试试这样用
 
 用平时说话的大白话说出你的要求就行，手头有旧稿、聊天记录、表格或 Word 也可直接贴/发过来。不知道怎么说时，照着下面这样说就行：
@@ -57,6 +69,7 @@
 - **WorkBuddy 内反馈（优先）**：前往 WorkBuddy 内作者主页，点击页面下方的**联系方式**直接反馈。
 - **SkillHub 评论区**：前往 [SkillHub 中文公文写作](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing) 评论区留言反馈。
 - **GitHub 社区**：前往 [GitHub 项目页](https://github.com/gongyu0918-debug/chinese-official-writing-skill)（[Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues) / [Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions)）提交问题或建议。
+- **赞助支持开源**：如果这个开源项目帮到了你，欢迎前往 [爱发电](https://afdian.com/a/dianzhihudie) 支持持续更新。
 
 ## 专业版
 
@@ -64,6 +77,8 @@
 
 - **SkillHub 云端版**：前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（`official-writing-pro`）或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，写稿和审校跑在云端、不占自己模型额度且免装字体，支持支付宝 AI 付或在 [爱发电主页](https://afdian.com/a/dianzhihudie)「商品」区购买激活码。
 - **WorkBuddy 版**：前往 [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（`chinese-official-writing-pro-workbuddy`，**推广期定价 6 元/永久使用**）。
+
+![专业版实拍：单机关正式红头、多机关联合红头、套红签报呈批单与复杂表格附件横排](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.7/demo-pro-capabilities-showcase.png?v=2)
 
 ## 版本与许可
 
