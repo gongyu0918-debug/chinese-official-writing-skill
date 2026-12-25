@@ -1741,7 +1741,7 @@ def _render_markdown_table(
         segs = cell_txt.splitlines() or [""]
         ps = "".join(
             _p(
-                _runs_from_inline_md(seg, font_use, sz, base_bold=(header or bold)),
+                _runs_from_inline_md(seg, font_use, sz, base_bold=(fonts.h1_bold if header else bold)),
                 jc=jc,
                 line_twips=line_tw,
                 line_rule="atLeast",
@@ -2908,11 +2908,15 @@ def build_docx(
             if sign_units and sign_date:
                 max_uw = max(_signoff_width_chars(u) for u in sign_units)
                 dw = _signoff_width_chars(sign_date)
-                unit_rc = 200
-                date_rc = max(round(unit_rc + (max_uw - dw) * 50), 0)
+                if max_uw >= dw:
+                    unit_rc = 200
+                    date_rc = max(round(unit_rc + (max_uw - dw) * 50), 200)
+                else:
+                    date_rc = 200
+                    unit_rc = round(date_rc + (dw - max_uw) * 50)
                 for u in sign_units:
                     uw = _signoff_width_chars(u)
-                    u_rc = max(round(unit_rc + (max_uw - uw) * 50), 0)
+                    u_rc = max(round(unit_rc + (max_uw - uw) * 50), 200)
                     blocks.append(_p(_run(u, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=u_rc, emit_char_units=False, keep_next=True))
                 blocks.append(_p(_run(sign_date, fonts.body, 32, ascii_font=fonts.ascii), jc="right", right_chars=date_rc, emit_char_units=False))
             elif sign_units:
@@ -3586,6 +3590,30 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
                 "data-tables-valid",
                 data_tbls_ok == data_tbls,
                 f"数据表格具备定宽网格闭合、内边距、跨页表头与防劈裂（{data_tbls_ok}/{data_tbls}）",
+            )
+        )
+
+    # Sign-off date right-indent guard (GB/T 9704 §7.3.5: never slam date <2 chars from right margin)
+    signoff_date_indents: list[int] = []
+    body_el = doc_root.find(_w("body"))
+    if body_el is not None:
+        for p_el in body_el.findall(_w("p")):
+            p_txt = "".join(t.text or "" for t in p_el.iter(_w("t"))).strip()
+            if not DATE_LINE_RE.match(p_txt):
+                continue
+            jc_el = p_el.find(f"{_w('pPr')}/{_w('jc')}")
+            if jc_el is None or jc_el.get(_w("val")) != "right":
+                continue
+            ind_el = p_el.find(f"{_w('pPr')}/{_w('ind')}")
+            r_raw = ind_el.get(_w("right")) if ind_el is not None else None
+            signoff_date_indents.append(int(r_raw) if (r_raw and r_raw.lstrip("-").isdigit()) else 0)
+    if signoff_date_indents:
+        min_r = min(signoff_date_indents)
+        checks.append(
+            (
+                "signoff-date-right-indent",
+                min_r >= 600,
+                f"落款成文日期右缩进规范（实测最小 {min_r} dxa，须 ≥600 dxa / 约2字）",
             )
         )
 

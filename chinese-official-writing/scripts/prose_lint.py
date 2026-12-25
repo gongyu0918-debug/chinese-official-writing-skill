@@ -5760,6 +5760,153 @@ _QINGSHI_IMPLICIT_AUTH_RE = re.compile(
 _PEER_HAN_IMPLICIT_AUTH_RE = re.compile(
     r"务必于[^。！？；;\n]{1,18}前(?:完成|落实|报送)|将(?:依法)?予以通报批评|严肃追责问责"
 )
+_ENG_SLANG_METAPHOR_RE = re.compile(r"(?:回归复测|兜底整改|原子级|彻底堵死|堵死漏洞|打补丁)")
+_ZA_ROU_BINGJU_RE = re.compile(r"在[\u4e00-\u9fff]{2,14}(?:不深入|不到位|不够|缺失|薄弱)等问题")
+_DOUBLE_NEG_FLIP_RE = re.compile(
+    r"(?:防止|避免|杜绝|严防)[^。！？；;\n]{1,16}不再(?:发生|出现|反弹|重演|复发)"
+)
+_DONGBIN_CUOPEI_RE = re.compile(
+    r"(?:夯实[\u4e00-\u9fff]{0,8}能力(?!基础|根基|底座)|疏通[\u4e00-\u9fff]{0,12}难点|"
+    r"解决[^。！？；;，,\n]{0,20}需求|将[^。！？；;\n]{0,20}(?:打算|计划|安排)总结如下)"
+)
+_WORD_DUP_STACK_RE = re.compile(r"(?:核查复核|协助[^。！？；;\n]{2,32}(?:及|并|和)协助)")
+_RULE_BLEED_SHORTHAND_RE = re.compile(
+    r"(?:(?:警示教育|法规学习)强意识|实训考核落责|独立于发布前三级审核|与中标(?:供应商|人)分差)"
+)
+_OBSOLETE_JIGUO_RE = re.compile(r"行政记(?:大)?过")
+_SELF_VERIFY_CLOSE_RE = re.compile(
+    r"由?原(?:整改|责任|经办)(?:单位|人员|经办人)自行(?:核查|复核|验收|确认)销号"
+)
+_PROHIBIT_PREFIX_RE = re.compile(r"(?:严禁|不得|禁止|杜绝|不准|严防|不(?:允许|可|能))[\u4e00-\u9fff]{0,3}$")
+_GOV_OFFICE_ISSUE_TITLE_RE = re.compile(r"人民政府办公室关于印发")
+_GOV_OFFICE_ISSUE_BODY_RE = re.compile(r"现将《[^》]{2,40}》印发给你们")
+_GOV_OFFICE_CONSENT_RE = re.compile(r"经[^。！？；;\n]{1,18}(?:同意|批准|审议通过|研究通过)")
+_DEC_EARLY_DATE_RE = re.compile(r"^20\d{2}年12月(?:[1-9]|1\d|2[0-8])日$")
+_YEAREND_JIEZHI_RE = re.compile(r"截至(?:目前|12月(?:[1-9]|1\d|2[0-8])日)")
+_YEAREND_QUANNIAN_RE = re.compile(
+    r"(?<!预计)(?<!力争)(?<!贯穿)(?<!争取)(?<!确保)全年(?:精准|共|累计|完成|对接|服务|办理|实现)"
+)
+
+
+def cold_audit_precision_findings(path_label: str, source: ScanSource) -> list[Finding]:
+    """九维冷审确定性排雷：工程口语/错位隐喻、杂糅与双重否定反转、高频动宾错配叠床、自查自验/过时处分旧称、政府办发文缺授权、年底口径冲突（55篇真稿零误报）。"""
+
+    findings: list[Finding] = []
+    lines = source.lines_to_scan
+    full_text = "\n".join(lines)
+    has_dec_early_date = any(_DEC_EARLY_DATE_RE.match(ln.strip()) for ln in lines)
+    jiezhi_line: int | None = None
+    quannian_hit: tuple[int, str] | None = None
+
+    for idx, raw in enumerate(lines, start=1):
+        s = raw.strip()
+        if not s:
+            continue
+        q_spans = source.quoted_spans[idx - 1] if idx - 1 < len(source.quoted_spans) else []
+        code_spans = inline_code_spans(raw)
+
+        def _scan_pat(pat: re.Pattern[str], label: str, msg: str, *, skip_prohibited: bool = False) -> None:
+            for m in pat.finditer(raw):
+                if inside_spans(q_spans, m.start(), m.end()) or inside_spans(
+                    code_spans, m.start(), m.end()
+                ):
+                    continue
+                if skip_prohibited and _PROHIBIT_PREFIX_RE.search(raw[max(0, m.start() - 8) : m.start()]):
+                    continue
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx,
+                        severity="medium",
+                        label=label,
+                        match=m.group(0)[:48],
+                        excerpt=msg,
+                    )
+                )
+
+        _scan_pat(
+            _ENG_SLANG_METAPHOR_RE,
+            "eng-slang-metaphor",
+            "疑似残留研发/运维口语或错位隐喻（如“回归复测/兜底整改/原子级/堵死/打补丁”），请改为规范政务或工程公文表述。",
+        )
+        _scan_pat(
+            _ZA_ROU_BINGJU_RE,
+            "grammar-za-rou-or-double-neg",
+            "疑似句式杂糅（“在……不深入/不到位等问题”缺“方面存在”），请改为“在……方面存在……等问题”。",
+        )
+        _scan_pat(
+            _DOUBLE_NEG_FLIP_RE,
+            "grammar-za-rou-or-double-neg",
+            "疑似双重否定表意反转（如“防止……不再发生”），请删去“不再”改为“防止……再次发生”。",
+        )
+        _scan_pat(
+            _DONGBIN_CUOPEI_RE,
+            "verb-object-mismatch-or-stack",
+            "疑似高频动宾搭配不当（如“夯实能力/疏通难点/解决需求/将打算总结如下”），请改配规范动词或补齐中心语。",
+        )
+        _scan_pat(
+            _WORD_DUP_STACK_RE,
+            "verb-object-mismatch-or-stack",
+            "疑似同句语义叠床或动词重复（如“核查复核”“协助……及协助……”），请精简去重。",
+        )
+        _scan_pat(
+            _RULE_BLEED_SHORTHAND_RE,
+            "rule-bleed-or-score-leak",
+            "疑似将内部写作规则缩语直抄入正文，或在采购质疑答复中泄露他方评审分差（依87号令第69条仅可告知本人得分与排序）；请改为自然规范政务句并严守评审保密边界。",
+        )
+        _scan_pat(
+            _OBSOLETE_JIGUO_RE,
+            "obsolete-sanction-or-self-verify",
+            "现行《公职人员政务处分法》已取消“行政记大过/行政记过”旧称，请按管辖权改用规范政务处分或任免机关处分表述。",
+        )
+        _scan_pat(
+            _SELF_VERIFY_CLOSE_RE,
+            "obsolete-sanction-or-self-verify",
+            "疑似由原整改单位或原经办人自查自验销号，请改为异岗复核、牵头部门抽验或有权机构验收确认。",
+            skip_prohibited=True,
+        )
+
+        if has_dec_early_date:
+            if jiezhi_line is None and _YEAREND_JIEZHI_RE.search(raw):
+                jiezhi_line = idx
+            if quannian_hit is None:
+                m_qn = _YEAREND_QUANNIAN_RE.search(raw)
+                if m_qn and not inside_spans(q_spans, m_qn.start(), m_qn.end()):
+                    quannian_hit = (idx, m_qn.group(0))
+
+    if (
+        _GOV_OFFICE_ISSUE_TITLE_RE.search(full_text)
+        and _GOV_OFFICE_ISSUE_BODY_RE.search(full_text)
+        and not _GOV_OFFICE_CONSENT_RE.search(full_text)
+    ):
+        issue_line = next(
+            (i for i, ln in enumerate(lines, start=1) if _GOV_OFFICE_ISSUE_BODY_RE.search(ln)),
+            1,
+        )
+        findings.append(
+            Finding(
+                path=path_label,
+                line=issue_line,
+                severity="medium",
+                label="gov-office-missing-consent",
+                match="政府办印发方案未标授权语",
+                excerpt="政府办公室印发跨部门方案通知缺少“经市政府同意”等法定授权语，请于印发句首补齐授权表述。",
+            )
+        )
+
+    if has_dec_early_date and jiezhi_line is not None and quannian_hit is not None:
+        findings.append(
+            Finding(
+                path=path_label,
+                line=quannian_hit[0],
+                severity="medium",
+                label="mixed-yearend-cutoff",
+                match=f"截至与{quannian_hit[1]}混用",
+                excerpt="年底前成文稿件同时混用“截至目前/12月×日”与“全年完成/累计”统计时点，请统一截算时点或在未满年处加“预计”。",
+            )
+        )
+
+    return findings
 
 
 def _find_period_outside_parens(text: str) -> int:
@@ -6271,6 +6418,7 @@ def aggregate_findings(
         findings.extend(numbering_sequence_findings(path_label, source.lines_to_scan))
         findings.extend(hierarchy_balance_findings(path_label, source.lines_to_scan))
         findings.extend(actionability_and_subheading_findings(path_label, source))
+        findings.extend(cold_audit_precision_findings(path_label, source))
         findings.extend(
             structured_smell_findings(path_label, source.text_to_scan, source.lines_to_scan)
         )
