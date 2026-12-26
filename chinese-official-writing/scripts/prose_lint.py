@@ -3583,7 +3583,7 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                         severity="medium",
                         label="ungrounded-verification-actor",
                         match=m_pv.group(0)[:42],
-                        excerpt="整改复查销号句隐去了核验主体（如“经现场复查……已按规定销号”），易被收稿方质疑为原执法人员自查自验；请明确写清核验组织单位或人员，确无外部独立核验的勿在引言打包宣称“全部经独立核验销号”。",
+                        excerpt="整改复查销号句隐去了核验主体（如“经现场复查……已按规定销号”），易被收稿方质疑为原执法人员自查自验；请按实写明核验组织单位或留【待核】，严禁擅自脑补原执法单位坐实自查自验，确无外部独立核验的勿在引言打包宣称“全部经独立核验销号”。",
                     )
                 )
 
@@ -3636,6 +3636,23 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                         label="lagging-report-positive-filler",
                         match=m_pf.group(0),
                         excerpt="整体进度滞后或未达预期的汇报中，局部数据段尾出现“支撑作用初步显现”等惯性正面拔高尾句，与核心滞后判断自相矛盾，建议直接删去。",
+                    )
+                )
+
+    # 1h. 上行请示/报告误用平级敬称“贵室/贵局/贵委/贵厅/贵办/贵府”称呼上级机关
+    if re.search(r"(?:的请示|的报告|情况报告|整改报告)\s*$", first_title):
+        upward_gui_re = re.compile(r"贵(?:室|局|委|厅|办|府|部|院|署)")
+        for idx, line in enumerate(lines):
+            m_ug = upward_gui_re.search(line)
+            if m_ug:
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx + 1,
+                        severity="medium",
+                        label="upward-wrong-honorific-gui",
+                        match=m_ug.group(0),
+                        excerpt="上行请示或报告面向具备隶属/督导关系的上级机关时，禁用平级商洽称谓“贵室/贵局/贵委/贵办”，请直称上级机关全称或规范简称（如“市政府督查室”“市政府”）。",
                     )
                 )
 
