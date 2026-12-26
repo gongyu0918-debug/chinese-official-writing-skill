@@ -929,7 +929,7 @@ def read_docx(
                     if tag == "t" and elem.text:
                         if skip_hidden and elem in hidden_run_children:
                             continue
-                        pieces.append(elem.text)
+                        pieces.append(elem.text.replace("\u2060", ""))
                         line_number += elem.text.count("\n")
                     elif tag == "noBreakHyphen":
                         if skip_hidden and elem in hidden_run_children:
@@ -3653,6 +3653,81 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                         label="upward-wrong-honorific-gui",
                         match=m_ug.group(0),
                         excerpt="上行请示或报告面向具备隶属/督导关系的上级机关时，禁用平级商洽称谓“贵室/贵局/贵委/贵办”，请直称上级机关全称或规范简称（如“市政府督查室”“市政府”）。",
+                    )
+                )
+
+    # 1i. 复函/批复标题误留来文“商请/请示/呈请”导致主客倒置
+    m_rt = re.search(r"关于(?:商请|请示|呈请).{2,42}的(?:复函|批复)\s*$", first_title)
+    if m_rt and title_idx >= 0:
+        findings.append(
+            Finding(
+                path=path_label,
+                line=title_idx + 1,
+                severity="medium",
+                label="reply-title-copied-request-verb",
+                match=m_rt.group(0)[:42],
+                excerpt="复函或批复标题照搬了来文中的“商请/请示/呈请”字样导致主客倒置，请删去“商请/请示/呈请”（如改为“关于……的复函/批复”）。",
+            )
+        )
+
+    # 1j. 整改语境“销号”笔误作“报销”（如“暂不申请销号……待全额追清后再按程序报销”）
+    if "销号" in full_txt and not re.search(r"(?:差旅费|报销凭证|发票|费用报销|医疗报销|医保报销)", full_txt):
+        bx_re = re.compile(r"(?:按程序|申请|办理|予以)报销")
+        for idx, line in enumerate(lines):
+            m_bx = bx_re.search(line)
+            if m_bx:
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx + 1,
+                        severity="medium",
+                        label="rectify-xiaohao-baoxiao-typo",
+                        match=m_bx.group(0),
+                        excerpt="审计/督查整改语境中出现“按程序报销/申请报销”，疑似“申请销号/报请销号”笔误，请核改。",
+                    )
+                )
+
+    # 1k. 同篇函件/复函/批复内混用相同后缀的“你×”与“贵×”（如前称“你局”、后称“贵局”）
+    if re.search(r"(?:的复函|的函|的批复)\s*$", first_title):
+        ni_hits: dict[str, int] = {}
+        gui_hits: dict[str, int] = {}
+        pron_re = re.compile(r"(你|贵)(局|委|厅|办|部|院|署|府|单位|司|公司)")
+        for idx, line in enumerate(lines):
+            if idx == title_idx:
+                continue
+            unquoted = re.sub(r"“[^”]*”|《[^》]*》", "", line)
+            for m_p in pron_re.finditer(unquoted):
+                p_kind, p_unit = m_p.group(1), m_p.group(2)
+                if p_kind == "你" and p_unit not in ni_hits:
+                    ni_hits[p_unit] = idx + 1
+                elif p_kind == "贵" and p_unit not in gui_hits:
+                    gui_hits[p_unit] = idx + 1
+        for p_unit in sorted(set(ni_hits) & set(gui_hits)):
+            findings.append(
+                Finding(
+                    path=path_label,
+                    line=max(ni_hits[p_unit], gui_hits[p_unit]),
+                    severity="medium",
+                    label="mixed-ni-gui-pronoun",
+                    match=f"你{p_unit}/贵{p_unit}",
+                    excerpt=f"同篇公文混用第二人称“你{p_unit}”与“贵{p_unit}”，正式发文应全篇统一称谓。",
+                )
+            )
+
+    # 1l. 行政机关/政府报告向同级纪委派定常态核查或督查任务（府纪权责越位）
+    if not re.search(r"(?:纪委|监委|纪检监察)", first_title):
+        jw_task_re = re.compile(r"(?:由)?[省市县区乡镇]纪委(?:定期|每月|每季度|每周|负责|牵头|按月|按季)(?:对|开展|实施|督查|核查|检查)")
+        for idx, line in enumerate(lines):
+            m_jw = jw_task_re.search(line)
+            if m_jw:
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx + 1,
+                        severity="medium",
+                        label="gov-assigns-jiwei-task",
+                        match=m_jw.group(0),
+                        excerpt="人民政府或行政部门无权向同级纪检监察机关派定常态化核查/督查任务，宜改为“主动接受同级纪委监督”或仅据实写明既往核查事实。",
                     )
                 )
 
@@ -6575,6 +6650,42 @@ def public_release_leak_findings(path_label: str, source: ScanSource) -> list[Fi
                         excerpt=msg,
                     )
                 )
+    # 未作出行政处罚决定的立案调查公开通告，表格直出自然人全名提示脱敏（如“张某”）
+    full_pub_txt = "\n".join(source.lines)
+    if re.search(r"(?:立案调查|调查取证阶段|尚未作出(?:行政)?处罚决定|正在调查处理)", full_pub_txt):
+        name_col_idx: int | None = None
+        for idx, line in enumerate(source.lines):
+            s_ln = line.strip()
+            if not (s_ln.startswith("|") and s_ln.endswith("|")):
+                name_col_idx = None
+                continue
+            cells = [c.strip() for c in s_ln.strip("|").split("|")]
+            if all(re.fullmatch(r":?-{2,}:?", c.replace(" ", "")) for c in cells if c):
+                continue
+            if name_col_idx is None:
+                for ci, cell in enumerate(cells):
+                    if re.search(r"(?:经营者|当事人|涉事人|负责人|违法人员|摊主)", cell):
+                        name_col_idx = ci
+                        break
+                continue
+            if name_col_idx < len(cells):
+                val_c = re.sub(r"[*`\s]", "", cells[name_col_idx])
+                if (
+                    re.fullmatch(r"[\u4e00-\u9fff]{2,3}", val_c)
+                    and "某" not in val_c
+                    and not re.search(r"(?:公司|店铺|商行|超市|市场|中心|工厂|企业|药房|饭店|餐厅|摊位|部|厂|店|铺|行)$", val_c)
+                ):
+                    findings.append(
+                        Finding(
+                            path=path_label,
+                            line=idx + 1,
+                            severity="medium",
+                            label="public-pending-case-full-name",
+                            match=val_c,
+                            excerpt="公开通告尚处立案调查取证阶段、未作出行政处罚决定时，表格直出自然人全名存在未定性先示众与个人信息风险；建议匿名化为“张某”等，表内保留“涉嫌”表述，待处罚决定生效后再依法公示。",
+                        )
+                    )
+                    break
     return findings
 
 

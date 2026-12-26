@@ -344,26 +344,11 @@ def _run(
     clean_t = _sanitize_xml_text(text)
     rpr_xml = _rpr(east_asia, sz_half_pt, bold=bold, unbold=unbold, color=color, ascii_font=ascii_font, char_spacing=char_spacing, char_scale=char_scale)
     if keep_phone_together and re.search(r"(?<=\d)-(?=\d)", clean_t):
-        parts = re.split(r"(?<=\d)-(?=\d)", clean_t)
-        inner = "<w:noBreakHyphen/>".join(
-            f'<w:t xml:space="preserve">{xml_escape(seg)}</w:t>' for seg in parts
-        )
-        return f"<w:r>{rpr_xml}{inner}</w:r>"
+        joined = re.sub(r"(?<=\d)-(?=\d)", "\u2060-\u2060", clean_t)
+        return f'<w:r>{rpr_xml}<w:t xml:space="preserve">{xml_escape(joined)}</w:t></w:r>'
     if not keep_phone_together and _BODY_PHONE_RE.search(clean_t):
-        out: list[str] = []
-        pos = 0
-        for m in _BODY_PHONE_RE.finditer(clean_t):
-            if m.start() > pos:
-                out.append(f'<w:t xml:space="preserve">{xml_escape(clean_t[pos:m.start()])}</w:t>')
-            out.append(
-                "<w:noBreakHyphen/>".join(
-                    f'<w:t xml:space="preserve">{xml_escape(sp)}</w:t>' for sp in m.group(0).split("-")
-                )
-            )
-            pos = m.end()
-        if pos < len(clean_t):
-            out.append(f'<w:t xml:space="preserve">{xml_escape(clean_t[pos:])}</w:t>')
-        return f"<w:r>{rpr_xml}{''.join(out)}</w:r>"
+        joined = _BODY_PHONE_RE.sub(lambda m: m.group(0).replace("-", "\u2060-\u2060"), clean_t)
+        return f'<w:r>{rpr_xml}<w:t xml:space="preserve">{xml_escape(joined)}</w:t></w:r>'
     return f'<w:r>{rpr_xml}<w:t xml:space="preserve">{xml_escape(clean_t)}</w:t></w:r>'
 
 
@@ -1767,24 +1752,17 @@ def _is_table_summary_row(row: list[str], *, first_col_is_seq: bool = False) -> 
     return False
 
 
-def _render_markdown_table(
-    tbl_data: dict,
+def _calc_table_col_widths(
+    headers: list[str],
+    rows: list[list[str]],
     *,
-    table_style: str = "grid",
-    keep_with_footnote: bool = False,
     table_width: int = CONTENT_W,
-    fonts: FontSpec = _DEFAULT_FONTS,
-    compact_rows: bool = False,
-) -> str:
-    """Render a Markdown pipe table as a clean GB/T 9704 fixed-width OOXML table (`grid` or `three-line`)."""
-    headers: list[str] = [_normalize_cjk_header_parens(h) for h in tbl_data["headers"]]
-    raw_aligns: list[str | None] = list(tbl_data.get("aligns") or [])
-    rows: list[list[str]] = tbl_data["rows"]
+    sz: int = 24,
+    cell_lr_pad: int = 220,
+) -> tuple[list[int], list[list[str]]]:
+    """Calculate single-source-of-truth column widths (dxa) and non-empty cell samples for a Markdown table."""
     ncols = max(1, len(headers))
-    is_three_line = table_style == "three-line"
-    sz, cell_lr_pad = _table_font_size_and_pad(ncols)
     char_tw = sz * 10
-    line_tw = 320 if sz <= 20 else (360 if sz <= 24 else 400)
 
     def _max_line_w(cell_txt: str) -> float:
         clean = _strip_inline_bold_markers(cell_txt)
@@ -1814,13 +1792,11 @@ def _render_markdown_table(
         )
         m_hu = _TBL_HDR_UNIT_SPLIT_RE.match(hdr_clean)
         is_seq_col = bool(_TBL_SEQ_HDR_RE.match(hdr_clean))
-        # Compact 2-line header estimate for narrow numeric/code columns (only when data exists & space is tight)
         if is_seq_col and max_data_w <= 3.0:
             max_w = max(hdr_w, max_data_w, 2.0)
             floor_c = min(max(hdr_w + 0.25, max_data_w + 0.2), 3.0)
             eff_w = max(2.2, min(max_w + 0.3, 3.0))
         elif max_data_w == 0.0:
-            # Blank fill-in template column: honor full header width so wide landscape template headers don't orphan-wrap
             max_w = max(hdr_w, 3.0)
             floor_c = min(hdr_w + 0.35, 9.0 if table_width > CONTENT_W else 5.2)
             eff_w = max(3.5, min(max_w, 8.5) + (max(0.0, max_w - 8.5) ** 0.88))
@@ -1848,7 +1824,6 @@ def _render_markdown_table(
             max_w = max(hdr_w, max_data_w)
             cap_text = 7.8 if (ncols <= 5 and max_data_w <= 8.2) else 4.6
             floor_c = min(max(max_data_w + (0.3 if cap_text > 4.6 else 0.0), min(hdr_w, 4.5)), cap_text)
-            # Protect short headers (<=6.2 ems for <=5 cols, <=5.5 ems for 6 cols, <=4.5 ems for 7 cols) including 县（市、区） from orphan wraps
             if (0.0 < hdr_w <= 6.2 and ncols <= 5) or (0.0 < hdr_w <= 5.5 and ncols <= 6) or (0.0 < hdr_w <= 4.5 and ncols <= 7):
                 floor_c = max(floor_c, hdr_w + 0.3)
             eff_w = max(3.5, min(max_w, 7.0) + (max(0.0, max_w - 7.0) ** 0.88))
@@ -1859,16 +1834,12 @@ def _render_markdown_table(
             single_need_dxa = round((hdr_w + 0.15) * char_tw) + cell_lr_pad + 40
             hdr_unit_single_mins.append((c_idx, single_need_dxa, hdr_w + 0.15))
 
-    # When a roomy 2-6 col table has ample width (without cramping long prose columns into multi-line wraps),
-    # prevent short `(unit)` headers from orphan-wrapping inconsistently
     if hdr_unit_single_mins and sum(col_mins) < table_width:
         upgraded_mins = list(col_mins)
         upgraded_set = {c_i for c_i, _, _ in hdr_unit_single_mins}
         for c_i, need_dxa, _ in hdr_unit_single_mins:
             if need_dxa > upgraded_mins[c_i]:
                 upgraded_mins[c_i] = need_dxa
-        # Reserve natural single-line width for non-upgraded prose columns so upgrading a numeric `(unit)` header
-        # never steals width and forces long description cells to wrap onto extra lines
         natural_total = 0
         for c_i in range(ncols):
             if c_i in upgraded_set:
@@ -1901,7 +1872,6 @@ def _render_markdown_table(
             col_widths = [max(180, int(w * scale)) for w in raw_widths]
         else:
             col_widths = raw_widths
-    # Reconcile rounding safely across widest columns without violating min width 180 dxa
     diff = table_width - sum(col_widths)
     if diff != 0:
         step = 1 if diff > 0 else -1
@@ -1917,6 +1887,79 @@ def _render_markdown_table(
                     break
                 best = max(reducible, key=lambda idx: col_widths[idx])
                 col_widths[best] -= 1
+    return col_widths, col_samples
+
+
+def _estimate_table_body_lines(
+    tbl_data: dict,
+    *,
+    table_width: int = CONTENT_W,
+    compact_rows: bool = False,
+) -> int:
+    """Estimate rendered vertical height of a Markdown table in 22-line/page GB/T 9704 body-line units (560 twips)."""
+    headers: list[str] = [_normalize_cjk_header_parens(h) for h in (tbl_data.get("headers") or [])]
+    rows: list[list[str]] = list(tbl_data.get("rows") or [])
+    if not headers:
+        return max(1, len(rows) + 1)
+    ncols = max(1, len(headers))
+    sz, cell_lr_pad = _table_font_size_and_pad(ncols)
+    char_tw = sz * 10
+    line_tw = 320 if sz <= 20 else (360 if sz <= 24 else 400)
+    col_widths, _ = _calc_table_col_widths(headers, rows, table_width=table_width, sz=sz, cell_lr_pad=cell_lr_pad)
+    cell_tb_mar = 42 if compact_rows else 70
+    cell_p_pad = 14 if compact_rows else 35
+    row_chrome = 2 * (cell_tb_mar + cell_p_pad) + 20
+
+    def _cell_lines(txt: str, width: int, is_hdr: bool = False) -> int:
+        clean = _strip_inline_bold_markers(txt).strip()
+        if not clean:
+            return 1
+        usable = max(1.5, (width - cell_lr_pad - 20) / max(char_tw, 1))
+        if is_hdr and "\n" not in clean:
+            m_hu = _TBL_HDR_UNIT_SPLIT_RE.match(clean)
+            if (
+                m_hu
+                and len(m_hu.group(1)) >= 2
+                and not re.fullmatch(r"[省市县区乡镇]", m_hu.group(1))
+                and _display_width_chars(clean) > usable
+            ):
+                clean = f"{m_hu.group(1)}\n{m_hu.group(2)}"
+        segs = clean.splitlines() or [clean]
+        # Slightly conservative CJK wrapping divisor (0.95) matches LibreOffice/Word line breaks
+        return sum(max(1, math.ceil(_display_width_chars(s) / max(1.2, usable * 0.95))) for s in segs)
+
+    hdr_rl = max(_cell_lines(headers[i], col_widths[i], is_hdr=True) for i in range(ncols))
+    total_tw = hdr_rl * line_tw + row_chrome
+    for r in rows:
+        max_rl = 1
+        for i in range(min(ncols, len(r))):
+            max_rl = max(max_rl, _cell_lines(r[i], col_widths[i], is_hdr=False))
+        total_tw += max_rl * line_tw + row_chrome
+    total_tw += 280  # paragraph before/after spacing around table
+    return max(len(rows) + 1, math.ceil(total_tw / 560.0))
+
+
+def _render_markdown_table(
+    tbl_data: dict,
+    *,
+    table_style: str = "grid",
+    keep_with_footnote: bool = False,
+    table_width: int = CONTENT_W,
+    fonts: FontSpec = _DEFAULT_FONTS,
+    compact_rows: bool = False,
+) -> str:
+    """Render a Markdown pipe table as a clean GB/T 9704 fixed-width OOXML table (`grid` or `three-line`)."""
+    headers: list[str] = [_normalize_cjk_header_parens(h) for h in tbl_data["headers"]]
+    raw_aligns: list[str | None] = list(tbl_data.get("aligns") or [])
+    rows: list[list[str]] = tbl_data["rows"]
+    ncols = max(1, len(headers))
+    is_three_line = table_style == "three-line"
+    sz, cell_lr_pad = _table_font_size_and_pad(ncols)
+    char_tw = sz * 10
+    line_tw = 320 if sz <= 20 else (360 if sz <= 24 else 400)
+    col_widths, col_samples = _calc_table_col_widths(
+        headers, rows, table_width=table_width, sz=sz, cell_lr_pad=cell_lr_pad
+    )
 
     # Resolve column alignments: explicit Markdown colons > semantic auto-inference (seq center, numeric right, short/date center, prose left)
     first_col_is_seq = bool(
@@ -2021,6 +2064,17 @@ def _render_markdown_table(
                 and _display_width_chars(cell_txt.strip()) * char_tw > (width - cell_lr_pad - 20)
             ):
                 cell_txt = f"{m_hu.group(1)}\n{m_hu.group(2)}"
+        elif not header and "\n" not in cell_txt:
+            # Prevent non-header label cells from splitting mid-parenthesis inside trailing units like （亿元）/（万元）
+            m_bu = _TBL_HDR_UNIT_SPLIT_RE.match(cell_txt.strip())
+            if m_bu and len(m_bu.group(1)) >= 4 and len(m_bu.group(2)) <= 7:
+                usable_c = max(2.0, (width - cell_lr_pad - 20) / max(char_tw, 1)) * 0.95
+                stem_w = _display_width_chars(m_bu.group(1))
+                unit_w = _display_width_chars(m_bu.group(2))
+                if (stem_w + unit_w) > usable_c and unit_w <= usable_c:
+                    rem_on_last = usable_c - (stem_w % usable_c if stem_w >= usable_c else stem_w)
+                    if 0.6 <= rem_on_last < unit_w:
+                        cell_txt = f"{m_bu.group(1)}\n{m_bu.group(2)}"
         is_ascii_summary = bool(is_summary and not header and cell_txt.strip() and not re.search(r"[\u4e00-\u9fff]", cell_txt))
         is_mixed_num_summary = bool(
             is_summary and not header and not is_ascii_summary and re.search(r"[0-9]", cell_txt)
@@ -3397,11 +3451,12 @@ def build_docx(
             kn = idx_a < att_total - 1 or has_signoff
             if idx_a == 0:
                 m_num0 = re.match(r"^附件[：:]\s*(\d+\.\s*)", att_line)
+                att0_sp = min(-5, _orphan_condense_spacing_twips(att_line, first_line_chars=2.0, line_width_mm=156.0))
                 if m_num0:
                     num_c = _att_num_prefix_chars(m_num0.group(1))
                     blocks.append(
                         _p(
-                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii),
+                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=att0_sp),
                             left_chars=500 + num_c,
                             hanging_chars=300 + num_c,
                             emit_char_units=False,
@@ -3411,7 +3466,7 @@ def build_docx(
                 else:
                     blocks.append(
                         _p(
-                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii),
+                            _run(att_line, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=att0_sp),
                             left_chars=500,
                             hanging_chars=300,
                             emit_char_units=False,
@@ -3854,6 +3909,7 @@ def build_docx(
             has_colophon=has_colophon,
             seal_mode=seal_mode,
             compact_ordinary=compact_ordinary_tail,
+            entity_attachments=all_entity_atts,
         )
         pagination_note = ""
         orphan_tail_limit = (8 if parsed.get("postscript") else 6) if (has_colophon and not colophon_separate_page) else 3
@@ -3962,8 +4018,9 @@ def _estimate_pagination(
     has_colophon: bool,
     seal_mode: str = "stamped",
     compact_ordinary: bool = False,
+    entity_attachments: list[dict[str, object]] | None = None,
 ) -> tuple[int, int]:
-    """按 GB/T 9704-2012 每面 22 行 × 每行 28 字估算总页数与末页行数。"""
+    """按 GB/T 9704-2012 每面 22 行 × 每行 28 字估算总页数与末页行数（含多行表格换算与另面/横排附件页数）。"""
     lines = 0
     if profile == "formal-preprinted":
         lines += max(round((letterhead_reserve_mm - 37.0) / 9.88), 0) + (1 if has_doc_no else 0) + 2
@@ -3982,8 +4039,7 @@ def _estimate_pagination(
     body_seq = parsed["body_items"]
     for idx_b, (kind, item) in enumerate(body_seq):
         if kind == "table" and isinstance(item, dict):
-            nrows_t = len(item.get("rows", []))
-            tbl_h = nrows_t + (1 if (compact_ordinary and nrows_t >= 5) else 2)
+            tbl_h = _estimate_table_body_lines(item, table_width=CONTENT_W, compact_rows=compact_ordinary)
             # Formal redhead documents: when a heading+intro+table block straddles the bottom of Page 1,
             # Word/LibreOffice keepNext pushes the entire block to top of Page 2, leaving Page 1's bottom blank.
             if profile == "formal-digital" and 12 <= lines < 22 and (lines + tbl_h) > 22:
@@ -4021,20 +4077,49 @@ def _estimate_pagination(
         lines += 1 + math.ceil(ap_weight)
     if parsed.get("approval_table_lines"):
         lines += 1 + max(2, len(parsed["approval_table_lines"]))
-    for app_doc in parsed.get("appended_docs") or []:
-        # Appended doc starts on a new page; round current line count up to page boundary
-        if lines % 22 != 0:
-            lines += 22 - (lines % 22)
-        lines += (2 if app_doc.get("label") else 0) + len(_wrap_trapezoid_title(app_doc["title"])) + 1
-        for akind, aitem in app_doc["body_items"]:
-            if akind == "table" and isinstance(aitem, dict):
-                lines += len(aitem.get("rows", [])) + 2
-            else:
-                lines += max(1, math.ceil((_display_width_chars(str(aitem)) + 2.0) / 28.0))
-    if has_colophon:
-        lines += 3
+    att_docs = entity_attachments if entity_attachments is not None else (parsed.get("appended_docs") or [])
+    last_orient = "portrait"
     pages = max(1, math.ceil(lines / 22.0))
     tail = lines - (pages - 1) * 22
+    if att_docs:
+        for app_doc in att_docs:
+            app_items = app_doc.get("body_items") or []
+            raw_o = app_doc.get("orientation")
+            if raw_o in {"portrait", "landscape"}:
+                att_o = str(raw_o)
+            else:
+                has_wide = any(k == "table" and isinstance(v, dict) and len(v.get("headers") or []) >= 6 for k, v in app_items)
+                att_o = "landscape" if has_wide else "portrait"
+            last_orient = att_o
+            att_tw = LANDSCAPE_CONTENT_W if att_o == "landscape" else CONTENT_W
+            page_cap = 15 if att_o == "landscape" else 22
+            line_chars = 42.0 if att_o == "landscape" else 28.0
+            att_lines = (2 if app_doc.get("label") else 0)
+            app_t = str(app_doc.get("title") or "").strip()
+            if app_t:
+                att_lines += len(_wrap_trapezoid_title(app_t, max_chars_per_line=(26.0 if att_o == "landscape" else 19.0))) + 1
+            for akind, aitem in app_items:
+                if akind == "table" and isinstance(aitem, dict):
+                    att_lines += _estimate_table_body_lines(aitem, table_width=att_tw, compact_rows=False)
+                else:
+                    att_lines += max(1, math.ceil((_display_width_chars(str(aitem)) + 2.0) / line_chars))
+            att_pages = max(1, math.ceil(att_lines / float(page_cap)))
+            pages += att_pages
+            tail = att_lines - (att_pages - 1) * page_cap
+        if has_colophon:
+            if last_orient == "landscape" and profile != "letter":
+                pages += 1
+                tail = 3
+            else:
+                tail += 3
+                if tail > 22:
+                    pages += 1
+                    tail -= 22
+    else:
+        if has_colophon:
+            lines += 3
+        pages = max(1, math.ceil(lines / 22.0))
+        tail = lines - (pages - 1) * 22
     return pages, tail
 
 
