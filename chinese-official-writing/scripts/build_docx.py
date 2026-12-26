@@ -165,7 +165,14 @@ LETTERHEAD_LINE_RE = re.compile(r"^(?!关于)[\u4e00-\u9fff（）()]{2,30}文件
 _CORP_LETTERHEAD_LINE_RE = re.compile(
     r"^(?!关于)[\u4e00-\u9fff（）()]{4,32}(?:有限公司|有限责任公司|股份有限公司|集团公司|集团|公司|合伙企业|银行|事务所)$"
 )
-HEADER_META_LINE_RE = re.compile(r"^(?:办复类别|办理类别|分类意见|公开属性|信息公开属性|密级|紧急程度)[：:]\s*[^\n。！？；;]{1,32}$")
+HEADER_META_LINE_RE = re.compile(
+    r"^(?:(?:份号|办复类别|办理类别|办理结果|分类意见|分类|公开属性|信息公开属性|密级|紧急程度)[：:]\s*[^\n。！？；;]{1,32}"
+    r"|(?:主动公开|依申请公开|不予公开|[ABC]类|【[ABC]类】))$"
+)
+_HEADER_META_RIGHT_RE = re.compile(r"^(?:(?:办复类别|办理类别|办理结果|分类意见|分类)[：:]|[ABC]类$|【[ABC]类】$)")
+_GOV_ORG_SUFFIX_RE = re.compile(r"(?:人民政府|政府|委员会|办公厅|办公室|局|厅|部|署|监察委|法院|检察院)$")
+_FORMAL_WENJIAN_TITLE_RE = re.compile(r"(?:通知|通报|批复|决定|决议|意见|请示|报告)(?:（[^）]{1,8}）)?$")
+_NO_WENJIAN_DOCNO_RE = re.compile(r"(?:函|建复|提复|议复|明电|令|纪要)〔")
 _TITLE_GENRE_TAIL_RE = re.compile(
     r"(?:通知|请示|报告|意见|批复|答复|答复函|复函|回函|通报|决定|决议|办法|方案|通告|公告|公示|纪要|函|说明|预案|细则|规程|规定|台账|清单|讲话|致辞|提醒|初报|续报|终报|总结|述职)(?:（[^）]{1,8}）)?$"
 )
@@ -318,6 +325,9 @@ def _rpr(
     )
 
 
+_BODY_PHONE_RE = re.compile(r"(?<!\d)(?:0\d{2,3}-\d{7,8}|400-\d{3}-\d{4})(?!\d)")
+
+
 def _run(
     text: str,
     east_asia: str,
@@ -339,6 +349,21 @@ def _run(
             f'<w:t xml:space="preserve">{xml_escape(seg)}</w:t>' for seg in parts
         )
         return f"<w:r>{rpr_xml}{inner}</w:r>"
+    if not keep_phone_together and _BODY_PHONE_RE.search(clean_t):
+        out: list[str] = []
+        pos = 0
+        for m in _BODY_PHONE_RE.finditer(clean_t):
+            if m.start() > pos:
+                out.append(f'<w:t xml:space="preserve">{xml_escape(clean_t[pos:m.start()])}</w:t>')
+            out.append(
+                "<w:noBreakHyphen/>".join(
+                    f'<w:t xml:space="preserve">{xml_escape(sp)}</w:t>' for sp in m.group(0).split("-")
+                )
+            )
+            pos = m.end()
+        if pos < len(clean_t):
+            out.append(f'<w:t xml:space="preserve">{xml_escape(clean_t[pos:])}</w:t>')
+        return f"<w:r>{rpr_xml}{''.join(out)}</w:r>"
     return f'<w:r>{rpr_xml}<w:t xml:space="preserve">{xml_escape(clean_t)}</w:t></w:r>'
 
 
@@ -866,6 +891,7 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
         "征求", "复函", "说明", "清单", "排查", "清淤", "疏通", "维修", "抢修", "迁改", "替换", "更换",
         "维护", "运维", "抗旱", "防火", "防雷", "防灾", "减灾", "救灾", "隐患", "风险", "食品", "校园",
         "食堂", "餐饮", "冷链", "卫生", "公交", "停车", "泊位", "路侧", "桥梁", "隧道", "排水", "供水",
+        "排水防涝", "雨水调蓄", "调蓄池", "用地预审", "联勤联动", "迎峰度夏", "灵活就业", "职业伤害", "大额资金", "审批权限",
         "供电", "供气", "通信", "光缆", "费用", "奖补", "招标", "投标", "合同", "结算", "核查", "复核",
         "销号", "监督", "处罚", "处分", "评价", "评审", "核准", "备案", "登记", "许可", "资质", "流程",
         "职责", "分工", "责任", "落实", "组织", "配合", "支持", "指导", "督促", "抽查", "巡查", "突出",
@@ -2461,6 +2487,64 @@ def _render_banner_runs(lines: list[str], sz: int, *, fonts: FontSpec = _DEFAULT
     return "".join(parts)
 
 
+def _render_header_meta_bar(header_meta: list[str], *, fonts: FontSpec = _DEFAULT_FONTS, after_twips: int = 0) -> tuple[str, int]:
+    """Render GB/T 9704 top-of-page-1 metadata (left: 密级/公开属性; right: 办理类别 A/B/C类) ABOVE the redhead."""
+    left_items: list[str] = []
+    right_items: list[str] = []
+    for ln in header_meta:
+        s = ln.strip()
+        if not s:
+            continue
+        if _HEADER_META_RIGHT_RE.match(s):
+            right_items.append(s)
+        else:
+            left_items.append(s)
+    n_rows = max(len(left_items), len(right_items), 1)
+    if left_items and right_items:
+        half_w = CONTENT_W // 2
+        right_w = CONTENT_W - half_w
+        no_bdr = (
+            "<w:tblBorders>"
+            '<w:top w:val="none"/><w:bottom w:val="none"/><w:insideH w:val="none"/>'
+            '<w:left w:val="none"/><w:right w:val="none"/><w:insideV w:val="none"/>'
+            "</w:tblBorders>"
+        )
+        left_ps = "".join(
+            _p(_run(it, fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii), jc="left", line_twips=440, line_rule="exact", after=(after_twips if i == len(left_items) - 1 else 0), keep_next=True)
+            for i, it in enumerate(left_items)
+        )
+        right_ps = "".join(
+            _p(_run(it, fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii), jc="right", line_twips=440, line_rule="exact", after=(after_twips if i == len(right_items) - 1 else 0), keep_next=True)
+            for i, it in enumerate(right_items)
+        )
+        tbl = (
+            "<w:tbl><w:tblPr>"
+            f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/><w:jc w:val="center"/>{no_bdr}<w:tblLayout w:type="fixed"/>'
+            '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>'
+            "</w:tblPr>"
+            f'<w:tblGrid><w:gridCol w:w="{half_w}"/><w:gridCol w:w="{right_w}"/></w:tblGrid>'
+            "<w:tr><w:trPr><w:cantSplit/></w:trPr>"
+            f'<w:tc><w:tcPr><w:tcW w:w="{half_w}" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>{left_ps}</w:tc>'
+            f'<w:tc><w:tcPr><w:tcW w:w="{right_w}" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>{right_ps}</w:tc>'
+            "</w:tr></w:tbl>"
+        )
+        return tbl, n_rows
+    only_items = right_items if right_items else left_items
+    jc_side = "right" if right_items else "left"
+    ps = "".join(
+        _p(
+            _run(it, fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii),
+            jc=jc_side,
+            line_twips=440,
+            line_rule="exact",
+            after=(after_twips if i == len(only_items) - 1 else 0),
+            keep_next=True,
+        )
+        for i, it in enumerate(only_items)
+    )
+    return ps, n_rows
+
+
 def _render_joint_redhead_table(orgs: list[str], *, fonts: FontSpec = _DEFAULT_FONTS) -> str:
     """GB/T 9704 §7.2.4 basic 2-organ joint redhead centered cleanly across 156mm with shared vertical 文件."""
     clean_orgs = [re.sub(r"文件$", "", o.strip()).strip() or o.strip() for o in orgs if o.strip()]
@@ -2669,10 +2753,17 @@ def build_docx(
     doc_rels_extra: list[str] = []
     need_letter_first_footer = profile == "letter"
 
-    # 1. Letterhead / Header zone
+    # 1. Letterhead / Header zone (GB/T 9704 §7.2.1–§7.2.4: top-left/top-right header_meta sits ABOVE the redhead)
     title_before = 0
+    top_meta_lines = parsed.get("header_meta") or []
+    top_meta_rows = 0
+    if top_meta_lines:
+        meta_after = 360 if profile == "letter" else (240 if profile == "ordinary" else 0)
+        meta_xml, top_meta_rows = _render_header_meta_bar(top_meta_lines, fonts=fonts, after_twips=meta_after)
+        blocks.append(meta_xml)
+
     if profile == "formal-preprinted":
-        extra_mm = max(letterhead_reserve_mm - 37.0, 0.0)
+        extra_mm = max(letterhead_reserve_mm - 37.0 - (top_meta_rows * 8.0), 0.0)
         if extra_mm > 0:
             blocks.append(_p("", jc="left", line_twips=mm_to_twips(extra_mm)))
         if effective_doc_no and effective_signer:
@@ -2696,6 +2787,8 @@ def build_docx(
             # 开源版仅保留基础双机关联合头（多排联合红头与复杂盖章矩阵归属专业版分层能力）
             if len(org_list) > 2:
                 warnings.append("开源版标准联合发文红头面向基础双机关联合头；3家以上多排联合盖章矩阵请在专业版中处理")
+            if top_meta_rows:
+                blocks.append(_vspacer_p(mm_to_twips(8.0)))
             blocks.append(_render_joint_redhead_table(org_list, fonts=fonts))
             blocks.append(_blank_p(line_twips=200))
             if eff_party_star:
@@ -2743,10 +2836,23 @@ def build_docx(
             blocks.append(_blank_p())
         else:
             # 单机关标准电子红头（GB/T 9704—2012 §7.2.4–§7.2.7 精准实渲落位：红墨上缘距版心上缘35mm、标志下空二行、字号下4mm居中156mm红线、线下空二行）
-            blocks.append(_vspacer_p(mm_to_twips(30.5)))
+            rh_drop_mm = max(12.0, 30.5 - top_meta_rows * 9.0) if top_meta_rows else 30.5
+            blocks.append(_vspacer_p(mm_to_twips(rh_drop_mm)))
             banner_text = (org_primary or parsed.get("inline_org") or parsed["sign_unit"] or "").strip()
             if not org_primary and not parsed.get("inline_org") and parsed["sign_unit"]:
                 warnings.append("formal-digital 版式未显式传 --org，已临时借用落款单位作版头；正式红头通常须以“……文件”结尾，请显式传入 --org")
+            elif banner_text:
+                raw_title_chk = (parsed.get("title") or "").strip()
+                if banner_text.endswith("文件") and re.search(r"(?:命令|令|纪要)$", raw_title_chk):
+                    warnings.append("命令（令）与会议纪要按 GB/T 9704 §10.2–§10.3 使用专有标志，红头不应加“文件”二字")
+                elif (
+                    not banner_text.endswith("文件")
+                    and _GOV_ORG_SUFFIX_RE.search(banner_text)
+                    and not _CORP_LETTERHEAD_LINE_RE.match(banner_text)
+                    and _FORMAL_WENJIAN_TITLE_RE.search(raw_title_chk)
+                    and not (effective_doc_no and _NO_WENJIAN_DOCNO_RE.search(effective_doc_no))
+                ):
+                    warnings.append("党政机关标准正式红头（通知/通报/批复/决定等）按 GB/T 9704 §7.2.4 通常在机关全称后加“文件”二字；函字号、建议提案答复、命令、纪要、议案及企业红头可不加“文件”")
             if banner_text:
                 rh_sz, _, rh_scale = _redhead_font_metrics([banner_text], base_hp=84, usable_pt=428.0)
                 blocks.append(
@@ -2805,6 +2911,8 @@ def build_docx(
         # GB/T 9704 §10.1 信函式：上边距30mm，清秀小红标宋标志下4mm印170mm上粗下细红双线，发文字号距双线3号字高7/8顶格居版心右边缘，字号下空二行排标题
         banner_text = (org_primary or parsed.get("inline_org") or parsed["sign_unit"] or "").strip()
         if banner_text:
+            if banner_text.endswith("文件"):
+                warnings.append("信函式（GB/T 9704 §10.1）发文机关标志只用机关全称或规范简称、不加“文件”二字，已自动去除“文件”；如需带“文件”标准红头请改用 formal-digital")
             clean_let_banner = re.sub(r"文件$", "", banner_text).strip() or banner_text
             let_len = _display_width_chars(clean_let_banner)
             let_base_hp = 72 if let_len <= 7.0 else (64 if let_len <= 12.0 else 58)
@@ -2853,8 +2961,10 @@ def build_docx(
             )
         title_before = 960 if effective_doc_no else 720
     elif profile == "minutes":
+        if org_primary and org_primary.strip().endswith("文件"):
+            warnings.append("纪要式（GB/T 9704 §10.3）标志应为“××会议纪要”，不应加“文件”二字")
         if org_primary or effective_doc_no:
-            blocks.append(_vspacer_p(mm_to_twips(30.5)))
+            blocks.append(_vspacer_p(mm_to_twips(max(12.0, 30.5 - top_meta_rows * 9.0) if top_meta_rows else 30.5)))
         if org_primary:
             min_sz, _, min_scale = _redhead_font_metrics([org_primary], base_hp=64, usable_pt=428.0)
             blocks.append(
@@ -2889,22 +2999,6 @@ def build_docx(
                 )
             )
             title_before = 1000
-
-    # 1.5 Optional header metadata lines (e.g. 办理类别：B类 / 公开属性：主动公开) above title
-    if parsed.get("header_meta"):
-        hm_first_before = 120 if (profile == "letter" and effective_doc_no) else title_before
-        for hm_idx, hm_line in enumerate(parsed["header_meta"]):
-            blocks.append(
-                _p(
-                    _run(hm_line, fonts.body, 32, ascii_font=fonts.ascii),
-                    jc="right",
-                    right_chars=100,
-                    before=(hm_first_before if hm_idx == 0 else 0),
-                    emit_char_units=False,
-                    keep_next=True,
-                )
-            )
-        title_before = 560
 
     # 2. Main Title (独立样式，不入目录，二号方正小标宋简体/Songti SC，梯形/菱形智能断行，固定行距31磅=620 twips)
     display_title = parsed["title"]
@@ -3745,7 +3839,7 @@ def build_docx(
             compact_ordinary=compact_ordinary_tail,
         )
         pagination_note = ""
-        orphan_tail_limit = 6 if (has_colophon and not colophon_separate_page) else 3
+        orphan_tail_limit = (8 if parsed.get("postscript") else 6) if (has_colophon and not colophon_separate_page) else 3
         if est_pages >= 2 and 1 <= tail_lines <= orphan_tail_limit:
             has_multi_row_tbl = any(
                 k == "table" and isinstance(it, dict) and len(it.get("rows") or []) >= 5
