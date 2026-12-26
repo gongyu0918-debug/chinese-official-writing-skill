@@ -3568,6 +3568,77 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                     )
                 )
 
+    # 1g. 严厉接稿人反向校准（R11）：无主体模糊核验销号、相邻语词冗余、民生停水应急客服/汇报腔、滞后汇报段尾正面拔高打脸
+    if re.search(r"(?:整改|销号|核验|督查通报)", full_txt):
+        passive_verify_re = re.compile(
+            r"(?<![局委办院站科处队组心所方师人长员会部厅署构])经(?:现场)?(?:复查|复核|核验)[，,][^。\n]{0,48}(?:销号|合格)"
+        )
+        for idx, line in enumerate(lines):
+            m_pv = passive_verify_re.search(line)
+            if m_pv:
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx + 1,
+                        severity="medium",
+                        label="ungrounded-verification-actor",
+                        match=m_pv.group(0)[:42],
+                        excerpt="整改复查销号句隐去了核验主体（如“经现场复查……已按规定销号”），易被收稿方质疑为原执法人员自查自验；请明确写清核验组织单位或人员，确无外部独立核验的勿在引言打包宣称“全部经独立核验销号”。",
+                    )
+                )
+
+    redundancy_patterns = (
+        (re.compile(r"现场[^，。；\n]{0,6}当场"), "“现场”与“当场”近距语义重复，删去其一更精干。"),
+        (re.compile(r"拟申请[^。；\n]{0,40}拟申请"), "同句连用两次“拟申请”，建议精简去重。"),
+        (re.compile(r"一根[^，。；\n]{0,14}管网"), "量词“一根”与集合名词“管网”搭配不当，宜改为“一根……主管”或“一段……管网”。"),
+    )
+    for idx, line in enumerate(lines):
+        for r_pat, r_tip in redundancy_patterns:
+            m_rd = r_pat.search(line)
+            if m_rd:
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx + 1,
+                        severity="medium",
+                        label="adjacent-phrase-redundancy",
+                        match=m_rd.group(0)[:36],
+                        excerpt=r_tip,
+                    )
+                )
+
+    if re.search(r"(?:停水|停电|停气|爆管|抢修延期|恢复供水|恢复供电)", full_txt):
+        pub_tone_re = re.compile(r"欢迎随时拨打|同步落实[^，。；\n]{0,8}保障措施")
+        for idx, line in enumerate(lines):
+            m_pt = pub_tone_re.search(line)
+            if m_pt:
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx + 1,
+                        severity="medium",
+                        label="public-emergency-tone-mismatch",
+                        match=m_pt.group(0),
+                        excerpt="面向受影响居民/商户的应急停水停电延期说明宜用直白克制的服务语态，避免使用对上汇报腔（“同步落实×项保障措施”）或营销客服腔（“欢迎随时拨打”），建议改为“现提供以下应急取水服务”“请拨打”。",
+                    )
+                )
+
+    if re.search(r"(?:低于[^，。；\n]{0,14}(?:序时进度|预期|目标)|整体推进未达预期|进度严重滞后|推进未达预期)", full_txt):
+        pos_filler_re = re.compile(r"(?:重点项目|投资|发展)?支撑作用初步显现|总体平稳有序|迈上新台阶")
+        for idx, line in enumerate(lines):
+            m_pf = pos_filler_re.search(line)
+            if m_pf:
+                findings.append(
+                    Finding(
+                        path=path_label,
+                        line=idx + 1,
+                        severity="medium",
+                        label="lagging-report-positive-filler",
+                        match=m_pf.group(0),
+                        excerpt="整体进度滞后或未达预期的汇报中，局部数据段尾出现“支撑作用初步显现”等惯性正面拔高尾句，与核心滞后判断自相矛盾，建议直接删去。",
+                    )
+                )
+
     # 1g. 高精度零误报权责与合规红线确定性机检（平级责成/对外部企业处分/国企党委替董事会批准/前置审核默示同意/基层加码/地方保护税收返还）
     has_review_dept_consult_hdr = bool(
         "征求" in full_txt[:400]

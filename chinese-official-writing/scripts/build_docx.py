@@ -3162,7 +3162,7 @@ def build_docx(
         and _pre_ord_pages >= 2
         and (
             (1 <= _pre_ord_tail <= 3)
-            or (_pre_ord_tail >= 21 and any(k == "table" for k, _ in body_items))
+            or (_pre_ord_tail >= 21)
         )
     )
 
@@ -3979,10 +3979,16 @@ def _estimate_pagination(
     lines += (title_line_count + 1) if title_line_count else 0  # title + blank line
     if parsed["recipient"]:
         lines += max(1, math.ceil(_display_width_chars(parsed["recipient"]) / 28.0))
-    for kind, item in parsed["body_items"]:
+    body_seq = parsed["body_items"]
+    for idx_b, (kind, item) in enumerate(body_seq):
         if kind == "table" and isinstance(item, dict):
             nrows_t = len(item.get("rows", []))
-            lines += nrows_t + (1 if (compact_ordinary and nrows_t >= 5) else 2)
+            tbl_h = nrows_t + (1 if (compact_ordinary and nrows_t >= 5) else 2)
+            # Formal redhead documents: when a heading+intro+table block straddles the bottom of Page 1,
+            # Word/LibreOffice keepNext pushes the entire block to top of Page 2, leaving Page 1's bottom blank.
+            if profile == "formal-digital" and 12 <= lines < 22 and (lines + tbl_h) > 22:
+                lines = 22 + min(4, idx_b)
+            lines += tbl_h
         else:
             w = _display_width_chars(str(item)) + 2.0  # first-line 2-char indent
             lines += max(1, math.ceil(w / 28.0))
