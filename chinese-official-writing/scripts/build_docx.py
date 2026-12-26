@@ -1828,7 +1828,8 @@ def _render_markdown_table(
             if m_hu:
                 two_u = max(_display_width_chars(m_hu.group(1)), _display_width_chars(m_hu.group(2))) + 0.35
                 max_w = max(max_data_w + 0.6, min(hdr_w, two_u))
-                floor_c = min(max(max_data_w + 0.3, min(two_u, 4.2)), 4.6)
+                unit_cap = 5.5 if ncols <= 4 else 4.6
+                floor_c = min(max(max_data_w + 0.3, min(two_u, unit_cap)), unit_cap)
             elif ncols <= 6 and hdr_w <= 6.5:
                 max_w = hdr_w
                 floor_c = hdr_w + 0.3
@@ -1858,13 +1859,25 @@ def _render_markdown_table(
             single_need_dxa = round((hdr_w + 0.15) * char_tw) + cell_lr_pad + 40
             hdr_unit_single_mins.append((c_idx, single_need_dxa, hdr_w + 0.15))
 
-    # When a roomy 2-6 col table has ample width, prevent short `(unit)` headers from orphan-wrapping inconsistently
+    # When a roomy 2-6 col table has ample width (without cramping long prose columns into multi-line wraps),
+    # prevent short `(unit)` headers from orphan-wrapping inconsistently
     if hdr_unit_single_mins and sum(col_mins) < table_width:
         upgraded_mins = list(col_mins)
+        upgraded_set = {c_i for c_i, _, _ in hdr_unit_single_mins}
         for c_i, need_dxa, _ in hdr_unit_single_mins:
             if need_dxa > upgraded_mins[c_i]:
                 upgraded_mins[c_i] = need_dxa
-        if sum(upgraded_mins) <= table_width:
+        # Reserve natural single-line width for non-upgraded prose columns so upgrading a numeric `(unit)` header
+        # never steals width and forces long description cells to wrap onto extra lines
+        natural_total = 0
+        for c_i in range(ncols):
+            if c_i in upgraded_set:
+                natural_total += upgraded_mins[c_i]
+            else:
+                col_nat = max((_max_line_w(r[c_i]) for r in rows if c_i < len(r)), default=0.0)
+                col_nat = max(col_nat, _max_line_w(headers[c_i]))
+                natural_total += max(upgraded_mins[c_i], round((min(col_nat, 22.0) + 0.3) * char_tw) + cell_lr_pad + 60)
+        if sum(upgraded_mins) <= table_width and natural_total <= table_width:
             col_mins = upgraded_mins
             for c_i, _, single_fc in hdr_unit_single_mins:
                 col_floor_chars[c_i] = max(col_floor_chars[c_i], single_fc)
@@ -1872,8 +1885,12 @@ def _render_markdown_table(
 
     if sum(col_mins) < table_width:
         rem_w = table_width - sum(col_mins)
-        extra_weights = [max(0.25, w - fc) for w, fc in zip(col_weights, col_floor_chars)]
-        extra_total = sum(extra_weights)
+        has_long_col = any((w - fc) >= 1.5 for w, fc in zip(col_weights, col_floor_chars))
+        extra_weights = [
+            (max(0.0, w - fc) if has_long_col else max(0.25, w - fc))
+            for w, fc in zip(col_weights, col_floor_chars)
+        ]
+        extra_total = sum(extra_weights) or 1.0
         col_widths = [m + round(rem_w * ew / extra_total) for m, ew in zip(col_mins, extra_weights)]
     else:
         total_w = sum(col_weights)

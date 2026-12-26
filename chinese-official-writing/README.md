@@ -19,7 +19,7 @@
 | **权责失衡** | “目前尚不清楚事故原因，相关维护抢修工作尚未进行。” | “现场已采取临时保障措施，事故原因正联合核查、抢修同步衔接，进展将及时向社会公布。” |
 | **措施流水账** | “1.补齐查询校验；2.加固接口；3.下步加强学习、压实责任、完善巡检。” | 分主次写清谁牵头、组织谁排查修复与独立复测，单标另行发现，下步落岗定人与常态巡检。 |
 
-![公文 Word 红头请示示例](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.13/demo-gbt9704-qingshi-preview.png)
+![公文 Word 红头请示示例](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.6/demo-gbt9704-qingshi-preview.png)
 
 ## 试试这样用
 
@@ -82,4 +82,4 @@
 
 ## 版本与许可
 
-本技能仅含本地规范与离线脚本，不上传稿件数据；生成的内容与红头样式仅为拟稿参考，涉密材料勿输入公网模型，正式使用前请按单位流程审核并依法合规使用。当前版本为 2.5.4。采用 [MIT License](LICENSE)，源码与反馈见 [GitHub](https://github.com/gongyu0918-debug/chinese-official-writing-skill)。
+本技能仅含本地规范与离线脚本，不上传稿件数据；生成的内容与红头样式仅为拟稿参考，涉密材料勿输入公网模型，正式使用前请按单位流程审核并依法合规使用。当前版本为 2.5.6。采用 [MIT License](LICENSE)，源码与反馈见 [GitHub](https://github.com/gongyu0918-debug/chinese-official-writing-skill)。
