@@ -2263,48 +2263,52 @@ def _render_inline_heading_or_body(
     if kind == "h1":
         return _p(_run(text, fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, style_id="Heading1", outline_lvl=0, keep_next=True)
     if kind == "h1_inline":
+        sp_in = min(-5, _orphan_condense_spacing_twips(text, first_line_chars=2.0))
         split = _split_inline_lead(text)
         if split:
             lead, rest = split
-            runs = _run(lead, fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii) + _run(rest, fonts.body, 32, ascii_font=fonts.ascii)
+            runs = _run(lead, fonts.h1, 32, bold=fonts.h1_bold, ascii_font=fonts.ascii, char_spacing=sp_in) + _run(rest, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=sp_in)
             return _p(runs, before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
-        return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+        return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=sp_in), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
     if kind == "h2":
+        sp_in = min(-5, _orphan_condense_spacing_twips(text, first_line_chars=2.0))
         if in_article_doc or text.endswith(("；", ";")):
             # Enumerated sub-clauses under 第X条 or semicolon-terminated list items stay normal FangSong body
-            return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+            return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=sp_in), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
         split = _split_inline_lead(text)
         if split:
             lead, rest = split
-            runs = _run(lead, fonts.h2, 32, ascii_font=fonts.ascii) + _run(rest, fonts.body, 32, ascii_font=fonts.ascii)
+            runs = _run(lead, fonts.h2, 32, ascii_font=fonts.ascii, char_spacing=sp_in) + _run(rest, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=sp_in)
             # Inline body paragraph with KaiTi lead-in: keep clean TOC without outlineLvl pollution
             return _p(runs, before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
         if text.endswith("。"):
             # Complete single-sentence item: do not lock consecutive items with keep_next or stain long prose KaiTi
             if len(text) > 34:
-                return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
-            return _p(_run(text, fonts.h2, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+                return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=sp_in), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+            return _p(_run(text, fonts.h2, 32, ascii_font=fonts.ascii, char_spacing=sp_in), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
         return _p(_run(text, fonts.h2, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, style_id="Heading2", outline_lvl=1, keep_next=True)
     if kind == "h3":
+        sp_in = min(-5, _orphan_condense_spacing_twips(text, first_line_chars=2.0))
         split = _split_inline_lead(text)
         if split:
             lead, rest = split
             # Explicit unbold=True guarantees body continuation stays non-bold FangSong; omit outlineLvl to keep TOC clean
-            runs = _run(lead, fonts.body, 32, bold=True, ascii_font=fonts.ascii) + _run(rest, fonts.body, 32, unbold=True, ascii_font=fonts.ascii)
+            runs = _run(lead, fonts.body, 32, bold=True, ascii_font=fonts.ascii, char_spacing=sp_in) + _run(rest, fonts.body, 32, unbold=True, ascii_font=fonts.ascii, char_spacing=sp_in)
             return _p(runs, before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
         if text.endswith(("。", "；", ";")):
             if len(text) > 34:
-                return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
-            return _p(_run(text, fonts.body, 32, bold=True, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+                return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=sp_in), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+            return _p(_run(text, fonts.body, 32, bold=True, ascii_font=fonts.ascii, char_spacing=sp_in), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
         return _p(_run(text, fonts.body, 32, bold=True, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, style_id="Heading3", outline_lvl=2, keep_next=True)
     if kind == "h4":
+        sp_in = min(-5, _orphan_condense_spacing_twips(text, first_line_chars=2.0))
         split = _split_inline_lead(text)
         if split:
             lead, rest = split
-            runs = _run(lead, fonts.body, 32, ascii_font=fonts.ascii) + _run(rest, fonts.body, 32, ascii_font=fonts.ascii)
+            runs = _run(lead, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=sp_in) + _run(rest, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=sp_in)
             return _p(runs, before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
         if text.endswith(("。", "；", ";")):
-            return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
+            return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii, char_spacing=sp_in), before=before, after=after, first_line_chars=200, keep_next=extra_keep_next)
         return _p(_run(text, fonts.body, 32, ascii_font=fonts.ascii), before=before, after=after, first_line_chars=200, style_id="Heading4", outline_lvl=3, keep_next=extra_keep_next)
     if kind == "article":
         m = ARTICLE_RE.match(text)

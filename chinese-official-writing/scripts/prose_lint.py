@@ -3591,6 +3591,7 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
         (re.compile(r"现场[^，。；\n]{0,6}当场"), "“现场”与“当场”近距语义重复，删去其一更精干。"),
         (re.compile(r"拟申请[^。；\n]{0,40}拟申请"), "同句连用两次“拟申请”，建议精简去重。"),
         (re.compile(r"一根[^，。；\n]{0,14}管网"), "量词“一根”与集合名词“管网”搭配不当，宜改为“一根……主管”或“一段……管网”。"),
+        (re.compile(r"(?:开展|推进)[^，。；\n]{0,18}(?:前期|审批|报批|竣工|验收|备案|登记|入库|环评|能评|用地|规划)?手续"), "动宾搭配不当：“手续”宜与“办理”搭配，请将“开展/推进……手续”改为“办理……手续”或“推进……前期工作”。"),
     )
     for idx, line in enumerate(lines):
         for r_pat, r_tip in redundancy_patterns:
