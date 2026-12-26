@@ -167,7 +167,7 @@ _CORP_LETTERHEAD_LINE_RE = re.compile(
 )
 HEADER_META_LINE_RE = re.compile(r"^(?:办复类别|办理类别|分类意见|公开属性|信息公开属性|密级|紧急程度)[：:]\s*[^\n。！？；;]{1,32}$")
 _TITLE_GENRE_TAIL_RE = re.compile(
-    r"(?:通知|请示|报告|意见|批复|通报|决定|决议|办法|方案|通告|公告|公示|纪要|函|说明|预案|细则|规程|规定|台账|清单|讲话|致辞|提醒|初报|续报|终报)(?:（[^）]{1,8}）)?$"
+    r"(?:通知|请示|报告|意见|批复|答复|答复函|复函|回函|通报|决定|决议|办法|方案|通告|公告|公示|纪要|函|说明|预案|细则|规程|规定|台账|清单|讲话|致辞|提醒|初报|续报|终报|总结|述职)(?:（[^）]{1,8}）)?$"
 )
 SUBTITLE_LINE_RE = re.compile(
     r"^(?:[（(](?:征求意见稿|讨论稿|送审稿|审议稿|修改稿|修订草案|草案|试行|暂行|初稿|二稿|三稿|节选|摘要|"
@@ -329,11 +329,17 @@ def _run(
     ascii_font: str = FONT_ASCII,
     char_spacing: int | None = None,
     char_scale: int | None = None,
+    keep_phone_together: bool = False,
 ) -> str:
-    return (
-        f'<w:r>{_rpr(east_asia, sz_half_pt, bold=bold, unbold=unbold, color=color, ascii_font=ascii_font, char_spacing=char_spacing, char_scale=char_scale)}'
-        f'<w:t xml:space="preserve">{xml_escape(_sanitize_xml_text(text))}</w:t></w:r>'
-    )
+    clean_t = _sanitize_xml_text(text)
+    rpr_xml = _rpr(east_asia, sz_half_pt, bold=bold, unbold=unbold, color=color, ascii_font=ascii_font, char_spacing=char_spacing, char_scale=char_scale)
+    if keep_phone_together and re.search(r"(?<=\d)-(?=\d)", clean_t):
+        parts = re.split(r"(?<=\d)-(?=\d)", clean_t)
+        inner = "<w:noBreakHyphen/>".join(
+            f'<w:t xml:space="preserve">{xml_escape(seg)}</w:t>' for seg in parts
+        )
+        return f"<w:r>{rpr_xml}{inner}</w:r>"
+    return f'<w:r>{rpr_xml}<w:t xml:space="preserve">{xml_escape(clean_t)}</w:t></w:r>'
 
 
 def _p(
@@ -820,6 +826,10 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
         "征求意见稿", "征求意见", "值班值守", "春节假期", "假期值班", "安全防范", "廉洁过节", "实施细则",
         "老旧电梯", "更新补贴", "考核登记", "有关工作", "有关事项", "防汛防台", "森林防火", "应急演练",
         "风险隐患", "自查自纠", "专项督查", "政务公开", "财政补贴", "资金监管",
+        "一次会议", "二次会议", "三次会议", "四次会议", "五次会议", "六次会议",
+        "人大一次", "人大二次", "人大三次", "人大四次", "人大五次", "人代会", "代表建议", "委员提案",
+        "老旧管网", "供水管网", "管网改造", "改造办法", "城市更新", "投资进展",
+        "校园食堂", "大宗食材", "专项抽检", "监督检查", "专项督办",
         "安全隐患", "燃气安全", "餐饮场所", "排查整治", "联合排查", "专项排查", "集中整治", "专项行动",
         "电动自行车", "充电设施", "应急处置", "防汛救灾", "救护车辆", "急救转运", "差旅报销", "质量安全",
         "管理办法", "实施方案", "安全生产", "高质量发展", "财政资金", "应急管理", "数据安全", "工作进展",
@@ -928,6 +938,9 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
                     for inner in range(hit + 1, hit + len(term)):
                         no_split_positions.add(inner)
                     start = hit + 1
+            for m_ord in re.finditer(r"第[一二三四五六七八九十\d]+[届次号条批期]", rem):
+                for inner in range(m_ord.start() + 1, m_ord.end()):
+                    no_split_positions.add(inner)
             ratio = 0.56 if left_lines == 2 else (0.37 if left_lines == 3 else 1.0 / left_lines + 0.03)
             target_w = min(max_chars_per_line, rem_w * ratio)
             best_pos = None
@@ -1808,9 +1821,9 @@ def _render_markdown_table(
             max_w = max(hdr_w, max_data_w)
             cap_text = 7.8 if (ncols <= 5 and max_data_w <= 8.2) else 4.6
             floor_c = min(max(max_data_w + (0.3 if cap_text > 4.6 else 0.0), min(hdr_w, 4.5)), cap_text)
-            # Protect short headers (<=4.5 ems) from single-char orphan wraps
-            if 0.0 < hdr_w <= 4.5 and ncols <= 7:
-                floor_c = max(floor_c, hdr_w + 0.25)
+            # Protect short headers (<=6.2 ems for <=5 cols, <=5.5 ems for 6 cols, <=4.5 ems for 7 cols) including 县（市、区） from orphan wraps
+            if (0.0 < hdr_w <= 6.2 and ncols <= 5) or (0.0 < hdr_w <= 5.5 and ncols <= 6) or (0.0 < hdr_w <= 4.5 and ncols <= 7):
+                floor_c = max(floor_c, hdr_w + 0.3)
             eff_w = max(3.5, min(max_w, 7.0) + (max(0.0, max_w - 7.0) ** 0.88))
         col_weights.append(eff_w)
         col_floor_chars.append(floor_c)
@@ -2037,7 +2050,10 @@ def _render_markdown_table(
             if _TBL_PLACEHOLDER_RE.fullmatch(clean_v):
                 cell_jc = "center"
             elif clean_v and base_jc == "right" and not _TBL_NUMERIC_RE.match(clean_v):
-                cell_jc = "center" if _display_width_chars(clean_v) <= 5.5 else "left"
+                if re.match(r"^[+\-−–]?\d", clean_v):
+                    cell_jc = "right"
+                else:
+                    cell_jc = "center" if _display_width_chars(clean_v) <= 5.5 else "left"
             else:
                 cell_jc = base_jc
             row_cells_parts.append(
@@ -2876,13 +2892,14 @@ def build_docx(
 
     # 1.5 Optional header metadata lines (e.g. 办理类别：B类 / 公开属性：主动公开) above title
     if parsed.get("header_meta"):
+        hm_first_before = 120 if (profile == "letter" and effective_doc_no) else title_before
         for hm_idx, hm_line in enumerate(parsed["header_meta"]):
             blocks.append(
                 _p(
                     _run(hm_line, fonts.body, 32, ascii_font=fonts.ascii),
                     jc="right",
                     right_chars=100,
-                    before=(title_before if hm_idx == 0 else 0),
+                    before=(hm_first_before if hm_idx == 0 else 0),
                     emit_char_units=False,
                     keep_next=True,
                 )
@@ -3032,7 +3049,10 @@ def build_docx(
         profile == "ordinary"
         and not parsed.get("appended_docs")
         and _pre_ord_pages >= 2
-        and 1 <= _pre_ord_tail <= 3
+        and (
+            (1 <= _pre_ord_tail <= 3)
+            or (_pre_ord_tail >= 21 and any(k == "table" for k, _ in body_items))
+        )
     )
 
     def _render_body_sequence(
@@ -3408,7 +3428,7 @@ def build_docx(
                 if (ps_i == 0 and has_signoff and seal_mode != "unstamped" and _display_width_chars(ps_line) > 14.0)
                 else 0
             )
-            blocks.append(_p(_run(ps_line, fonts.body, 32, ascii_font=fonts.ascii), jc="left", before=ps_before, first_line_chars=200))
+            blocks.append(_p(_run(ps_line, fonts.body, 32, ascii_font=fonts.ascii, keep_phone_together=True), jc="left", before=ps_before, first_line_chars=200))
 
     # Optional blank approval/sign-off slots below sign-off (e.g. leave/internal applications)
     approval_lines_render = parsed.get("approval_lines") or []
@@ -3725,13 +3745,14 @@ def build_docx(
             compact_ordinary=compact_ordinary_tail,
         )
         pagination_note = ""
-        if est_pages >= 2 and 1 <= tail_lines <= 3:
+        orphan_tail_limit = 6 if (has_colophon and not colophon_separate_page) else 3
+        if est_pages >= 2 and 1 <= tail_lines <= orphan_tail_limit:
             has_multi_row_tbl = any(
                 k == "table" and isinstance(it, dict) and len(it.get("rows") or []) >= 5
                 for k, it in parsed["body_items"]
             )
             colophon_tip = (
-                "；若版记单独挤落末页，建议删减正文冗余括号或复述 2–3 行收进上一页，或在核页后改用 --colophon-separate-page 分节不编页码"
+                "；若结语、落款或版记单独挤落末页，建议删减正文冗余表述 1–3 行收进上一页，或在核页后改用 --colophon-separate-page 分节不编页码"
                 if (has_colophon and not colophon_separate_page)
                 else (
                     "；正文含多行表格，建议将该表移作另面附件（=== 附件：表名 ===）或精简正文 2–3 行收进上一页"
@@ -3842,6 +3863,8 @@ def _estimate_pagination(
         lines += (3 if has_org else 0) + (1 if has_doc_no else 0) + 1
     elif profile == "minutes":
         lines += (2 if has_org else 0) + (1 if has_doc_no else 0) + 1
+    if parsed.get("header_meta"):
+        lines += len(parsed["header_meta"])
     lines += (title_line_count + 1) if title_line_count else 0  # title + blank line
     if parsed["recipient"]:
         lines += max(1, math.ceil(_display_width_chars(parsed["recipient"]) / 28.0))

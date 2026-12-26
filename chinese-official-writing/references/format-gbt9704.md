@@ -35,7 +35,7 @@
     单机关写 `--org "××市人民政府文件"`，红星分隔线加 `--party-star`，上行加 `--signer "姓名"`，版记加 `--cc`/`--print-org`/`--print-date`/`--colophon-separate-page`；联合落款在文末逐行写单位、末行日期。
   - **3) 其他版式参数**：预印套打（留白 72mm）用 `--profile formal-preprinted`（不盖章加 `--seal-mode unstamped`）；纪要用 `--profile minutes --org "××会议纪要" --doc-no "第×期"`（配红头时正文直从首段起笔不叠写两遍标题，加版记传 `--print-org` 与 `--print-date` 防左侧留空）；国标信函式（§10.1）用 `--profile letter --org "××市××局" --doc-no "××函〔2026〕1号"`（不印红线加 `--no-red-lines`）。
   - **4) 另面横排宽表附件与文首元信息**：文末空一行写 `=== 附件：题名 ===` 或 `=== 附件（横排）：宽表名 ===` 切另面附件（自动生居中题名，首行勿重抄；`≥6` 列宽表自动横排 225mm），正文宽表传 `--auto-landscape-wide-tables`。文首支持 `---` 元信息头写 `profile`/`org`/`doc_no`/`signer`/`party_star`/`cc`/`print_org`/`print_date`/`font_preset`/`caption_font`（命令行优先）。
-  - **5) 返回 `"ok": true` 即交**：内置 ZIP、国标与 `prose_lint` 自检（高危错或首行外壳返 `"ok": false` 不覆写；纯版式加 `--format-only`）。若返末页余 1–3 行提示且含多行正文表，先移作另面附件或略简重排 1 次再交；其余看到 `"ok": true` 即停手交三样：
+  - **5) 返回 `"ok": true` 即交**：内置 ZIP、国标与 `prose_lint` 自检（高危错或首行外壳返 `"ok": false` 不覆写；纯版式加 `--format-only`）。若返末页余 1–3 行（红头带版记余 1–6 行）提示，先改另面附件或略简重排 1 次再交；其余看到 `"ok": true` 即停手交三样：
     - 正文前简明说明（位置、版式、核补项与“打印前建议在 Word 预览确认分页”，**不凭估算宣称“无孤页”**，含`[待补]`须提醒补齐后再重导出；红头稿附“以上红头仅为拟稿参考，正式使用请按单位流程审核并依法合规使用。”不入正文；不提草稿、术语）、完整正文与 Word；失败只修错重跑 1 次；验旧稿用 `--verify "<文件.docx>" --profile <版式>`。
 - **既有 `.docx` 保真修改、原生修订与批注（`scripts/patch_docx.py`）**：保留未改部件原封，支持正文、表格、内容控件、超链接、文本框、页眉页脚及既有修订；先替换后锚定批注（锚点写替换后文字）：
   1. 查索引：`python3 -B -X utf8 "<Skill目录>/scripts/patch_docx.py" --inspect "<原件.docx>"`

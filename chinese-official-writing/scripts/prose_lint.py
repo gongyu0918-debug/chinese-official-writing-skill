@@ -920,7 +920,7 @@ def read_docx(
                     if tag == "r":
                         run_number += 1
                         if skip_hidden and run_is_hidden(elem):
-                            for child_tag in ("t", "br", "tab"):
+                            for child_tag in ("t", "br", "tab", "noBreakHyphen"):
                                 hidden_run_children.update(elem.findall(f"{namespace}{child_tag}"))
                         if format_findings is not None:
                             finding = docx_zero_font_finding(path, elem, name, run_number, line_number)
@@ -931,6 +931,10 @@ def read_docx(
                             continue
                         pieces.append(elem.text)
                         line_number += elem.text.count("\n")
+                    elif tag == "noBreakHyphen":
+                        if skip_hidden and elem in hidden_run_children:
+                            continue
+                        pieces.append("-")
                     elif tag == "br":
                         if skip_hidden and elem in hidden_run_children:
                             continue
