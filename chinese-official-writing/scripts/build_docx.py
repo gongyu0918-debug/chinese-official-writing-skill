@@ -2928,7 +2928,7 @@ def build_docx(
                     and _FORMAL_WENJIAN_TITLE_RE.search(raw_title_chk)
                     and not (effective_doc_no and _NO_WENJIAN_DOCNO_RE.search(effective_doc_no))
                 ):
-                    warnings.append("党政机关标准正式红头（通知/通报/批复/决定等）按 GB/T 9704 §7.2.4 通常在机关全称后加“文件”二字；函字号、建议提案答复、命令、纪要、议案及企业红头可不加“文件”")
+                    warnings.append("行政机关标准正式红头（通知/通报/批复/决定等）按 GB/T 9704 §7.2.4 通常在机关全称后加“文件”二字；函字号、建议提案答复、命令、纪要、议案及企业红头可不加“文件”")
             if banner_text:
                 rh_sz, _, rh_scale = _redhead_font_metrics([banner_text], base_hp=84, usable_pt=428.0)
                 blocks.append(

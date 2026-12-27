@@ -3572,7 +3572,7 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                         severity="medium",
                         label="leader-approval-not-institutional-auth",
                         match=m_la.group(0),
-                        excerpt="正式印发通知/方案向下级政府或跨部门部署须依《条例》第16条经集体会议研究或本级党委/政府正式授权（如“经××政府同意”“已经××政府常务会议研究同意”），个人“领导同意”不构成法定发文权限，请核实决策程序并改由政府办印发或按组织授权行文。",
+                        excerpt="正式印发通知/方案向下级政府或跨部门部署须依《条例》第16条经集体会议研究或本级组织/政府正式授权（如“经××政府同意”“已经××政府常务会议研究同意”），个人“领导同意”不构成法定发文权限，请核实决策程序并改由政府办印发或按组织授权行文。",
                     )
                 )
 
@@ -3723,8 +3723,8 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                 )
             )
 
-    # 1l. 行政机关/政府报告向同级纪委派定常态核查或督查任务（府纪权责越位）
-    if not re.search(r"(?:纪委|监委|纪检监察)", first_title):
+    # 1l. 行政机关或政府报告不宜向同级监督机构派定常态核查或督查任务
+    if not re.search(r"(?:纪委|监委|监察)", first_title):
         jw_task_re = re.compile(r"(?:由)?[省市县区乡镇]纪委(?:定期|每月|每季度|每周|负责|牵头|按月|按季)(?:对|开展|实施|督查|核查|检查)")
         for idx, line in enumerate(lines):
             m_jw = jw_task_re.search(line)
@@ -3736,11 +3736,11 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                         severity="medium",
                         label="gov-assigns-jiwei-task",
                         match=m_jw.group(0),
-                        excerpt="人民政府或行政部门无权向同级纪检监察机关派定常态化核查/督查任务，宜改为“主动接受同级纪委监督”或仅据实写明既往核查事实。",
+                        excerpt="人民政府或行政部门无权向同级监督执纪机关派定常态化核查或督查任务，宜改为“主动接受同级监督”或仅据实写明既往核查事实。",
                     )
                 )
 
-    # 1g. 高精度零误报权责与合规红线确定性机检（平级责成/对外部企业处分/国企党委替董事会批准/前置审核默示同意/基层加码/地方保护税收返还）
+    # 1g. 高精度零误报权责与合规红线确定性机检（平级责成/对外部企业处分/国企前置研究替董事会批准/前置审核默示同意/基层加码/地方保护税收返还）
     has_review_dept_consult_hdr = bool(
         "征求" in full_txt[:400]
         and re.search(r"司法局|司法厅|财政局|财政厅|合法性审查|财政(?:资金)?评估", full_txt[:400])
@@ -3764,7 +3764,7 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
             "medium",
             "soe-party-approve-board-decision",
             re.compile(r"经(?:集团|公司)?党委(?:会)?批准(?:实施|执行|投资|收购|担保|立项)"),
-            "国有企业重大经营管理事项须分清治理三主体：党委（党组）会履行“前置研究讨论”，董事会行使重大决策权，不宜写成“经党委会批准实施”。",
+            "国有企业重大经营管理事项须分清治理三主体：前置研究讨论与董事会重大决策权各司其职，不宜写成由前置研究会议直接批准实施。",
             True,
         ),
         (
@@ -5970,7 +5970,7 @@ _CONCRETE_DELIVERABLE_RE = re.compile(
     r"建档|留痕|值守|巡检|监测|预警|方案|机制建立|前完成|月底|月中旬|日前|工作日)"
 )
 _CLICHE_HEADING_ATOM = (
-    r"(?:提高(?:政治)?站位|提高思想认识|统一思想认识|强化组织领导|加强组织领导|周密安排部署|周密部署|"
+    r"(?:提高[\u4e00-\u9fff]{0,2}站位|提高思想认识|统一思想认识|强化组织领导|加强组织领导|周密安排部署|周密部署|"
     r"压实(?:工作|主体)?责任|强化(?:担当作为|责任担当|保障措施|宣传引导|统筹协调|督促检查)|"
     r"突出重点|精准施策|多措并举|综合施策|狠抓(?:工作)?落实|营造良好氛围)"
 )
