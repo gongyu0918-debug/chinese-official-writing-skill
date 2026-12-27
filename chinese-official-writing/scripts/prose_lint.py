@@ -24,7 +24,7 @@ from typing import Iterable
 from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _cli_errors import format_cli_error  # noqa: E402
+from _cli_errors import diagnose_ooxml_file, format_cli_error  # noqa: E402
 
 
 @dataclass
@@ -962,7 +962,8 @@ def read_docx(
                             continue
                         pieces.append("\t")
     except (zipfile.BadZipFile, zlib.error, RuntimeError, EOFError) as exc:
-        raise InputReadError(f"文件损坏或不是有效 DOCX: {path}") from exc
+        diag = diagnose_ooxml_file(path, expected="docx")
+        raise InputReadError(diag or f"文件损坏或不是有效 DOCX: {path}") from exc
     except ElementTree.ParseError as exc:
         raise InputReadError(f"DOCX 内部 XML 无法解析: {path}") from exc
     if count_residue and any(residue.values()):
@@ -1199,6 +1200,10 @@ def read_text(
                 format_findings=docx_format_findings,
                 skip_hidden=docx_skip_hidden,
             )
+        if path.suffix.lower() in {".doc", ".wps", ".rtf", ".pdf", ".xls", ".xlsx", ".ppt", ".pptx"}:
+            diag = diagnose_ooxml_file(path, expected="docx")
+            if diag:
+                raise InputReadError(diag)
         raw = path.read_bytes()
     except InputReadError:
         raise
@@ -1219,6 +1224,9 @@ def read_text(
             continue
         except LookupError as exc:
             raise InputReadError(f"不支持的文本编码: {enc}: {path}") from exc
+    diag = diagnose_ooxml_file(path, expected="docx")
+    if diag:
+        raise InputReadError(diag)
     raise InputReadError(f"无法按文本编码解码文件（{', '.join(encodings)}）: {path}")
 
 

@@ -31,6 +31,7 @@ import math
 from _cli_errors import (  # noqa: E402
     check_text_length,
     decode_utf8_stdin_bytes,
+    diagnose_ooxml_file,
     format_cli_error,
     read_limited_bytes,
     replace_with_retry,
@@ -4180,7 +4181,8 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
             doc_root = ET.fromstring(doc_xml)
             sty_root = ET.fromstring(sty_xml) if sty_xml.strip() else None
     except (zipfile.BadZipFile, ET.ParseError, OSError, ValueError) as exc:
-        return {"ok": False, "zip_ok": False, "error": f"无效或已损坏的 DOCX 文件: {exc}", "passed": 0, "total": 1, "failed_items": ["zip-valid"]}
+        diag = diagnose_ooxml_file(docx_path, expected="docx")
+        return {"ok": False, "zip_ok": False, "error": diag or f"无效或已损坏的 DOCX 文件: {exc}", "passed": 0, "total": 1, "failed_items": ["zip-valid"]}
 
     def _rfonts_matches(root: ET.Element | None, tokens: tuple[str, ...]) -> bool:
         if root is None:

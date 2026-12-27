@@ -31,6 +31,7 @@ from _cli_errors import (  # noqa: E402
     MAX_JSON_INPUT_BYTES,
     atomic_write_bytes,
     decode_utf8_stdin_bytes,
+    diagnose_ooxml_file,
     format_cli_error,
     read_limited_bytes,
 )
@@ -758,7 +759,8 @@ def inspect_docx(docx_path: Path) -> dict:
         root = _safe_parse_xml(doc_xml, "word/document.xml")
         parsed_hf = [(n, _safe_parse_xml(b, n)) for n, b in hf_xmls]
     except (zipfile.BadZipFile, ET.ParseError) as exc:
-        raise ValueError(f"无效或已损坏的 DOCX 文件: {docx_path} ({exc})") from exc
+        diag = diagnose_ooxml_file(docx_path, expected="docx")
+        raise ValueError(diag or f"无效或已损坏的 DOCX 文件: {docx_path} ({exc})") from exc
     body = root.find(_w("body"))
     if body is None:
         raise ValueError("DOCX 缺少 <w:body>")
@@ -952,7 +954,8 @@ def patch_docx(
             if aux_part in entries:
                 aux_roots.append((_safe_parse_xml(entries[aux_part], aux_part), aux_tags))
     except (zipfile.BadZipFile, ET.ParseError) as exc:
-        raise ValueError(f"无效或已损坏的 DOCX 文件: {input_path} ({exc})") from exc
+        diag = diagnose_ooxml_file(input_path, expected="docx")
+        raise ValueError(diag or f"无效或已损坏的 DOCX 文件: {input_path} ({exc})") from exc
     body = root.find(_w("body"))
     if body is None:
         raise ValueError("DOCX 缺少 <w:body>")

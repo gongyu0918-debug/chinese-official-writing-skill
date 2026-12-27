@@ -30,6 +30,7 @@ ERROR_CATALOG: dict[str, tuple[str, str]] = {
     "E_JSON_INVALID": ("JSON 格式有误，无法解析", "请核对括号、引号与逗号是否完整，确保为合法 UTF-8 JSON"),
     "E_SIZE_LIMIT": ("输入文件或正文体积超过安全上限", "请拆分超长内容或移除冗余嵌入对象后重试"),
     "E_DOCX_CORRUPT": ("Word/表格文件损坏或不是标准开放文档格式", "请用 Word/WPS 重新另存为 .docx/.xlsx，或改传纯文本降级处理"),
+    "E_WRONG_FORMAT": ("输入文件格式与要求不符", "请按提示另存为标准 .docx/.xlsx 后重试，或直接粘贴正文"),
     "E_FILE_LOCKED": ("目标文件正被其他程序占用", "请先在 Word/WPS 中关闭该文件，或换一个输出文件名后重试"),
     "E_PERMISSION": ("没有读取或写入目标路径的权限", "请检查目录权限，或换到当前工作目录输出"),
     "E_OUTPUT_EXISTS": ("输出文件已存在，已拒绝覆盖原件", "请更换新文件名，或确认可覆盖后显式加 --overwrite"),
@@ -167,6 +168,8 @@ def classify_error(exc: BaseException) -> str:
         return "E_JSON_INVALID"
     if isinstance(exc, UnicodeError) or "编码" in msg or "UTF-8" in msg:
         return "E_ENCODING"
+    if "并非标准 ." in msg or "后缀误改为 ." in msg or "而非 Word 文档" in msg or "而非 Excel 表格" in msg or "文件为空（0 字节）" in msg:
+        return "E_WRONG_FORMAT"
     if isinstance(exc, (zipfile.BadZipFile, ET.ParseError)) or "DOCX" in msg or "ZIP" in msg or "损坏" in msg:
         return "E_DOCX_CORRUPT"
     if "超过上限" in msg or "超过安全上限" in msg or "过大" in msg or "压缩比" in msg:
@@ -182,6 +185,50 @@ def classify_error(exc: BaseException) -> str:
     if type(exc).__name__ == "InputReadError":
         return "E_INPUT_INVALID"
     return "E_INTERNAL"
+
+
+_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_RTF_MAGIC = b"{\\rtf"
+_PDF_MAGIC = b"%PDF-"
+
+
+def diagnose_ooxml_file(path: Path | str, *, expected: str = "docx") -> str | None:
+    """Zero-dependency magic-byte triage for misnamed or legacy office files (.doc/.wps/.rtf/.pdf/.xlsx/.pptx)."""
+    try:
+        p = Path(path)
+        if not p.is_file():
+            return None
+        size = p.stat().st_size
+        if size == 0:
+            return f"文件为空（0 字节），无法解析为 .{expected}，请确认原件是否正常保存或直接粘贴正文"
+        with p.open("rb") as fh:
+            head = fh.read(16)
+    except OSError:
+        return None
+    if head.startswith(_OLE2_MAGIC):
+        return (
+            f"该文件是旧版 .doc/.wps/.xls 二进制格式，并非标准 .{expected}；"
+            f"请在 Word/WPS 中另存为 .{expected} 后重试，或直接复制粘贴正文给我继续处理"
+        )
+    if head.startswith(_RTF_MAGIC):
+        return f"该文件实际为 RTF 富文本格式，并非标准 .{expected}；请在 Word/WPS 中另存为 .{expected} 或直接粘贴正文"
+    if head.startswith(_PDF_MAGIC):
+        return f"该文件实际为 PDF 文档（后缀误改为 .{expected}），请先提取纯文本或转换为 .{expected} 后重试"
+    if head.startswith(b"PK\x03\x04"):
+        try:
+            with zipfile.ZipFile(p, "r") as zf:
+                names = set(zf.namelist())
+            if expected == "docx":
+                if any(n.startswith("xl/") for n in names) and "word/document.xml" not in names:
+                    return "该文件实际是 Excel 表格（.xlsx）而非 Word 文档（.docx），请核对文件后再传"
+                if any(n.startswith("ppt/") for n in names) and "word/document.xml" not in names:
+                    return "该文件实际是 PPT 演示文稿（.pptx）而非 Word 文档（.docx），请核对文件后再传"
+            elif expected == "xlsx":
+                if "word/document.xml" in names and not any(n.startswith("xl/") for n in names):
+                    return "该文件实际是 Word 文档（.docx）而非 Excel 表格（.xlsx），请核对文件后再传"
+        except (zipfile.BadZipFile, OSError):
+            return None
+    return None
 
 
 def format_cli_error(exc: BaseException) -> str:
@@ -205,4 +252,6 @@ def format_cli_error(exc: BaseException) -> str:
         detail = summary
     else:
         detail = summary
+    if code == "E_WRONG_FORMAT" and detail != summary:
+        return f"ERROR: {detail} [{code}]"
     return f"ERROR: {detail} [{code}]（建议：{hint}）"
