@@ -101,8 +101,8 @@
 | **文表联动公式 Excel（`.xlsx`）** | Word 正文内常规表格排版 | 写通知、考核、督办或预算材料时，同步生成**带权重校验、状态下拉、自动算分评级、预警提示与销号率统计公式**的成品 Excel 考核表和督办台账 |
 | **多角色深审与万字核账** | 常规分寸核查、算账脱敏与原 Word 留痕批注 | 按**分管领导、财务、审核部门、平级或公众视角**逐项排查暗坑，支持万字长材料通篇前后勾稽核对并在原 Word 留痕批注 |
 
-- **WorkBuddy 桌面离线买断版**：前往 [WorkBuddy 中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) 安装，排版与核查脚本在本机离线运行、不上传文稿（大模型推理取决于所用宿主），**本版本 6 元一次买断 · 后续版本免费更新 · 支持 7 天无理由退款**——少折腾一次单位样稿排版或手工套 Excel 考核公式，省下的半小时就值回票价；高频实用建议也将优先纳入迭代。
-- **云端免装字体版（跨客户端适用）**：若使用 OpenClaw、Claude Code、Cursor 等通用客户端，或电脑不便安装公文字体、需要直接导出预览 PDF 及线上整理旧文档，可前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) 或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，支持先试后用，亦可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 获取激活码。
+- **WorkBuddy 桌面离线买断版**：前往 [WorkBuddy 中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（商店搜 slug：`chinese-official-writing-pro-workbuddy`）安装，排版与核查脚本在本机离线运行、不上传文稿（大模型推理取决于所用宿主），**本版本 6 元一次买断 · 后续版本免费更新 · 支持 7 天无理由退款**——少折腾一次单位样稿排版或手工套 Excel 考核公式，省下的半小时就值回票价；高频实用建议也将优先纳入迭代。
+- **云端免装字体版（跨客户端适用）**：若使用 OpenClaw、Claude Code、Cursor 等通用客户端，或电脑不便安装公文字体、需要直接导出预览 PDF 及线上整理旧文档，可前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（商店搜 slug：`official-writing-pro`）或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，支持先试后用，亦可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 获取激活码。
 
 ![开源免费版与专业版同题对比实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-free-vs-pro-compare.png?v=2)
 
