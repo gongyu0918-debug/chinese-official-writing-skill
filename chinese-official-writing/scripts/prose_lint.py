@@ -6395,6 +6395,49 @@ def cold_audit_precision_findings(path_label: str, source: ScanSource) -> list[F
             )
             break
 
+    # 默认共享信息冗余自介/机构科普拦截（内部总结/述职首句“我是××部门的一名××”或向上/内部件开篇科普“我单位作为……主管部门”）
+    _ext_intro_excl_re = re.compile(r"(?:评优|先进|事迹|推荐|公开|交流|竞聘|演讲|致辞|介绍|简介|手册|指南|新闻)")
+    _self_intro_re = re.compile(
+        r"^(?:我|本人)(?:是|系|为)[^，。！？；;\n]{0,20}"
+        r"(?:一名|一位|(?:部|科|处|室|中心|院|社|局|司|组|团队)的(?:一名|一位)?"
+        r"[^，。！？；;\n]{0,8}(?:编辑|科员|干事|职员|员工|工程师|专员|会计|出纳|教师|老师|医生|护士|记者|主管|经理|助理|文员|技师|研究员|工作人员|负责人))"
+    )
+    _unit_role_lecturing_re = re.compile(
+        r"^(?:我局|我委|我厅|我部|我院|我中心|我单位|本公司|本部门|本社)作为"
+        r"[^，。！？；;\n]{2,26}(?:主管|职能|核心|负责)[^，。！？；;\n]{0,12}(?:部门|机关|单位|机构)"
+    )
+    _internal_doc_title_re = re.compile(r"(?:请示|报告|总结|情况|说明|签报|函复|复函|批复|纪要)")
+    if nonempty_lines and not _ext_intro_excl_re.search(first_title_ln):
+        head_body_lines = nonempty_lines[1:4] if len(nonempty_lines) > 1 else nonempty_lines[:2]
+        if _ps_title_re.search(first_title_ln) and not _ps_org_excl_re.search(nonempty_head):
+            for lno_si, txt_si in head_body_lines:
+                if _self_intro_re.match(txt_si):
+                    findings.append(
+                        Finding(
+                            path=path_label,
+                            line=lno_si,
+                            severity="medium",
+                            label="redundant-recipient-known-intro",
+                            match=txt_si[:32],
+                            excerpt="内部个人总结或述职面向本单位提交，收稿人已知你的部门与岗位，首句不宜作“我是××部门的一名××”陌生人式自介；请直接从年度履职与本职工作起笔。",
+                        )
+                    )
+                    break
+        elif _internal_doc_title_re.search(first_title_ln):
+            for lno_ur, txt_ur in head_body_lines:
+                if _unit_role_lecturing_re.match(txt_ur):
+                    findings.append(
+                        Finding(
+                            path=path_label,
+                            line=lno_ur,
+                            severity="medium",
+                            label="redundant-recipient-known-intro",
+                            match=txt_ur[:32],
+                            excerpt="收文方系本系统上级或内部单位，已知本单位职能定位，开篇无需科普“我单位作为……主管部门”式默认已知信息；请删去定义垫话直切正事。",
+                        )
+                    )
+                    break
+
     return findings
 
 
