@@ -11,7 +11,7 @@
 - **发前审稿与核账**：支持“只审不改”逐条查出说话分寸、上下级关系、前后数字矛盾、表格合计误差和公开前敏感信息漏遮挡。
 - **三合一成品交付与留痕修改**：写完或改完默认一次交付**简明大白话说明 + 完整正文文字 + 排好版的成品 Word**（单页日常 Word 自动不加多余页码，也支持国标红头、双单位联合红头、信函、会议纪要和横排宽表 Word；只需要纯文字时说一句“只要文字稿”或“直接给我稿件”即可），并支持直接在原 Word 上留修改痕迹、加批注。
 
-## 效果对比与实拍
+## 效果对比
 
 | 常见问题 | 直接让 AI 写 | 用这个 Skill |
 | --- | --- | --- |
@@ -22,8 +22,6 @@
 | **措施流水账** | “1.补齐查询校验；2.加固接口；3.下步加强学习、压实责任、完善巡检。” | 分主次写清谁牵头、组织谁排查修复与独立复测，单标另行发现，下步落岗定人与常态巡检。 |
 | **总结无头无尾** | “（一）做好日常办文与台账整理…… 二、存在不足：1.业务钻研不够深。 三、明年打算：1.加强学习。”（缺“我”主语、不足突兀、下一步无归因且无收尾） | 全篇统一第一人称“我”落到每项业绩，不足先自然转折过渡，明年打算结合现状与前文不足归因领起、逐条对应并配务实收束语。 |
 | **来表擅改断表** | 擅自删改用户提供的考核表栏位或拆成纯正文，长段文字整行锁死导致 Word 跨页断表留大片空白。 | 严格保留用户来表原有表头、列数与栏位顺序原位填入，超长单元格自动放开跨页限制，排版不断表。 |
-
-![公文 Word 红头请示示例](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.6/demo-gbt9704-qingshi-preview.png)
 
 ## 试试这样用
 
@@ -70,10 +68,6 @@
 
 - **WorkBuddy 桌面离线版**：前往 [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（商店内直接搜 `chinese-official-writing-pro-workbuddy`），排版和核查脚本都在本机运行、不上传文稿（写作模型由你当前使用的 AI 工具提供），**6 元一次买断，后续更新免费，支持 7 天无理由退款**；大家常提的需求会优先更新。
 - **跨工具云端免装字体版**：如果用 OpenClaw、Claude Code、Cursor 等其他工具，或电脑不方便装公文字体、想直接导预览 PDF 和处理老版文档，可选用 [SkillHub 中文公文写作专业版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（商店内直接搜 `official-writing-pro`，支持新设备先试后用，也可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 获取激活码）。
-
-![开源免费版与专业版同题对比实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-free-vs-pro-compare.png?v=2)
-
-![专业版实拍：多单位联合红头、套红签报呈批单、专题调研与复杂横排表](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-pro-showcase.png?v=2)
 
 ## 常见问题（FAQ）
 
