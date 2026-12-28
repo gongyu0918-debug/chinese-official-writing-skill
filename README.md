@@ -82,8 +82,8 @@
 
 **免费版会长期持续更新，绝不会故意阉割或人为限制任何能力。** 同作者专业版是在免费版规则基础上的更深度优化，经历了更多轮真实业务校准与系统评测，并拓展了多红头文件混排、照着单位复杂原样排版，以及带大量数据和复杂合并表格等高阶排版能力，有进阶需求可按需选用：
 
-- **SkillHub 云端版**：前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) 或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，写稿和审校跑在云端、不占自己模型额度且免装字体，支持支付宝 AI 付或在 [爱发电主页](https://afdian.com/a/dianzhihudie)「商品」区购买激活码。
-- **WorkBuddy 版**：前往 [WorkBuddy](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) 安装，**推广期定价 6 元/永久使用**。
+- **Pay Skill**：前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) 或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，写稿和审校跑在云端、不占自己模型额度且免装字体，支持支付宝 AI 付或在 [爱发电主页](https://afdian.com/a/dianzhihudie)「商品」区购买激活码。
+- **WorkBuddy 离线付费 Skill**：若你习惯使用 WorkBuddy，可以尝试该版本，前往 [WorkBuddy](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) 安装，**推广期定价 6 元/永久使用**，支持七天无理由退货。
 
 <details>
 <summary>查看专业版排版实拍</summary>
@@ -94,11 +94,11 @@
 
 ## 使用反馈与支持
 
-欢迎优先通过 WorkBuddy 作者主页联系作者，或在 SkillHub 评论区与 GitHub 提交问题和改进建议：
+欢迎优先在 GitHub 提交问题和改进建议，也可以在 SkillHub 评论区或通过 WorkBuddy 作者主页联系作者：
 
-- **WorkBuddy 内反馈（优先）**：前往 WorkBuddy 内作者主页，点击页面下方的**联系方式**直接反馈
+- **GitHub 社区（优先）**：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)
 - **SkillHub 评论区**：[中文公文写作](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
-- **GitHub 社区**：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)
+- **WorkBuddy 内反馈**：前往 WorkBuddy 内作者主页，点击页面下方的**联系方式**直接反馈
 - **赞助开源**：如果这个开源项目帮到了你，欢迎在 [爱发电](https://afdian.com/a/dianzhihudie) 支持持续更新
 
 ---
