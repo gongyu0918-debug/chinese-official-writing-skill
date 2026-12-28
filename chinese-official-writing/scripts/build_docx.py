@@ -2166,8 +2166,13 @@ def _render_markdown_table(
                     keep_next=row_kn,
                 )
             )
+        max_row_cell_chars = max(
+            (len(_strip_inline_bold_markers(r[i] if i < len(r) else "").strip()) for i in range(ncols)),
+            default=0,
+        )
+        cant_split_xml = "" if max_row_cell_chars >= 260 else "<w:cantSplit/>"
         tr_h_xml = f'<w:trHeight w:val="{blank_row_tr_h}" w:hRule="atLeast"/>' if (blank_row_tr_h and not is_summary_row) else ""
-        tr_parts.append(f"<w:tr><w:trPr><w:cantSplit/>{tr_h_xml}</w:trPr>{''.join(row_cells_parts)}</w:tr>")
+        tr_parts.append(f"<w:tr><w:trPr>{cant_split_xml}{tr_h_xml}</w:trPr>{''.join(row_cells_parts)}</w:tr>")
 
     if is_three_line:
         tbl_borders = (
@@ -4346,7 +4351,17 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
         gcols = [int(c.get(_w("w"), "0")) for c in tbl.findall(f"{_w('tblGrid')}/{_w('gridCol')}") if (c.get(_w("w")) or "").isdigit()]
         rows = tbl.findall(_w("tr"))
         has_mar = tbl.find(f"{_w('tblPr')}/{_w('tblCellMar')}") is not None
-        cant_split_ok = bool(rows) and all(r.find(f"{_w('trPr')}/{_w('cantSplit')}") is not None for r in rows)
+        def _row_needs_cant_split(row_el) -> bool:
+            max_len = max(
+                (len("".join(t.text or "" for t in tc.iter(_w("t"))).strip()) for tc in row_el.findall(_w("tc"))),
+                default=0,
+            )
+            return max_len < 260
+
+        cant_split_ok = bool(rows) and all(
+            (r_idx == 0 or not _row_needs_cant_split(r)) or r.find(f"{_w('trPr')}/{_w('cantSplit')}") is not None
+            for r_idx, r in enumerate(rows)
+        )
         hdr_ok = len(rows) <= 1 or rows[0].find(f"{_w('trPr')}/{_w('tblHeader')}") is not None
         width_ok = tw > 0 and bool(gcols) and all(w >= 180 for w in gcols) and abs(sum(gcols) - tw) <= 10
         # OOXML grid closure: each row's sum of gridSpan (default 1) must match len(gridCol)

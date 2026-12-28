@@ -22,7 +22,7 @@
 
 ## 三、DOCX 一步生成、协同排版与保真修订
 
-- **与排版专项技能协同**：已装 `chinese-document-formatting` 且涉复杂红头复刻、多附文合排或核页时先定稿移交；余直调脚本。
+- **与排版专项技能协同**：已装 `chinese-document-formatting` 且涉复杂复刻/合排/核页时先定稿移交，余直调脚本。
 - **纯文本一步直出规范 `.docx`（`scripts/build_docx.py`）**：
   - **一步直出原则**：**经 stdin 一次传 `build_docx.py` 按本页参数直出，不要翻看脚本代码、列目录、查帮助、探测办公软件或建草稿**。
   - 脚本零依赖配 A4、国标边距、双字体（**仅用户明言缺仿宋并指定苹果字体才加 `--font-preset macos`**）、28 磅行距、梯形断行、管道表转原生表（`<br>`、数值右齐、表题/单位/表注与 `--table-style grid|three-line`，见 `table-and-data.md`）、联合落款/联系人、大纲、防拆页与奇偶页码。
@@ -37,8 +37,8 @@
   - **4) 另面横排宽表附件与文首元信息**：文末空一行写 `=== 附件：题名 ===` 或 `=== 附件（横排）：宽表名 ===` 切另面附件（自动生居中题名，首行勿重抄；`≥6` 列宽表自动横排 225mm），正文宽表传 `--auto-landscape-wide-tables`。文首支持 `---` 元信息头写 `profile`/`org`/`doc_no`/`signer`/`party_star`/`cc`/`print_org`/`print_date`/`font_preset`/`caption_font`（命令行优先）。
   - **5) 返回 `"ok": true` 即交**：内置 ZIP、国标与 `prose_lint` 自检（高危错或首行外壳返 `"ok": false` 不覆写；纯版式加 `--format-only`）。若返末页余 1–3 行（红头带版记余 1–6 行）提示，先改另面附件或略简重排 1 次再交；其余看到 `"ok": true` 即停手交三样：
     - 正文前简明说明（路径、版式、核补项与“打印前建议在 Word 预览确认分页”，**不凭估算宣称“无孤页”、不报“X项全通”或技术参数**，含`[待补]`提醒重导；红头附“以上红头仅为拟稿参考，正式使用请按单位流程审核并依法合规使用。”不入正文；文件名避 `《》（）：` 防截断，不提草稿菜单）、正文与 Word；失败只修重跑 1 次；验旧稿用 `--verify "<文件.docx>" --profile <版式>`。
-- **既有 `.docx` 保真修改、原生修订与批注（`scripts/patch_docx.py`）**：未改部件原封，支持正文、表格、内容控件、超链接、文本框、页眉页脚及既有修订；先替换后锚定批注（锚点写替换后文字）：
+- **既有 `.docx` 保真修改、原生修订与批注（`scripts/patch_docx.py`）**：未改部件原封（原表/样表保真与长格跨页见 `table-and-data.md`），支持正文、表格、控件、超链接、文本框、页眉页脚及修订；先替换后批注（锚点写新文）：
   1. 查索引：`python3 -B -X utf8 "<Skill目录>/scripts/patch_docx.py" --inspect "<原件.docx>"`
   2. 执行：`python3 -B -X utf8 "<Skill目录>/scripts/patch_docx.py" --input "<原件.docx>" --output "<新件.docx>" --plan -`（stdin JSON：`{"author":"核稿人","replacements":[{"old":"原文","new":"新文","track_changes":false,"replace_all":false}],"comments":[{"anchor":"锚定文","text":"批注"}]}`，多处设 `replace_all: true` 或 `p_index`/`occurrence`）。
-  3. 返 `"ok": true` 且 `missed_items` 为空直交并大白话说明改动，不拆 XML、不覆原件。
-- **痕迹、隐私与边界**：内改留痕；外发或公开前按授权查批注、修订、隐藏字、作者与属性，列数由用户定是否清除，不自动接受修订、不宣称已清未查项。复杂原稿局部改授权段；遇报错或复杂多红头/合并宽表按 `faq.md` 降级并引反馈。
+  3. 返 `"ok": true` 且 `missed_items` 空即直交并简述改动，不拆 XML、不覆原件。
+- **痕迹、隐私与边界**：内改留痕；外发前按授权查批注、修订、隐藏字、作者属性，由用户定清除，不自动接受或虚称已清。复杂原稿仅改授权段；报错或复杂多红头/合并宽表按 `faq.md` 降级反馈。
