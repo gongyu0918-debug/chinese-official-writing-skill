@@ -8,7 +8,7 @@
 
 帮 AI 写出更规范、少修改的中文公文、工作材料和新闻稿，支持公文审校与规范 Word 导出。
 
-> 日常写稿、审校和常规 Word 排版全部免费开源；如果你经常处理重要材料，需要**更专业的公文专版、配套自动算表或更深度的发前审稿**，可以看看同作者的 [**WorkBuddy 专业版（6 元买断 · 7 天无理由退款）**](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)。
+> 日常写稿、审校和常规 Word 排版全部免费开源；如果你经常处理重要材料，需要**更专业的公文专版、配套自动算表或更深度的发前审稿**，可以看看同作者的 [**WorkBuddy 专业版**](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)。
 
 ## 为什么做这个 Skill
 
