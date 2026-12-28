@@ -6375,6 +6375,26 @@ def cold_audit_precision_findings(path_label: str, source: ScanSource) -> list[F
                         )
                     )
 
+    # 三级标题下挂四级子项（1）（2）时不得同行混排正文（真实权威公文 100% 独立成行）
+    nonempty_lines = [(idx_l + 1, raw_l.strip()) for idx_l, raw_l in enumerate(lines) if raw_l.strip()]
+    for i_h3 in range(len(nonempty_lines) - 1):
+        lno_h3, t_h3 = nonempty_lines[i_h3]
+        if not re.match(r"^\d+[\.．]\s*[^。！？；;\n]{2,28}。\s*\S.+$", t_h3):
+            continue
+        _, t_nxt1 = nonempty_lines[i_h3 + 1]
+        if re.match(r"^（1）", t_nxt1):
+            findings.append(
+                Finding(
+                    path=path_label,
+                    line=lno_h3,
+                    severity="medium",
+                    label="nonleaf-h3-inline-body",
+                    match=t_h3[:28],
+                    excerpt="该三级标题（1.）下挂有四级子项“（1）”，不宜与正文混排在同一行；请将三级小标题独立成行（末尾不加句号），再另起段或下挂“（1）（2）”。",
+                )
+            )
+            break
+
     return findings
 
 

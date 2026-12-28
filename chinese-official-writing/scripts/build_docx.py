@@ -1188,6 +1188,29 @@ def _parse_body_lines_shared(lines_slice: list[str], warnings: list[str]) -> tup
         else:
             items_out.append(("body", ln))
         cur += 1
+
+    # Protect concise standalone two-clause H2/H3 headings ending with a stray `。`
+    # when immediately followed by child sub-items (`h3`/`h4`) or a separate `body` paragraph,
+    # so they render as true GB/T 9704 standalone headings (`Heading2`/`Heading3`, keepNext, no period).
+    for idx_i, (k_i, v_i) in enumerate(items_out):
+        if k_i not in {"h2", "h3"} or not isinstance(v_i, str):
+            continue
+        s_i = v_i.strip()
+        if (
+            _split_inline_lead(s_i) is None
+            and s_i.endswith("。")
+            and s_i.count("。") == 1
+            and s_i.count("，") <= 1
+            and not re.search(r"[；;！？]", s_i)
+            and not re.search(r"(?:的|了|等|如下|之一|以下|为止|执行|施行|办理|负责)。$", s_i)
+            and _display_width_chars(s_i.rstrip("。")) <= 26.0
+            and idx_i + 1 < len(items_out)
+        ):
+            nxt_k = items_out[idx_i + 1][0]
+            child_tags = {"h3", "h4", "body"} if k_i == "h2" else {"h4", "body"}
+            if nxt_k in child_tags:
+                items_out[idx_i] = (k_i, s_i.rstrip("。"))
+
     return items_out, atts_out
 
 
