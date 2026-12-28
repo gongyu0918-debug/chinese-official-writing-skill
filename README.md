@@ -8,7 +8,7 @@
 
 帮 AI 写出更规范、少修改的中文公文、工作材料和新闻稿，支持公文审校与规范 Word 导出。
 
-> 核心写稿、审校与常规 Word 排版能力全部免费开源；如需**更深度的发前审校、单位专属版式与配套表格**等进阶工作流，可体验同作者 [**WorkBuddy 专业版（6 元买断 · 7 天无理由退款）**](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)。
+> 日常写稿、审校和常规 Word 排版全部免费开源；如果你经常处理重要材料，需要**更专业的公文专版、配套自动算表或更深度的发前审稿**，可以看看同作者的 [**WorkBuddy 专业版（6 元买断 · 7 天无理由退款）**](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)。
 
 ## 为什么做这个 Skill
 
@@ -91,18 +91,18 @@
 
 ## 专业版
 
-所有关乎写稿核心质量的高维写作逻辑，免费开源版都会同步持续更新、绝不人为阉割；日常写稿、改稿、原 Word 留痕批注与常规红头、信函、纪要排版，免费版即可满足。
+所有核心写稿与审校能力，免费开源版都会持续同步，不做删减；日常写稿、改稿、原 Word 留痕批注和常规红头排版，免费版已经够用。
 
-如果在重要材料写作中需要**更专业的单位专属版式、文表协同交付与更深度的发前把关**，可选用同作者专业版一步到位：
+如果你经常写重要请示、汇报或专项材料，希望在**专版排版、配套表格和发前把关**上更省心，可以直接选用同作者专业版：
 
-| 进阶能力 | 免费开源版 | 专业版新增能力 |
+| 使用场景 | 免费开源版 | 专业版多出的能力 |
 | --- | --- | --- |
-| **单位专属版式与高阶专版** | 常规单/双单位红头、国标信函、会议纪要与简表 | 发来**本单位空白稿纸、历史红头样稿或老版 `.doc`** 直接沿用原版式出新稿或保壳改字；内置三部门以上联合红头、签报呈批单、工作简报、抄告单、预印红头纸套打等 **12 套国标与单位常用专版** |
-| **文表协同交付（配套 Excel）** | Word 正文内常规表格排版 | 写通知、考核、督办或预算材料时，同步生成**带权重校验、状态下拉、自动算分评级、预警提示与销号率统计公式**的成品 Excel 考核表和督办台账 |
-| **多视角深度把关** | 常规分寸核查、算账脱敏与原 Word 留痕批注 | 按**分管领导、财务、审核部门、平级或公众视角**逐项排查暗坑，支持万字长材料通篇前后勾稽核对并在原 Word 留痕批注 |
+| **套用单位模板与特殊版式** | 常规单/双单位红头、信函、会议纪要和简表 | 发来本单位空白稿纸、往年红头样稿或老版 `.doc`，直接照原样式出新稿，或保留原红头配图只改文字；内置三部门以上联合红头、签报呈批单、简报、抄告单、红头纸套打等 **12 套国标与单位常用专版** |
+| **写稿同时配好 Excel 表格** | Word 正文里的常规表格 | 写通知、考核、督办或预算材料时，顺手生成带下拉状态、权重校验、自动算分、超期提醒和销号率统计的成品 Excel，省去手工拉表套公式 |
+| **重要稿件多角度审稿** | 常规分寸检查、核账脱敏和原 Word 留痕批注 | 提前从分管领导、财务、审核部门、平级或公众角度挑毛病，支持万字长稿前后数据核对，并在原 Word 里直接留批注 |
 
-- **WorkBuddy 桌面离线买断版**：前往 [WorkBuddy 中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（商店搜 slug：`chinese-official-writing-pro-workbuddy`）安装，排版与核查脚本在本机离线运行、不上传文稿（大模型推理取决于所用宿主），**本版本 6 元一次买断 · 后续版本免费更新 · 支持 7 天无理由退款**——少折腾一次单位样稿排版或手工套 Excel 考核公式，省下的半小时就值回票价；高频实用建议也将优先纳入迭代。
-- **云端免装字体版（跨客户端适用）**：若使用 OpenClaw、Claude Code、Cursor 等通用客户端，或电脑不便安装公文字体、需要直接导出预览 PDF 及线上整理旧文档，可前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（商店搜 slug：`official-writing-pro`）或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，支持先试后用，亦可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 获取激活码。
+- **WorkBuddy 桌面离线版**：前往 [WorkBuddy 中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（商店内直接搜 `chinese-official-writing-pro-workbuddy`），排版和核查脚本都在本机运行、不上传文稿（写作模型由你当前使用的 AI 工具提供），**6 元一次买断，后续更新免费，支持 7 天无理由退款**；大家常提的需求会优先更新。
+- **云端免装字体版（跨工具适用）**：如果用 OpenClaw、Claude Code、Cursor 等其他工具，或电脑不方便装公文字体、想直接导预览 PDF 和处理老版文档，可以前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（商店内直接搜 `official-writing-pro`）或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client)，支持先试后用，也可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 获取激活码。
 
 ![开源免费版与专业版同题对比实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-free-vs-pro-compare.png?v=2)
 
