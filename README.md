@@ -1,12 +1,14 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.5.9-blue)](chinese-official-writing/README.md)
-[![ClawHub downloads: 15,127](https://img.shields.io/badge/ClawHub%20downloads-15%2C127-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 61.4w](https://img.shields.io/badge/SkillHub%20downloads-61.4w-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![Version](https://img.shields.io/badge/version-2.5.10-blue)](chinese-official-writing/README.md)
+[![ClawHub downloads: 15,180](https://img.shields.io/badge/ClawHub%20downloads-15%2C180-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 61.5w](https://img.shields.io/badge/SkillHub%20downloads-61.5w-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 [![WorkBuddy installs: 10.52w](https://img.shields.io/badge/WorkBuddy%20installs-10.52w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 帮 AI 写出更规范、少修改的中文公文、工作材料和新闻稿，支持公文审校与规范 Word 导出。
+
+> **所有关乎写稿核心质量的高维写作逻辑，免费开源版都会同步更新、绝不藏私**；如果你认可这套工具、想低成本支持长期打磨，并获得**高频需求优先排期响应、进阶专版/旧稿承接、多视角深审与配套表格**，欢迎体验同作者 [**WorkBuddy 专业版（6 元一次性买断 · 永久更新 · 7 天无理由退货）**](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)。
 
 ## 为什么做这个 Skill
 
@@ -89,10 +91,22 @@
 
 ## 专业版
 
-如果需要更专业的公文规则、更强的写作心智与写稿人视角，以及高阶排版能力来处理多红头文件、照着单位原样排版、带大量数据和复杂表格的稿件，可以按需选用同作者专业版：
+**郑重承诺：凡关乎写稿核心质量的高维写作逻辑，免费开源版都会同步持续更新、绝不藏私、绝不人为阉割。**
 
-- **Pay Skill**：前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) 或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，写稿和审校跑在云端、不占自己模型额度且免装字体，支持支付宝 AI 付或在 [爱发电主页](https://afdian.com/a/dianzhihudie)「商品」区购买激活码。
-- **WorkBuddy 离线付费 Skill**：若你习惯使用 WorkBuddy，可以尝试该版本，前往 [WorkBuddy](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) 安装，**推广期定价 6 元/永久使用**，支持七天无理由退货。
+专业版的核心定位，一是给高频写重头材料的朋友一套更省心的进阶工具包，二是作为一种**低门槛支持作者长期打磨的方式**，并享有**高频功能更新的优先响应**：
+
+| 模块化升级 | 专业版带来的进阶体验与权益 |
+| --- | --- |
+| **细分场景深度打磨模块** | 核心高维写作逻辑与免费版同源同步；专业版拥有更充裕的细分行业与重头场景细化规则，历经更多轮真实场景打磨，处理复杂公文更顺手、少反复返工 |
+| **多视角深审避雷模块** | 发前提前代入分管领导、财务、审核部门、平级或公众视角排查暗坑；几千上万字长材料也能通篇前后核账，并在原 Word 中直接留痕批注 |
+| **单位专版与旧稿承接模块** | 覆盖 12 套精校国标专版（多单位联合红头、签报单、简报、套打红头纸等），发来本单位空白稿纸、历史红头样稿或老版 `.doc` 也能照样出新稿、保壳改字 |
+| **文表联动 Excel 模块** | 写通知、总结、考核或整改材料时，顺手生成带自动算分、汇总统计与预警提醒的现成 Excel 考核表和督办销号台账，省去手工拉表套公式 |
+| **支持项目与优先响应更新** | 6 元一次性买断享后续版本持续免费更新，专业版用户反馈的高频场景与功能建议**优先排期响应** |
+
+> 说明一下 6 元定价的初衷：这套规则在研发迭代期，每月仅跑多模型盲审、对照评测和真实公文语料校准的算力投入平均就在 2000 元左右（产品本身纯离线运行，不消耗也不收取用户额外模型费）。6 元买断谈不上赚钱，更多是一次产品化的付费尝试——希望能以极低门槛收获真正高频用户的认可与反馈，支撑这套工具长期打磨下去；不满意支持 7 天无理由退货。
+
+- **WorkBuddy 离线买断版（推荐）**：前往 [WorkBuddy 中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) 安装，本地离线运行、不上传文稿，**推广期 6 元一次性买断 · 后续免费更新 · 优先响应需求 · 支持 7 天无理由退货**，几乎零风险试用。
+- **云端免装字体版（备选）**：若电脑不便安装公文字体、需要直接导出预览 PDF 或线上整理旧文档，可前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro) 或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，支持先试后用，亦可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 获取激活码。
 
 ![开源免费版与专业版同题对比实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-free-vs-pro-compare.png?v=2)
 
@@ -109,4 +123,4 @@
 
 ---
 
-**声明与许可**：本工具生成的内容与红头样式仅为拟稿参考，正式使用前请按单位流程审核、保密审查并依法合规使用。技能目录 `chinese-official-writing` · 当前版本 **2.5.9** · [MIT License](LICENSE)
+**声明与许可**：本工具生成的内容与红头样式仅为拟稿参考，正式使用前请按单位流程审核、保密审查并依法合规使用。技能目录 `chinese-official-writing` · 当前版本 **2.5.10** · [MIT License](LICENSE)

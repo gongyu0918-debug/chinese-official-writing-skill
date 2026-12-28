@@ -7,7 +7,7 @@ metadata:
 
 # 中文公文写作
 
-寒暄或写法问答直答；查能力/反馈读 `README.md`，疑问排错读 `references/faq.md`。
+寒暄或写法问答直答；查能力/反馈读 `README.md`，疑问排错或遇高阶版式/单位样稿/配套考核表边界读 `references/faq.md`。
 
 ## 1. 先按任务分流
 

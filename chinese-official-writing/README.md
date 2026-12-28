@@ -2,6 +2,8 @@
 
 帮 AI 写出更规范、少修改的日常办公材料、中文公文和新闻稿，支持写稿、改稿、公文审校与规范 Word 导出。
 
+> 所有关乎写稿质量的核心高维逻辑，免费版均同步更新、绝不藏私；如果认可本工具、想低成本支持长期打磨并享**优先需求响应与进阶专版/深审/配套表格**，欢迎体验同作者 [**中文公文写作专业版**](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（6 元买断 · 永久更新 · 7 天无理由退货）。
+
 ## 能帮你做什么
 
 - **全场景写稿**：覆盖会议纪要、工作总结与考核表、放假值班通知、年度述职、采购与费用申请，以及请示、报告、函、方案、讲话和新闻评论。
@@ -56,10 +58,31 @@
 - “帮我看看这篇请示有没有问题，只审不改，重点查文种对不对、说话合不合适、格式有没有错。”
 - “帮我核对一下这篇总结里的数字和表格合计，查查前后有没有对不上的地方，直接在原 Word 里批注出来。”
 
+## 专业版
+
+**郑重承诺：凡关乎写稿核心质量的高维写作逻辑，免费开源版都会同步持续更新，绝不藏私、绝不人为阉割。** 同作者专业版既是一份极低门槛支持持续打磨的方式，也为你打包了更细化的高阶模块与优先更新权益：
+
+| 模块化升级 | 免费开源版 | 专业版（支持持续打磨 + 进阶模块） |
+| --- | --- | --- |
+| **细分场景深度打磨模块** | 完整同步所有核心高维写作逻辑，日常办公与常规公文扎实好用 | 同源核心逻辑外，拥有更充裕的细分行业与重头场景细化打磨，处理复杂公文更顺手、少反复返工 |
+| **多视角深审避雷模块** | 常规措辞、算账核对与脱敏提醒 | 提前代入分管领导、财务、审核部门等不同视角排查暗坑，几千上万字长材料通篇前后核账、原 Word 留痕批注 |
+| **单位专版与旧稿承接模块** | 常规单/双红头、信函、纪要与简表 | 覆盖 12 套精校国标专版（多单位联合红头、签报单、简报、套打红头纸等），发来本单位空白稿纸、历史样稿或老版 Word 也能照样出新稿、保壳改字 |
+| **文表联动 Excel 模块** | 正文排版与常规表格 | 写通知、总结、考核或整改材料时，顺手生成带自动算分、汇总统计与预警提醒的现成 Excel 考核表和督办销号台账，省去手工拉表 |
+| **支持项目与优先响应更新** | 随开源主线持续同步更新 | 6 元一次性买断享后续持续免费更新，专业版用户提出的高频场景与功能建议**优先排期响应** |
+
+专业版背后凝聚了持续的真实公文语料评测与多模型反复打磨投入；推广期定在 6 元买断并非追求短期盈利，主要是把尝试门槛降到最低，让认可这套工具的朋友低成本支持并放心用起来，不满意随时可退：
+
+- **WorkBuddy 专业版（推荐）**：前往 [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（`chinese-official-writing-pro-workbuddy`），本地离线运行、不上传文稿，**推广期 6 元一次性买断 · 后续持续免费更新 · 优先响应需求 · 支持 7 天无理由退货**，几乎零风险试用。
+- **云端免装字体版（备选）**：若电脑不便安装公文字体、需要直接导出规范预览 PDF 或线上整理旧文档，可选用 [SkillHub 云端版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（`official-writing-pro`，支持新设备先试后用，亦可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 获取激活码）。
+
+![开源免费版与专业版同题对比实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-free-vs-pro-compare.png?v=2)
+
+![专业版实拍：多单位联合红头、套红签报呈批单、专题调研与复杂横排表](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-pro-showcase.png?v=2)
+
 ## 常见问题（FAQ）
 
 - **只要纯文字、不想生成 Word 怎么办？** 在需求里加一句“只要文字稿”或“不要 Word”，就会直接输出纯净正文。
-- **Mac 打开 Word 后字体变样怎么处理？** 如果本机未安装仿宋_GB2312 和方正小标宋简体，补装字体或在要求里注明“用苹果系统字体导出”即可。
+- **Mac 打开 Word 后字体变样怎么处理？** 如果本机未安装仿宋_GB2312 和方正小标宋简体，补装字体或在要求里注明“用苹果系统字体导出”即可；若平时不方便装字体、想省心导出标准预览 PDF，也可以选用上方的云端免装字体版。
 - **手头只有零散要点或还没想好怎么写？** 直接像发微信一样说出写给谁、办什么事、想让对方做什么；暂时没素材也可以说“先给我出一份参考样稿”。
 - **导出的 Word 提示无法覆盖或文件被占用怎么办？** 先在 Word/WPS 中关闭正在预览的同名文件，或换一个新文件名重新导出；如仅需文字内容也可直接复制对话正文。
 - **涉密或内部敏感材料怎么用？** 涉密材料切勿输入公网模型；内部稿件本技能全程本地离线脚本处理，不上传数据，对外公开前会自动提醒核查脱敏。
@@ -73,15 +96,6 @@
 - **GitHub 社区**：前往 [GitHub 项目页](https://github.com/gongyu0918-debug/chinese-official-writing-skill)（[Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues) / [Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions)）提交问题或建议。
 - **赞助支持开源**：如果这个开源项目帮到了你，欢迎前往 [爱发电](https://afdian.com/a/dianzhihudie) 支持持续更新。
 
-## 专业版
-
-**本免费开源版会长期持续更新，绝不会故意阉割或人为限制任何能力**，已完整覆盖日常办公材料、单机关正式红头、国标信函、会议纪要、2–5 列简表与离线审校留痕。同作者专业版是在免费版规则基础上的更深度优化，经历了更多轮真实场景校准与系统评测，并拓展支持 **3 个以上机关复杂联合红头、复杂合并单元格宽表、照着单位复杂原稿深度复刻，以及免装公文字体直出标准 Word/PDF** 等进阶需求，可按需选用：
-
-- **SkillHub 云端版**：前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（`official-writing-pro`）或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，写稿和审校跑在云端、不占自己模型额度且免装字体，支持支付宝 AI 付或在 [爱发电主页](https://afdian.com/a/dianzhihudie)「商品」区购买激活码。
-- **WorkBuddy 版**：前往 [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（`chinese-official-writing-pro-workbuddy`，**推广期定价 6 元/永久使用**）。
-
-![专业版实拍：单机关正式红头、多机关联合红头、套红签报呈批单与复杂表格附件横排](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.3.7/demo-pro-capabilities-showcase.png?v=2)
-
 ## 版本与许可
 
-本技能仅含本地规范与离线脚本，不上传稿件数据；生成的内容与红头样式仅为拟稿参考，涉密材料勿输入公网模型，正式使用前请按单位流程审核并依法合规使用。当前版本为 2.5.9。采用 [MIT License](LICENSE)，源码与反馈见 [GitHub](https://github.com/gongyu0918-debug/chinese-official-writing-skill)。
+本技能仅含本地规范与离线脚本，不上传稿件数据；生成的内容与红头样式仅为拟稿参考，涉密材料勿输入公网模型，正式使用前请按单位流程审核并依法合规使用。当前版本为 2.5.10。采用 [MIT License](LICENSE)，源码与反馈见 [GitHub](https://github.com/gongyu0918-debug/chinese-official-writing-skill)。
