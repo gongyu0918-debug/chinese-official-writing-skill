@@ -6396,7 +6396,8 @@ def cold_audit_precision_findings(path_label: str, source: ScanSource) -> list[F
             break
 
     # 默认共享信息冗余自介/机构科普拦截（内部总结/述职首句“我是××部门的一名××”或向上/内部件开篇科普“我单位作为……主管部门”）
-    _ext_intro_excl_re = re.compile(r"(?:评优|先进|事迹|推荐|公开|交流|竞聘|演讲|致辞|介绍|简介|手册|指南|新闻)")
+    _ext_intro_excl_re = re.compile(r"(?:评优|先进|事迹|推荐|公开|交流|竞聘|演讲|致辞|介绍|简介|手册|指南|新闻|解读|通报|公告|通告)")
+    _role_change_exempt_re = re.compile(r"(?:入职|调入|调至|调任|借调|轮岗|挂职|兼任|分管|分工|试用期)")
     _self_intro_re = re.compile(
         r"^(?:我|本人)(?:是|系|为)[^，。！？；;\n]{0,20}"
         r"(?:一名|一位|(?:部|科|处|室|中心|院|社|局|司|组|团队)的(?:一名|一位)?"
@@ -6411,7 +6412,7 @@ def cold_audit_precision_findings(path_label: str, source: ScanSource) -> list[F
         head_body_lines = nonempty_lines[1:4] if len(nonempty_lines) > 1 else nonempty_lines[:2]
         if _ps_title_re.search(first_title_ln) and not _ps_org_excl_re.search(nonempty_head):
             for lno_si, txt_si in head_body_lines:
-                if _self_intro_re.match(txt_si):
+                if _self_intro_re.match(txt_si) and not _role_change_exempt_re.search(txt_si[:48]):
                     findings.append(
                         Finding(
                             path=path_label,
@@ -6419,7 +6420,7 @@ def cold_audit_precision_findings(path_label: str, source: ScanSource) -> list[F
                             severity="medium",
                             label="redundant-recipient-known-intro",
                             match=txt_si[:32],
-                            excerpt="内部个人总结或述职面向本单位提交，收稿人已知你的部门与岗位，首句不宜作“我是××部门的一名××”陌生人式自介；请直接从年度履职与本职工作起笔。",
+                            excerpt="内部个人总结或述职面向本单位提交，收稿人已知你的部门与岗位，首句不宜作“我是××部门的一名××”陌生人式自介；请直接从年度履职与本职工作起笔（如涉及调岗、借调或分管分工，可简要说明变动节点或分管范围）。",
                         )
                     )
                     break
