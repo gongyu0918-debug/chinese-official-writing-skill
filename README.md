@@ -102,20 +102,19 @@
 | **重要稿件多角度审稿** | 常规分寸检查、核账脱敏和原 Word 留痕批注 | 提前从分管领导、财务、审核部门、平级或公众角度挑毛病，支持万字长稿前后数据核对，并在原 Word 里直接留批注 |
 
 - **WorkBuddy 专业版**：前往 [WorkBuddy 中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（商店内直接搜 `chinese-official-writing-pro-workbuddy`），排版和核查脚本都在本机运行、不上传文稿（写作模型由你当前使用的 AI 工具提供），**6 元一次买断，后续更新免费，支持 7 天无理由退款**；大家常提的需求会优先更新。
-- **云端免装字体版（跨工具适用）**：如果用 OpenClaw、Claude Code、Cursor 等其他工具，或电脑不方便装公文字体、想直接导预览 PDF 和处理老版文档，可以前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（商店内直接搜 `official-writing-pro`）或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client)，支持先试后用，也可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 获取激活码。
+- **SkillHub PaySkill 云端专业版**：适合使用 OpenClaw、Claude Code、Cursor 等其他工具，或电脑不方便装公文字体、想直接导预览 PDF 和处理老版文档的用户；前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（商店内直接搜 `official-writing-pro`）或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，支持先试后用，也可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 购买激活码。
 
 ![开源免费版与专业版同题对比实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-free-vs-pro-compare.png?v=2)
 
 ![专业版实拍：多机关联合红头、套红签报呈批单、政务调研专报与复杂合并表横排](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-pro-showcase.png?v=2)
 
-## 使用反馈与支持
+## 使用反馈
 
 欢迎优先在 GitHub 提交问题和改进建议，也可以在 SkillHub 评论区或通过 WorkBuddy 作者主页联系作者：
 
 - **GitHub 社区（优先）**：[Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions) / [Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues)
 - **SkillHub 评论区**：[中文公文写作](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 - **WorkBuddy 内反馈**：前往 WorkBuddy 内作者主页，点击页面下方的**联系方式**直接反馈
-- **赞助开源**：如果这个开源项目帮到了你，欢迎在 [爱发电](https://afdian.com/a/dianzhihudie) 支持持续更新
 
 ---
 

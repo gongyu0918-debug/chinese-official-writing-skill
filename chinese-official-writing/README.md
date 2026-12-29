@@ -67,12 +67,12 @@
 | **重要稿件多角度审稿** | 常规分寸检查、核账脱敏和原 Word 留痕批注 | 提前从分管领导、财务、审核部门、平级或公众角度挑毛病，支持万字长稿前后数据核对，并在原 Word 里直接留批注 |
 
 - **WorkBuddy 专业版**：前往 [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（商店内直接搜 `chinese-official-writing-pro-workbuddy`），排版和核查脚本都在本机运行、不上传文稿（写作模型由你当前使用的 AI 工具提供），**6 元一次买断，后续更新免费，支持 7 天无理由退款**；大家常提的需求会优先更新。
-- **跨工具云端免装字体版**：如果用 OpenClaw、Claude Code、Cursor 等其他工具，或电脑不方便装公文字体、想直接导预览 PDF 和处理老版文档，可选用 [SkillHub 中文公文写作专业版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（商店内直接搜 `official-writing-pro`，支持新设备先试后用，也可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 获取激活码）。
+- **SkillHub PaySkill 云端专业版**：适合使用 OpenClaw、Claude Code、Cursor 等其他工具，或电脑不方便装公文字体、想直接导预览 PDF 和处理老版文档的用户；前往 [SkillHub 中文公文写作专业版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（商店内直接搜 `official-writing-pro`）安装，支持新设备先试后用，也可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 购买激活码。
 
 ## 常见问题（FAQ）
 
 - **只要纯文字、不想生成 Word 怎么办？** 在需求里加一句“只要文字稿”或“不要 Word”，就会直接输出纯净正文。
-- **Mac 打开 Word 后字体变样怎么处理？** 如果本机未安装仿宋_GB2312 和方正小标宋简体，补装字体或在要求里注明“用苹果系统字体导出”即可；若平时不方便装字体、想省心导出标准预览 PDF，也可以选用上方的云端免装字体版。
+- **Mac 打开 Word 后字体变样怎么处理？** 如果本机未安装仿宋_GB2312 和方正小标宋简体，补装字体或在要求里注明“用苹果系统字体导出”即可；若平时不方便装字体、想省心导出标准预览 PDF，也可以选用上方的 SkillHub PaySkill 云端专业版。
 - **手头只有零散要点或还没想好怎么写？** 直接像发微信一样说出写给谁、办什么事、想让对方做什么；暂时没素材也可以说“先给我出一份参考样稿”。
 - **导出的 Word 提示无法覆盖或文件被占用怎么办？** 先在 Word/WPS 中关闭正在预览的同名文件，或换一个新文件名重新导出；如仅需文字内容也可直接复制对话正文。
 - **涉密或内部敏感材料怎么用？** 涉密材料切勿输入公网模型；本技能的排版和核查脚本都在本机运行、不上传数据（写作模型由你当前使用的 AI 工具提供），对外公开前会自动提醒核查脱敏。
@@ -84,7 +84,6 @@
 - **WorkBuddy 内反馈（优先）**：前往 WorkBuddy 内作者主页，点击页面下方的**联系方式**直接反馈。
 - **SkillHub 评论区**：前往 [SkillHub 中文公文写作](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing) 评论区留言反馈。
 - **GitHub 社区**：前往 [GitHub 项目页](https://github.com/gongyu0918-debug/chinese-official-writing-skill)（[Issues](https://github.com/gongyu0918-debug/chinese-official-writing-skill/issues) / [Discussions](https://github.com/gongyu0918-debug/chinese-official-writing-skill/discussions)）提交问题或建议。
-- **赞助支持开源**：如果这个开源项目帮到了你，欢迎前往 [爱发电](https://afdian.com/a/dianzhihudie) 支持持续更新。
 
 ## 版本与许可
 
