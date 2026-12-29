@@ -2,7 +2,7 @@
 
 帮 AI 写出更规范、少修改的日常办公材料、中文公文和新闻稿，支持写稿、改稿、公文审校与规范 Word 导出。
 
-> 日常写稿、审校和常规 Word 排版全部免费；如果你经常处理重要材料，需要**更专业的公文专版、配套自动算表或更深度的发前审稿**，可以看看同作者的 [**中文公文写作专业版**](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)。
+> 日常写稿、审校和常规 Word 排版全部免费；如果你经常处理重要材料，需要**更专业的公文专版、配套自动算表或更深度的发前审稿**，可以看看同作者的 [**中文公文写作专业版**](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（Claude Code / Codex / Cursor / Antigravity / Trae 等非 WorkBuddy 客户端也提供[**全平台离线明文个人包**](https://afdian.com/item/89af5b38ff8611f1bc1e52540083324c)）。
 
 ## 能帮你做什么
 
@@ -66,13 +66,13 @@
 
 立即体验：
 
-- **[中文公文写作专业版 · WorkBuddy（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户，WorkBuddy 技能市场可搜 `chinese-official-writing-pro-workbuddy`，后续更新免费，常提需求优先更新。
-- **[中文公文写作专业版 · SkillHub PaySkill 云端版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)** — 适合其他 AI 工具用户，免装字体、支持预览 PDF，SkillHub 技能市场可搜 `official-writing-pro`（[爱发电购买激活码](https://afdian.com/a/dianzhihudie)）。
+- **[中文公文写作专业版 · 全平台离线明文个人包（爱发电 16.8 元一次买断）](https://afdian.com/item/89af5b38ff8611f1bc1e52540083324c)** — 适合 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等非 WorkBuddy 客户端用户；纯本地离线运行、完整明文规则与零依赖脚本（解压自带纯文本安装必读，可直接让当前 AI 助手一句话自动装好），含 v2.x 后续更新。**仅限个人自用，严禁企业/团队批量部署、转售或分发；企业部署与单位红头定制请联系[作者爱发电主页](https://afdian.com/a/dianzhihudie)私信洽谈。**
+- **[中文公文写作专业版 · WorkBuddy（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户一键安装，WorkBuddy 技能市场可搜 `chinese-official-writing-pro-workbuddy`，后续更新免费，常提需求优先更新。
 
 ## 常见问题（FAQ）
 
 - **只要纯文字、不想生成 Word 怎么办？** 在需求里加一句“只要文字稿”或“不要 Word”，就会直接输出纯净正文。
-- **Mac 打开 Word 后字体变样怎么处理？** 如果本机未安装仿宋_GB2312 和方正小标宋简体，补装字体或在要求里注明“用苹果系统字体导出”即可；若平时不方便装字体、想省心导出标准预览 PDF，也可以选用上方的 SkillHub PaySkill 云端版。
+- **Mac 打开 Word 后字体变样怎么处理？** 如果本机未安装仿宋_GB2312 和方正小标宋简体，补装字体或在要求里注明“用苹果系统字体导出”即可。
 - **手头只有零散要点或还没想好怎么写？** 直接像发微信一样说出写给谁、办什么事、想让对方做什么；暂时没素材也可以说“先给我出一份参考样稿”。
 - **导出的 Word 提示无法覆盖或文件被占用怎么办？** 先在 Word/WPS 中关闭正在预览的同名文件，或换一个新文件名重新导出；如仅需文字内容也可直接复制对话正文。
 - **涉密或内部敏感材料怎么用？** 涉密材料切勿输入公网模型；本技能的排版和核查脚本都在本机运行、不上传数据（写作模型由你当前使用的 AI 工具提供），对外公开前会自动提醒核查脱敏。
