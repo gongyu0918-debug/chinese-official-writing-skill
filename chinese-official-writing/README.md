@@ -2,7 +2,7 @@
 
 帮 AI 写出更规范、少修改的日常办公材料、中文公文和新闻稿，支持写稿、改稿、公文审校与规范 Word 导出。
 
-> 日常写稿、审校和常规 Word 排版全部免费；如果你经常处理重要材料，需要**更专业的公文专版、配套自动算表或更深度的发前审稿**，可以看看同作者的 [**中文公文写作专业版**](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（Claude Code / Codex / Cursor / Antigravity / Trae 等非 WorkBuddy 客户端也提供[**全平台离线明文个人包**](https://afdian.com/item/89af5b38ff8611f1bc1e52540083324c)）。
+> 日常写稿、审校和常规 Word 排版全部免费；如果你经常处理重要材料，需要**更专业的公文专版、配套自动算表或更深度的发前审稿**，可以看看同作者的 [**中文公文写作专业版（WorkBuddy 版）**](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) 或 [**全平台本地版（爱发电）**](https://afdian.com/item/89af5b38ff8611f1bc1e52540083324c)。
 
 ## 能帮你做什么
 
@@ -66,7 +66,7 @@
 
 立即体验：
 
-- **[中文公文写作专业版 · 全平台离线明文个人包（爱发电 16.8 元一次买断）](https://afdian.com/item/89af5b38ff8611f1bc1e52540083324c)** — 适合 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等非 WorkBuddy 客户端用户；纯本地离线运行、完整明文规则与零依赖脚本（解压自带纯文本安装必读，可直接让当前 AI 助手一句话自动装好），含 v2.x 后续更新。**仅限个人自用，严禁企业/团队批量部署、转售或分发；企业部署与单位红头定制请联系[作者爱发电主页](https://afdian.com/a/dianzhihudie)私信洽谈。**
+- **[中文公文写作专业版 · 全平台本地版（爱发电 16.8 元一次买断）](https://afdian.com/item/89af5b38ff8611f1bc1e52540083324c)** — 适合 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等非 WorkBuddy 客户端用户；纯本地离线运行、源码透明且零第三方依赖（解压自带纯文本安装必读，可直接让当前 AI 助手一句话自动装好），含 v2.x 后续更新。**仅限个人自用，严禁企业/团队批量部署、转售或分发；企业部署与单位红头定制请联系[作者爱发电主页](https://afdian.com/a/dianzhihudie)私信洽谈。**
 - **[中文公文写作专业版 · WorkBuddy（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户一键安装，WorkBuddy 技能市场可搜 `chinese-official-writing-pro-workbuddy`，后续更新免费，常提需求优先更新。
 
 ## 常见问题（FAQ）
