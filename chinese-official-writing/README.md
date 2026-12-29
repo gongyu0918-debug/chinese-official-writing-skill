@@ -66,8 +66,8 @@
 
 立即体验：
 
-- **[中文公文写作专业版 · WorkBuddy（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户，商店可搜 `chinese-official-writing-pro-workbuddy`，后续更新免费，常提需求优先更新。
-- **[中文公文写作专业版 · SkillHub PaySkill 云端版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)** — 适合其他 AI 工具用户，免装字体、支持预览 PDF，商店可搜 `official-writing-pro`（[爱发电购买激活码](https://afdian.com/a/dianzhihudie)）。
+- **[中文公文写作专业版 · WorkBuddy（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户，WorkBuddy 技能市场可搜 `chinese-official-writing-pro-workbuddy`，后续更新免费，常提需求优先更新。
+- **[中文公文写作专业版 · SkillHub PaySkill 云端版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)** — 适合其他 AI 工具用户，免装字体、支持预览 PDF，SkillHub 技能市场可搜 `official-writing-pro`（[爱发电购买激活码](https://afdian.com/a/dianzhihudie)）。
 
 ## 常见问题（FAQ）
 
