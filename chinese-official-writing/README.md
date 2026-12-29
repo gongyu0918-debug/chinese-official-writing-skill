@@ -2,8 +2,6 @@
 
 帮 AI 写出更规范、少修改的日常办公材料、中文公文和新闻稿，支持写稿、改稿、公文审校与规范 Word 导出。
 
-> 日常写稿、审校和常规 Word 排版全部免费；如果你经常处理重要材料，需要**更专业的公文专版、配套自动算表或更深度的发前审稿**，可以看看同作者的 [**中文公文写作专业版（WorkBuddy 版）**](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR) 或 [**全平台本地版（爱发电）**](https://afdian.com/a/dianzhihudie)。
-
 ## 能帮你做什么
 
 - **全场景写稿**：覆盖会议纪要、工作总结与考核表、放假值班通知、年度述职、采购与费用申请，以及请示、报告、函、方案、讲话和新闻评论。
@@ -66,8 +64,8 @@
 
 立即体验：
 
-- **[中文公文写作专业版 · 全平台本地版（爱发电 16.8 元一次买断）](https://afdian.com/a/dianzhihudie)** — 前往作者爱发电主页「电铺」选购；适合 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等非 WorkBuddy 客户端用户，纯本地离线运行、源码透明且零第三方依赖（解压自带纯文本安装必读，可直接让当前 AI 助手一句话自动装好），含 v2.x 后续更新（另提供含远程安装跑通与使用教学服务档）。**仅限个人自用，严禁企业/团队批量部署、转售或分发；企业部署与单位红头定制请联系[作者爱发电主页](https://afdian.com/a/dianzhihudie)私信洽谈。**
-- **[中文公文写作专业版 · WorkBuddy（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户一键安装，点击链接直达或在 WorkBuddy 客户端技能市场搜「中文公文写作专业版」或 `chinese-official-writing-pro-workbuddy`，后续更新免费。
+- **[中文公文写作专业版 · 本地部署付费版（爱发电 16.8 元一次买断）](https://afdian.com/a/dianzhihudie)** — 付费版本，前往作者爱发电主页「电铺」购买；适合 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等非 WorkBuddy 客户端用户，纯本地离线运行、源码透明且零第三方依赖（解压自带纯文本安装必读，可直接让当前 AI 助手一句话自动装好），含 v2.x 后续更新（另提供含远程安装跑通与使用教学服务档）。**仅限个人自用，严禁企业/团队批量部署、转售或分发；企业部署与单位红头定制请联系[作者爱发电主页](https://afdian.com/a/dianzhihudie)私信洽谈。**
+- **[中文公文写作专业版 · WorkBuddy 付费版（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 付费版本，适合 WorkBuddy 用户一键安装，点击链接直达或在 WorkBuddy 客户端技能市场搜「中文公文写作专业版」或 `chinese-official-writing-pro-workbuddy`，后续更新免费。
 
 ## 常见问题（FAQ）
 
