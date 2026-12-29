@@ -95,8 +95,8 @@
 
 如果你经常写重要请示、汇报或专项材料，希望在**套用单位旧样稿、12 套专版排版、配套自动算表和多角度发前审稿**上更省心，可以直接体验同作者专业版：
 
-- **[WorkBuddy 专业版（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户，商店直接搜 `chinese-official-writing-pro-workbuddy`，后续更新免费，常提需求优先更新。
-- **[SkillHub PaySkill 云端专业版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)** — 适合其他 AI 工具用户，免装字体出预览 PDF，商店直接搜 `official-writing-pro`（[GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) · [爱发电购买激活码](https://afdian.com/a/dianzhihudie)）。
+- **[WorkBuddy 专业版（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户，商店可搜 `chinese-official-writing-pro-workbuddy`，后续更新免费，常提需求优先更新。
+- **[SkillHub PaySkill 云端专业版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)** — 适合其他 AI 工具用户，免装字体、支持预览 PDF，商店可搜 `official-writing-pro`（[GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) · [爱发电购买激活码](https://afdian.com/a/dianzhihudie)）。
 
 <details>
 <summary>展开查看：免费版与专业版详细能力对比</summary>
