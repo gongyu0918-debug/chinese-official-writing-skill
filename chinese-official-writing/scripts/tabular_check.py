@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _cli_errors import (  # noqa: E402
     check_text_length,
     decode_utf8_stdin_bytes,
+    diagnose_ooxml_file,
     format_cli_error,
     read_limited_bytes,
 )
@@ -1461,7 +1462,7 @@ def to_markdown(table: dict[str, Any]) -> str:
         if m_acc:
             s = f"-{m_acc.group(1)}{m_acc.group(2) or ''}"
         s = s.replace("|", r"\|").replace("\n", "<br>")
-        return s if s else "—"
+        return s
 
     out_lines: list[str] = []
     if table.get("caption"):
@@ -1505,11 +1506,21 @@ def main(argv: list[str] | None = None) -> int:
                 raise IsADirectoryError(f"输入路径是目录而非文件: {p}")
             suf = p.suffix.lower()
             if suf == ".xlsx":
-                table = load_xlsx(p, sheet=args.sheet)
+                try:
+                    table = load_xlsx(p, sheet=args.sheet)
+                except (zipfile.BadZipFile, ValueError) as exc:
+                    diag = diagnose_ooxml_file(p, expected="xlsx")
+                    if diag:
+                        raise ValueError(diag) from exc
+                    raise
             elif suf in {".csv", ".tsv"}:
                 read_limited_bytes(p, label=str(p))
                 table = load_csv(p)
             else:
+                if suf in {".xls", ".doc", ".docx", ".wps", ".pdf", ".ppt", ".pptx", ".rtf"}:
+                    diag = diagnose_ooxml_file(p, expected="xlsx")
+                    if diag:
+                        raise ValueError(diag)
                 raw_b = read_limited_bytes(p, label=str(p))
                 raw_txt = None
                 for enc in ("utf-8-sig", "utf-8", "gb18030"):
@@ -1519,12 +1530,22 @@ def main(argv: list[str] | None = None) -> int:
                     except UnicodeDecodeError:
                         continue
                 if raw_txt is None:
+                    diag = diagnose_ooxml_file(p, expected="xlsx")
+                    if diag:
+                        raise ValueError(diag)
                     raise ValueError(f"无法按 UTF-8/GB18030 解码文本表格: {p}")
                 table = load_text_table(check_text_length(raw_txt, label=str(p)))
 
         if args.to_markdown:
             if not table.get("headers"):
                 raise ValueError("未识别到有效表格（支持 Markdown 管道表、Tab 分隔表或 CSV）")
+            audit = audit_table(table)
+            for issue in audit.get("issues") or []:
+                if issue.get("severity") == "high":
+                    msg = issue.get("detail") or issue.get("label") or str(issue)
+                    print(f"WARNING [high]: {msg}", file=sys.stderr)
+            if args.fail_on_error and not audit["ok"]:
+                return 1
             print(to_markdown(table))
             return 0
 

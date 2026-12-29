@@ -2607,10 +2607,15 @@ def _render_header_meta_bar(header_meta: list[str], *, fonts: FontSpec = _DEFAUL
     if left_items and right_items:
         half_w = CONTENT_W // 2
         right_w = CONTENT_W - half_w
+        # 0.25pt pure-white hairline borders suppress Microsoft Word / WPS "View Gridlines" dashed boxes on redheads
         no_bdr = (
             "<w:tblBorders>"
-            '<w:top w:val="none"/><w:bottom w:val="none"/><w:insideH w:val="none"/>'
-            '<w:left w:val="none"/><w:right w:val="none"/><w:insideV w:val="none"/>'
+            '<w:top w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:left w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:bottom w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:right w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:insideH w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:insideV w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
             "</w:tblBorders>"
         )
         left_ps = "".join(
@@ -2625,6 +2630,7 @@ def _render_header_meta_bar(header_meta: list[str], *, fonts: FontSpec = _DEFAUL
             "<w:tbl><w:tblPr>"
             f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/><w:jc w:val="center"/>{no_bdr}<w:tblLayout w:type="fixed"/>'
             '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>'
+            '<w:tblCaption w:val="GBT9704_HEADER_META"/>'
             "</w:tblPr>"
             f'<w:tblGrid><w:gridCol w:w="{half_w}"/><w:gridCol w:w="{right_w}"/></w:tblGrid>'
             "<w:tr><w:trPr><w:cantSplit/></w:trPr>"
@@ -2699,15 +2705,23 @@ def _render_joint_redhead_table(orgs: list[str], *, fonts: FontSpec = _DEFAULT_F
         left_twips=120,
         right_twips=side_pad,
     )
+    # 0.25pt pure-white hairline borders suppress Microsoft Word / WPS "View Gridlines" dashed boxes on redheads
     no_bdr = (
-        '<w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:right w:val="none"/>'
-        '<w:bottom w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders>'
+        "<w:tblBorders>"
+        '<w:top w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+        '<w:left w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+        '<w:right w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+        '<w:bottom w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+        '<w:insideH w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+        '<w:insideV w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+        "</w:tblBorders>"
     )
     return (
         "<w:tbl><w:tblPr>"
         f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/><w:jc w:val="center"/>{no_bdr}<w:tblLayout w:type="fixed"/>'
         '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/>'
         '<w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>'
+        '<w:tblCaption w:val="GBT9704_JOINT_REDHEAD"/>'
         "</w:tblPr>"
         f'<w:tblGrid><w:gridCol w:w="{col1_w}"/><w:gridCol w:w="{col2_w}"/></w:tblGrid>'
         "<w:tr><w:trPr><w:cantSplit/></w:trPr>"
@@ -2888,9 +2902,8 @@ def build_docx(
         blocks.append(_blank_p())
     elif profile == "formal-digital":
         if len(org_list) >= 2:
-            # 开源版仅保留基础双机关联合头（多排联合红头与复杂盖章矩阵归属专业版分层能力）
             if len(org_list) > 2:
-                warnings.append("开源版标准联合发文红头面向基础双机关联合头；3家以上多排联合盖章矩阵请在专业版中处理")
+                warnings.append("当前基础联合红头脚本面向双机关联合版头；3家及以上多排联合红头与盖章矩阵建议导出后在 Word 中调整版头与印章排布")
             if top_meta_rows:
                 blocks.append(_vspacer_p(mm_to_twips(8.0)))
             blocks.append(_render_joint_redhead_table(org_list, fonts=fonts))
@@ -3744,7 +3757,7 @@ def build_docx(
             switched_from_land = True
         p_org = "" if is_letter_colophon else (print_org or "").strip()
         p_date = "" if is_letter_colophon else (print_date or "").strip()
-        if not is_letter_colophon and cc and not p_org and not p_date:
+        if not is_letter_colophon and effective_cc and not p_org and not p_date:
             warnings.append("仅提供了抄送机关，未提供印发机关与印发日期，版记未自动补填印发栏（如需完整版记请显式传入 --print-org 与 --print-date）")
         if profile == "minutes" and p_date and not p_org:
             warnings.append("minutes 版式版记仅含印发日期、未提供 --print-org（如“××市人民政府办公室”），版记左侧将留空；建议补传 --print-org")
@@ -3838,6 +3851,17 @@ def build_docx(
         '<w:style w:type="character" w:styleId="CommentReference">'
         '<w:name w:val="annotation reference"/>'
         '<w:rPr><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>'
+        "</w:style>"
+        '<w:style w:type="table" w:default="1" w:styleId="TableNormal">'
+        '<w:name w:val="Normal Table"/>'
+        '<w:tblPr><w:tblBorders>'
+        '<w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '<w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '<w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '<w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '<w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '<w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '</w:tblBorders></w:tblPr>'
         "</w:style>"
         "</w:styles>"
     )
@@ -3994,8 +4018,11 @@ def build_docx(
         content_ok = len(blocking_lint_labels) == 0
         final_ok = verify_report["ok"] if format_only else (verify_report["ok"] and content_ok)
 
-        if not final_ok and had_existing_output:
-            warnings.append("成稿自检未通过，已保护既有正式文件未被覆盖")
+        if not final_ok:
+            if had_existing_output:
+                warnings.append("成稿自检未通过，已保护既有正式文件未被覆盖")
+            else:
+                warnings.append("成稿自检未通过，未生成目标文件（修正后可按原路径重试）")
         else:
             replace_with_retry(tmp_path, output_path)
     finally:
@@ -4358,12 +4385,18 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
             continue
         cap_el = tbl.find(f"{_w('tblPr')}/{_w('tblCaption')}")
         cap_val = cap_el.get(_w("val")) if cap_el is not None else ""
+        if cap_val in {"GBT9704_HEADER_META", "GBT9704_JOINT_REDHEAD", "GBT9704_DOCNO_SIGNER", "GBT9704_BANJI"}:
+            continue
         tbl_bdr = tbl.find(f"{_w('tblPr')}/{_w('tblBorders')}")
         has_outer_v = False
         if tbl_bdr is not None:
             for side in ("left", "right"):
                 sb = tbl_bdr.find(_w(side))
-                if sb is not None and (sb.get(_w("val")) or "none") not in {"none", "nil"}:
+                if (
+                    sb is not None
+                    and (sb.get(_w("val")) or "none") not in {"none", "nil"}
+                    and (sb.get(_w("color")) or "").upper() != "FFFFFF"
+                ):
                     has_outer_v = True
                     break
         if not has_outer_v and cap_val != "GBT9704_THREE_LINE":
@@ -4510,17 +4543,26 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
 def _doc_no_signer_table(doc_no: str, signer: str, *, red_rule: bool = False, fonts: FontSpec = _DEFAULT_FONTS) -> str:
     col_l = CONTENT_W // 2
     col_r = CONTENT_W - col_l
-    bdr_bot = f'<w:bottom w:val="single" w:sz="18" w:space="0" w:color="{RED_HEX}"/>' if red_rule else '<w:bottom w:val="none"/>'
+    # 0.25pt pure-white hairlines suppress Word / WPS "View Gridlines" dashed boxes on redheads
+    bdr_bot = (
+        f'<w:bottom w:val="single" w:sz="18" w:space="0" w:color="{RED_HEX}"/>'
+        if red_rule
+        else '<w:bottom w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+    )
     return (
         "<w:tbl><w:tblPr>"
         f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/>'
         "<w:tblBorders>"
-        '<w:top w:val="none"/><w:left w:val="none"/><w:right w:val="none"/>'
+        '<w:top w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+        '<w:left w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+        '<w:right w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
         f"{bdr_bot}"
-        '<w:insideH w:val="none"/><w:insideV w:val="none"/>'
+        '<w:insideH w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+        '<w:insideV w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
         "</w:tblBorders>"
         '<w:tblLayout w:type="fixed"/>'
         '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar>'
+        '<w:tblCaption w:val="GBT9704_DOCNO_SIGNER"/>'
         "</w:tblPr>"
         f'<w:tblGrid><w:gridCol w:w="{col_l}"/><w:gridCol w:w="{col_r}"/></w:tblGrid>'
         "<w:tr>"
@@ -4555,8 +4597,12 @@ def _colophon_table(
         )
         no_bdr = (
             "<w:tblBorders>"
-            '<w:top w:val="none"/><w:bottom w:val="none"/><w:insideH w:val="none"/>'
-            '<w:left w:val="none"/><w:right w:val="none"/><w:insideV w:val="none"/>'
+            '<w:top w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:bottom w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:insideH w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:left w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:right w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:insideV w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
             "</w:tblBorders>"
         )
         return (
@@ -4566,6 +4612,7 @@ def _colophon_table(
             '<w:tblOverlap w:val="never"/>'
             f'<w:tblW w:w="{CONTENT_W}" w:type="dxa"/>{no_bdr}<w:tblLayout w:type="fixed"/>'
             '<w:tblCellMar><w:top w:w="50" w:type="dxa"/><w:bottom w:w="50" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar>'
+            '<w:tblCaption w:val="GBT9704_BANJI"/>'
             "</w:tblPr>"
             f'<w:tblGrid><w:gridCol w:w="{CONTENT_W}"/></w:tblGrid>'
             f'<w:tr><w:tc><w:tcPr><w:tcW w:w="{CONTENT_W}" w:type="dxa"/></w:tcPr>{cc_p}</w:tc></w:tr></w:tbl>'
@@ -4585,7 +4632,8 @@ def _colophon_table(
             "<w:tcBorders>"
             '<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
             f'<w:bottom w:val="single" w:sz="{cc_bottom_sz}" w:space="0" w:color="000000"/>'
-            '<w:left w:val="none"/><w:right w:val="none"/>'
+            '<w:left w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:right w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
             "</w:tcBorders></w:tcPr>"
             f"{cc_p}</w:tc></w:tr>"
         )
@@ -4595,19 +4643,32 @@ def _colophon_table(
             if cc
             else '<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
         )
+        # Single full-width cell with right-aligned tab stop prevents both Word vertical gridlines and 1px center seam breaks
+        right_tab = CONTENT_W - 280
+        print_runs = _run(print_org, fonts.body, 28, ascii_font=fonts.ascii)
+        if date_label:
+            print_runs += "<w:r><w:tab/></w:r>" + _run(date_label, fonts.body, 28, ascii_font=fonts.ascii)
+        print_p = (
+            "<w:p><w:pPr>"
+            '<w:widowControl w:val="0"/>'
+            f'<w:tabs><w:tab w:val="right" w:pos="{right_tab}"/></w:tabs>'
+            '<w:spacing w:before="0" w:after="0" w:line="440" w:lineRule="exact"/>'
+            '<w:ind w:left="280" w:right="280" w:firstLine="0"/>'
+            '<w:jc w:val="left"/>'
+            f"</w:pPr>{print_runs}</w:p>"
+        )
         cell_bdr = (
             "<w:tcBorders>"
             f"{top_bdr}"
             '<w:bottom w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
-            '<w:left w:val="none"/><w:right w:val="none"/>'
+            '<w:left w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+            '<w:right w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
             "</w:tcBorders>"
         )
         rows.append(
             "<w:tr>"
-            f'<w:tc><w:tcPr><w:tcW w:w="{col_l}" w:type="dxa"/>{cell_bdr}</w:tcPr>'
-            f'{_p(_run(print_org, fonts.body, 28, ascii_font=fonts.ascii), jc="left", left_chars=100, line_twips=440, char_twips=2.8)}</w:tc>'
-            f'<w:tc><w:tcPr><w:tcW w:w="{col_r}" w:type="dxa"/>{cell_bdr}</w:tcPr>'
-            f'{_p(_run(date_label, fonts.body, 28, ascii_font=fonts.ascii), jc="right", right_chars=100, line_twips=440, char_twips=2.8)}</w:tc>'
+            f'<w:tc><w:tcPr><w:tcW w:w="{CONTENT_W}" w:type="dxa"/><w:gridSpan w:val="2"/>{cell_bdr}</w:tcPr>'
+            f"{print_p}</w:tc>"
             "</w:tr>"
         )
     return (
@@ -4620,10 +4681,13 @@ def _colophon_table(
         '<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
         '<w:bottom w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
         '<w:insideH w:val="single" w:sz="6" w:space="0" w:color="000000"/>'
-        '<w:left w:val="none"/><w:right w:val="none"/><w:insideV w:val="none"/>'
+        '<w:left w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+        '<w:right w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
+        '<w:insideV w:val="single" w:sz="2" w:space="0" w:color="FFFFFF"/>'
         "</w:tblBorders>"
         '<w:tblLayout w:type="fixed"/>'
         '<w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar>'
+        '<w:tblCaption w:val="GBT9704_BANJI"/>'
         "</w:tblPr>"
         f'<w:tblGrid><w:gridCol w:w="{col_l}"/><w:gridCol w:w="{col_r}"/></w:tblGrid>'
         f"{''.join(rows)}</w:tbl>"

@@ -1,4 +1,4 @@
 interface:
   display_name: "中文公文写作"
-  short_description: "中文公文与办公材料起草、审校、脱敏及纯本地 GB/T 9704 国标 Word 排版修订"
-  default_prompt: "Use $chinese-official-writing to draft, revise, review, redact, or format Chinese official documents and workplace materials into printable GB/T 9704 Word (.docx) files."
+  short_description: "公文写作与Word排版助手：规范起草、去AI味润色、发前审校脱敏、纯本地国标红头排版与Word批注修订"
+  default_prompt: "Use $chinese-official-writing to draft, de-AI polish, review, redact, or format Chinese official documents and workplace materials into printable GB/T 9704-2012 Word (.docx) with optional red-header layout or tracked changes."

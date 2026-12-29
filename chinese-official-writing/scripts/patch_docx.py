@@ -1760,6 +1760,44 @@ def patch_docx(
             c_detail["location"] = c_meta[1]
         applied_details.append(c_detail)
 
+    # 2.5 Strip <w:cantSplit/> on table rows whose modified cell expanded to >=260 visible chars
+    # so long replaced text flows cleanly across pages instead of breaking pagination.
+    if "word/document.xml" in mutated_parts and (applied_plain + applied_tracked) > 0:
+        modified_p_indices = {
+            d["p_index"]
+            for d in applied_details
+            if d.get("kind") in {"replacement", "track_change"} and isinstance(d.get("p_index"), int)
+        }
+        modified_p_ids = {
+            id(paragraphs[idx][3])
+            for idx in modified_p_indices
+            if 0 <= idx < len(paragraphs)
+        }
+        if modified_p_ids:
+            doc_root_m = part_meta["word/document.xml"][0]
+            for tr in doc_root_m.iter(_w("tr")):
+                tr_pr = tr.find(_w("trPr"))
+                if tr_pr is None:
+                    continue
+                cant_splits = tr_pr.findall(_w("cantSplit"))
+                if not cant_splits:
+                    continue
+                row_has_long_modified_cell = False
+                for tc in tr.findall(_w("tc")):
+                    tc_ps = list(tc.iter(_w("p")))
+                    if not any(id(p) in modified_p_ids for p in tc_ps):
+                        continue
+                    cell_vis_len = sum(
+                        len("".join(seg[5] for seg in _collect_visible_segments(p)).strip())
+                        for p in tc_ps
+                    )
+                    if cell_vis_len >= 260:
+                        row_has_long_modified_cell = True
+                        break
+                if row_has_long_modified_cell:
+                    for cs in cant_splits:
+                        tr_pr.remove(cs)
+
     # 3. Serialize ONLY modified XML parts while keeping every untouched part byte-identical
     mutated = set(mutated_parts) | (
         {"word/comments.xml", "[Content_Types].xml", "word/_rels/document.xml.rels"}

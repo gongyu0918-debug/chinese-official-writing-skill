@@ -24,7 +24,7 @@ from typing import Iterable
 from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _cli_errors import diagnose_ooxml_file, format_cli_error  # noqa: E402
+from _cli_errors import diagnose_ooxml_file, format_cli_error, read_limited_bytes  # noqa: E402
 
 
 @dataclass
@@ -1174,7 +1174,10 @@ def read_text(
 
     if path_arg == "-":
         if hasattr(sys.stdin, "buffer"):
-            raw_stdin = sys.stdin.buffer.read()
+            try:
+                raw_stdin = read_limited_bytes(None, label="<stdin>")
+            except ValueError as exc:
+                raise InputReadError(str(exc)) from exc
             stdin_encs = [encoding] if encoding else ["utf-8-sig", "utf-8"]
             for enc in stdin_encs:
                 if not enc:
@@ -1204,7 +1207,10 @@ def read_text(
             diag = diagnose_ooxml_file(path, expected="docx")
             if diag:
                 raise InputReadError(diag)
-        raw = path.read_bytes()
+        try:
+            raw = read_limited_bytes(path, label=str(path))
+        except ValueError as exc:
+            raise InputReadError(str(exc)) from exc
     except InputReadError:
         raise
     except FileNotFoundError as exc:
@@ -7214,7 +7220,7 @@ def scan_input_files(
                 docx_format_findings=docx_format_findings if (include_format or public_release) else None,
             )
         except InputReadError as exc:
-            print(printable(f"ERROR: {exc}"), file=sys.stderr)
+            print(printable(format_cli_error(exc)), file=sys.stderr)
             had_read_error = True
             continue
         if public_release and not include_format:
@@ -7230,7 +7236,7 @@ def scan_input_files(
                 public_release=public_release,
             )
         except InputReadError as exc:
-            print(printable(f"ERROR: {exc}"), file=sys.stderr)
+            print(printable(format_cli_error(exc)), file=sys.stderr)
             had_read_error = True
             continue
         all_findings.extend(findings)

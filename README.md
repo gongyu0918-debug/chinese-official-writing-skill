@@ -1,9 +1,9 @@
 # 中文公文写作 Skill
 
 [![Version](https://img.shields.io/badge/version-2.5.10-blue)](chinese-official-writing/README.md)
-[![ClawHub downloads: 15,180](https://img.shields.io/badge/ClawHub%20downloads-15%2C180-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 61.5w](https://img.shields.io/badge/SkillHub%20downloads-61.5w-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
-[![WorkBuddy installs: 10.52w](https://img.shields.io/badge/WorkBuddy%20installs-10.52w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
+[![ClawHub downloads: 15,263](https://img.shields.io/badge/ClawHub%20downloads-15%2C263-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 61.9w](https://img.shields.io/badge/SkillHub%20downloads-61.9w-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![WorkBuddy installs: 10.66w](https://img.shields.io/badge/WorkBuddy%20installs-10.66w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 帮 AI 写出更规范、少修改的中文公文、工作材料和新闻稿，支持公文审校与规范 Word 导出。
@@ -96,14 +96,14 @@
 如果你经常写重要请示、汇报或专项材料，希望在**套用单位旧样稿、12 套专版排版、配套自动算表和多角度发前审稿**上更省心，可以直接体验同作者专业版：
 
 - **[中文公文写作专业版 · 全平台本地版（爱发电 16.8 元一次买断）](https://afdian.com/a/dianzhihudie)** — 前往作者爱发电主页「电铺」选购；适合 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等主流 AI 客户端用户，纯本地离线运行、源码透明且零第三方依赖（解压自带纯文本安装必读，可直接让当前 AI 助手一句话自动装好），含 v2.x 后续更新（另提供含远程安装跑通与使用教学服务档）。**仅限个人自用，严禁企业/团队批量部署、转售或分发；企业部署与单位红头定制请通过[爱发电主页](https://afdian.com/a/dianzhihudie)私信联系作者。**
-- **[中文公文写作专业版 · WorkBuddy（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户一键安装，WorkBuddy 技能市场可搜 `chinese-official-writing-pro-workbuddy`，后续更新免费。
+- **[中文公文写作专业版 · WorkBuddy（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户一键安装，点击链接直达，后续更新免费。
 
 <details>
 <summary>展开查看：免费版与专业版详细能力对比</summary>
 
 | 使用场景 | 免费开源版 | 专业版多出的能力 |
 | --- | --- | --- |
-| **套用单位模板与特殊版式** | 常规单/双单位红头、信函、会议纪要和简表 | 发来本单位空白稿纸、往年红头样稿或老版 `.doc`，直接照原样式出新稿，或保留原红头配图只改文字；内置三部门以上联合红头、签报呈批单、简报、抄告单、红头纸套打等 **12 套国标与单位常用专版** |
+| **套用单位模板与特殊版式** | 常规单/双单位红头、标准预印红头留白、信函、会议纪要和简表 | 发来本单位空白稿纸、往年红头样稿或老版 `.doc`，直接照原样式出新稿，或保留原红头配图只改文字；内置三部门以上联合红头、套红签报呈批单、简报、抄告单、单位红头纸校准套打等 **12 套国标与单位常用专版** |
 | **写稿同时配好 Excel 表格** | Word 正文里的常规表格 | 写通知、考核、督办或预算材料时，顺手生成带下拉状态、权重校验、自动算分、超期提醒和销号率统计的成品 Excel，省去手工拉表套公式 |
 | **重要稿件多角度审稿** | 常规分寸检查、核账脱敏和原 Word 留痕批注 | 提前从分管领导、财务、审核部门、平级或公众角度挑毛病，支持万字长稿前后数据核对，并在原 Word 里直接留批注 |
 
