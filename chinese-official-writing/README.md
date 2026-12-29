@@ -67,7 +67,7 @@
 立即体验：
 
 - **[中文公文写作专业版 · 全平台本地版（爱发电 16.8 元一次买断）](https://afdian.com/a/dianzhihudie)** — 前往作者爱发电主页「电铺」选购；适合 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等非 WorkBuddy 客户端用户，纯本地离线运行、源码透明且零第三方依赖（解压自带纯文本安装必读，可直接让当前 AI 助手一句话自动装好），含 v2.x 后续更新（另提供含远程安装跑通与使用教学服务档）。**仅限个人自用，严禁企业/团队批量部署、转售或分发；企业部署与单位红头定制请联系[作者爱发电主页](https://afdian.com/a/dianzhihudie)私信洽谈。**
-- **[中文公文写作专业版 · WorkBuddy（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户一键安装，点击链接直达或在 WorkBuddy 客户端技能市场搜「中文公文写作专业版」，后续更新免费。
+- **[中文公文写作专业版 · WorkBuddy（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户一键安装，点击链接直达或在 WorkBuddy 客户端技能市场搜「中文公文写作专业版」或 `chinese-official-writing-pro-workbuddy`，后续更新免费。
 
 ## 常见问题（FAQ）
 
