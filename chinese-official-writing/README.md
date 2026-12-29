@@ -66,7 +66,7 @@
 | **写稿同时配好 Excel 表格** | Word 正文里的常规表格 | 写通知、考核、督办或预算材料时，顺手生成带下拉状态、权重校验、自动算分、超期提醒和销号率统计的成品 Excel，省去手工拉表套公式 |
 | **重要稿件多角度审稿** | 常规分寸检查、核账脱敏和原 Word 留痕批注 | 提前从分管领导、财务、审核部门、平级或公众角度挑毛病，支持万字长稿前后数据核对，并在原 Word 里直接留批注 |
 
-- **WorkBuddy 桌面离线版**：前往 [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（商店内直接搜 `chinese-official-writing-pro-workbuddy`），排版和核查脚本都在本机运行、不上传文稿（写作模型由你当前使用的 AI 工具提供），**6 元一次买断，后续更新免费，支持 7 天无理由退款**；大家常提的需求会优先更新。
+- **WorkBuddy 专业版**：前往 [中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（商店内直接搜 `chinese-official-writing-pro-workbuddy`），排版和核查脚本都在本机运行、不上传文稿（写作模型由你当前使用的 AI 工具提供），**6 元一次买断，后续更新免费，支持 7 天无理由退款**；大家常提的需求会优先更新。
 - **跨工具云端免装字体版**：如果用 OpenClaw、Claude Code、Cursor 等其他工具，或电脑不方便装公文字体、想直接导预览 PDF 和处理老版文档，可选用 [SkillHub 中文公文写作专业版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（商店内直接搜 `official-writing-pro`，支持新设备先试后用，也可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 获取激活码）。
 
 ## 常见问题（FAQ）
