@@ -66,13 +66,13 @@
 
 立即体验：
 
-- **[WorkBuddy 专业版（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户，商店可搜 `chinese-official-writing-pro-workbuddy`，后续更新免费，常提需求优先更新。
-- **[SkillHub PaySkill 云端专业版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)** — 适合其他 AI 工具用户，免装字体、支持预览 PDF，商店可搜 `official-writing-pro`（[爱发电购买激活码](https://afdian.com/a/dianzhihudie)）。
+- **[中文公文写作专业版 · WorkBuddy（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户，商店可搜 `chinese-official-writing-pro-workbuddy`，后续更新免费，常提需求优先更新。
+- **[中文公文写作专业版 · SkillHub PaySkill 云端版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)** — 适合其他 AI 工具用户，免装字体、支持预览 PDF，商店可搜 `official-writing-pro`（[爱发电购买激活码](https://afdian.com/a/dianzhihudie)）。
 
 ## 常见问题（FAQ）
 
 - **只要纯文字、不想生成 Word 怎么办？** 在需求里加一句“只要文字稿”或“不要 Word”，就会直接输出纯净正文。
-- **Mac 打开 Word 后字体变样怎么处理？** 如果本机未安装仿宋_GB2312 和方正小标宋简体，补装字体或在要求里注明“用苹果系统字体导出”即可；若平时不方便装字体、想省心导出标准预览 PDF，也可以选用上方的 SkillHub PaySkill 云端专业版。
+- **Mac 打开 Word 后字体变样怎么处理？** 如果本机未安装仿宋_GB2312 和方正小标宋简体，补装字体或在要求里注明“用苹果系统字体导出”即可；若平时不方便装字体、想省心导出标准预览 PDF，也可以选用上方的 SkillHub PaySkill 云端版。
 - **手头只有零散要点或还没想好怎么写？** 直接像发微信一样说出写给谁、办什么事、想让对方做什么；暂时没素材也可以说“先给我出一份参考样稿”。
 - **导出的 Word 提示无法覆盖或文件被占用怎么办？** 先在 Word/WPS 中关闭正在预览的同名文件，或换一个新文件名重新导出；如仅需文字内容也可直接复制对话正文。
 - **涉密或内部敏感材料怎么用？** 涉密材料切勿输入公网模型；本技能的排版和核查脚本都在本机运行、不上传数据（写作模型由你当前使用的 AI 工具提供），对外公开前会自动提醒核查脱敏。
