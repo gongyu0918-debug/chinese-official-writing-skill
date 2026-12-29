@@ -69,7 +69,7 @@
 
 ## 安装使用
 
-1. **商店一键安装**：前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)（国内直连推荐）、[WorkBuddy](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu) 或 [ClawHub](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing) 直接安装。
+1. **技能商店安装**：前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)、[WorkBuddy](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu) 或 [ClawHub](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing) 安装。
 2. **让 AI 助手从 GitHub 拉取安装**：把下面这句话直接发给你的 AI 助手，它会自动拉取并装好（也可前往 [Releases 最新版](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/latest) 手动下载压缩包放入技能目录）：
    > 帮我把 https://github.com/gongyu0918-debug/chinese-official-writing-skill 里的 chinese-official-writing 安装到技能目录
 
