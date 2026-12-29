@@ -93,7 +93,13 @@
 
 所有核心写稿与审校能力，免费开源版都会持续同步，不做删减；日常写稿、改稿、原 Word 留痕批注和常规红头排版，免费版已经够用。
 
-如果你经常写重要请示、汇报或专项材料，希望在**专版排版、配套表格和发前把关**上更省心，可以直接选用同作者专业版：
+如果你经常写重要请示、汇报或专项材料，希望在**套用单位旧样稿、12 套专版排版、配套自动算表和多角度发前审稿**上更省心，可以直接体验同作者专业版：
+
+- **[WorkBuddy 专业版（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 适合 WorkBuddy 用户，商店直接搜 `chinese-official-writing-pro-workbuddy`，后续更新免费，常提需求优先更新。
+- **[SkillHub PaySkill 云端专业版](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)** — 适合其他 AI 工具用户，免装字体出预览 PDF，商店直接搜 `official-writing-pro`（[GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) · [爱发电购买激活码](https://afdian.com/a/dianzhihudie)）。
+
+<details>
+<summary>展开查看：免费版与专业版详细能力对比</summary>
 
 | 使用场景 | 免费开源版 | 专业版多出的能力 |
 | --- | --- | --- |
@@ -101,8 +107,7 @@
 | **写稿同时配好 Excel 表格** | Word 正文里的常规表格 | 写通知、考核、督办或预算材料时，顺手生成带下拉状态、权重校验、自动算分、超期提醒和销号率统计的成品 Excel，省去手工拉表套公式 |
 | **重要稿件多角度审稿** | 常规分寸检查、核账脱敏和原 Word 留痕批注 | 提前从分管领导、财务、审核部门、平级或公众角度挑毛病，支持万字长稿前后数据核对，并在原 Word 里直接留批注 |
 
-- **WorkBuddy 专业版**：前往 [WorkBuddy 中文公文写作专业版](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)（商店内直接搜 `chinese-official-writing-pro-workbuddy`），排版和核查脚本都在本机运行、不上传文稿（写作模型由你当前使用的 AI 工具提供），**6 元一次买断，后续更新免费，支持 7 天无理由退款**；大家常提的需求会优先更新。
-- **SkillHub PaySkill 云端专业版**：适合使用 OpenClaw、Claude Code、Cursor 等其他工具，或电脑不方便装公文字体、想直接导预览 PDF 和处理老版文档的用户；前往 [SkillHub](https://skillhub.cn/skills/user_f3d82da7/official-writing-pro)（商店内直接搜 `official-writing-pro`）或 [GitHub 客户端](https://github.com/gongyu0918-debug/official-writing-pro-client) 安装，支持先试后用，也可在 [爱发电主页](https://afdian.com/a/dianzhihudie) 购买激活码。
+</details>
 
 ![开源免费版与专业版同题对比实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-free-vs-pro-compare.png?v=2)
 
