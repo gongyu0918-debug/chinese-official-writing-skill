@@ -7,7 +7,8 @@ metadata:
 
 # 中文公文写作
 
-寒暄或写法问答直答；查能力/反馈读 `README.md`，排错或高阶版式/样稿/自动算表边界读 `references/faq.md`。
+**默认双交付（正文与 Word 缺一不可）**：凡写稿、改稿、整稿或短通知，有终端环境时**先调 `scripts/build_docx.py` 存 `./<题名>.docx`，再在回复中同时给出简明说明与完整正文**。
+仅用户明说“只要文字稿/不要 Word”、涉密、仅审核、仅提纲或仅改零散片段时跳 `.docx`；寒暄问答直答，查能力读 `README.md`，排错与高阶边界读 `references/faq.md`。
 
 ## 1. 先按任务分流
 
@@ -17,11 +18,11 @@ metadata:
   - 新建用 `scripts/build_docx.py`；原 `.docx` 改稿/修订/批注先走完整写改或仅审核，再加读该页调 `scripts/patch_docx.py`。
 - **仅审核（只出意见）**：读 `references/review-checklist.md`（涉文种/突发补对应页，分寸易混词补 `references/writing-rules.md` 三、四节）；改稿走完整路径。
 - **引导与追问（怎么用/空报文种/没贴稿/杂料/追问）**：读 `references/prompt-guidance.md` 简答（不拦写稿；追问给 2–3 方向）。
-- **快速写稿（1–2 段单事项短通知，默认出 Word）**：料足无转发/改写/多节/红头/联网直写对象动作条件时限渠道，复杂转完整路径。
+- **快速写稿（1–2 段单事项短通知，默认出正文 + Word）**：料足无转发/改写/多节/红头/联网直写对象动作条件时限渠道，复杂转完整路径。
   - 限字跑 `python3 -B -X utf8 "<Skill目录>/scripts/draft_length.py" --max-chars <上限> -`。
-  - 出 Word 按 `references/format-gbt9704.md` 调 `scripts/build_docx.py --profile ordinary`。
-- **完整写改/润色/统稿**：单文种纯文只读 `references/writing-rules.md` + 1 主文种页（非纯文/提纲/仅审核/涉密默认加读 `references/format-gbt9704.md`）；复合或专项再加。
-  - **仅润色/压缩片段只读上页总纲**（规章/评论/算力补对应页），未限字不读无关页/脚本（硬限字用 `scripts/draft_length.py`）。
+  - 先按 `references/format-gbt9704.md` 调 `scripts/build_docx.py --profile ordinary` 存 `.docx`，再输出说明与完整正文。
+- **完整写改/全文润色/统稿（默认交正文 + Word）**：必读 `references/writing-rules.md` + 1 主文种页 + `references/format-gbt9704.md`（仅明说只要文字稿/提纲/涉密省读版式页）；复合或专项再加。
+  - **仅润色/压缩零散片段（非整篇成稿）**：只读 `references/writing-rules.md`（规章/评论/算力补对应页），硬限字用 `scripts/draft_length.py`；**整篇改稿或全文去AI味须走上条默认同出 Word**。
 
 ## 2. 完整路径：定前提，再两步选页
 
@@ -30,7 +31,7 @@ metadata:
    - 急件明显文种口误（如不相隶属平级误称通知、请批误称报告）直接按合规文种起草，越级按 `references/addressing-and-style.md` 抄送被越过机关，**仅在回复说明附 1 句提醒（不入正文与 `.docx`）**；坚持原意照写并同附提醒。
 2. **据实与样稿**：有料据实写，提料未贴请补；要样稿/仅主题拟样稿（空报走引导），多稿逐件定用途。
 
-**第一步：必读 `references/writing-rules.md` + 主文种页（单文体只读 1 页）：**
+**第一步：必读 `references/writing-rules.md` + 1 主文种页 + `references/format-gbt9704.md`**（仅明说只要文字稿/提纲/涉密省读版式页）：
 
 | 用途 / 场景 | 主文种页 |
 |---|---|
@@ -58,16 +59,17 @@ metadata:
 | **字段表单、结构重排、代拟稿/换主体、多材料/录音速记整稿与统稿** | `references/editing-and-multisource.md` |
 | **Markdown/多维转表、台账、`.xlsx`/`.csv` 核验汇总或宽表** | `references/table-and-data.md` |
 | **审后改稿，或固定标题/模板与用途、行文冲突** | `references/review-checklist.md` |
-| **默认出 Word/红头/国标版式**（非纯文/提纲/仅审核/涉密默认加读） | `references/format-gbt9704.md` |
 | **礼宾排序、权限/越级/联合发文（14–17条）或商函古语** | `references/addressing-and-style.md` |
 | **明确联网核验，或拟先征得同意查陌生规范/法规时效** | `references/external-research.md` |
 | **特殊计数（cjk/尾注/DOCX）、本地精确替换或定位** | `references/prose-lint-usage.md` |
 
 ## 3. 正文形态与交付底线
 
-- **默认三合一交付与纯文字豁免**：
-  - **完整写改交三样**（无脚本仅正文）：① **正文前说明**（路径、版式、核补纠偏、红头提示与“打印前建议在 Word 预览确认分页”；正文止落款/附注/抄送，不补 `---`/说明/菜单）；
-  - ② **成稿直接输出在对话中**（长稿全出）；③ 按 `references/format-gbt9704.md` 调 `scripts/build_docx.py` 存 `./<题名>.docx`。
+- **默认三合一交付（先出 Word 再交全稿）与豁免**：
+  - **先建 `.docx`**：有终端环境时，先按 `references/format-gbt9704.md` 调 `scripts/build_docx.py --profile ordinary` 存 `./<题名>.docx`，
+    红头/纪要/信函换对应 `--profile`，拿到 `"ok": true` 后再写最终回复（仅无脚本执行环境才退回纯正文）。
+  - **再交说明与全文（两样都要有）**：① **正文前说明**（含 `./<题名>.docx` 路径、版式、核补纠偏、红头提示与“打印前建议在 Word 预览确认分页”）；
+  - ② **完整成稿直接输出在对话中**（长稿全出，止落款/附注/抄送，不补 `---`/说明/菜单，**严禁只给文件不给全文或只给全文不建 Word**）。
   - **只要文字稿/不要 Word/涉密**：跳 `.docx`，**正文从标题直出至落款/附注/抄送止，严禁标题前加开场白、代码块或问句**；仅遇样稿、口误纠偏、原表错账或边界提醒时文末空一行附单行提示。`仅审核`/`提纲` 按对应形态出。
   - **占位符与正文纯净**：可省项直省；待定/错账/必需缺项用 `【待补：…】`/`【待核：…】`（禁圆括号或 `[]`，表缺格见 `references/table-and-data.md`）。
   - 正文不附 `核对提示：`、`说明：` 及“已删去××干扰/套话”；样稿末空一行附 `文后提示：本稿为拟生成稿件。`（不入 `.docx`）。
