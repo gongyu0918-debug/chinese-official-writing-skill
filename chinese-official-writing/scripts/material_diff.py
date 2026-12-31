@@ -412,7 +412,7 @@ def _extract_cn_quantities(text: str) -> list[tuple[str, str, int, str, bool]]:
         seen_norm.add(norm)
         after = scrubbed[m.end() : m.end() + 6]
         is_scale_unit = unit.startswith(("亿", "万")) or unit == "元"
-        # Skip single-unit generic idioms (e.g. "一个问题/一年来/一次次") and political idioms ("两个维护/四个意识/八项规定")
+        # Skip single-unit generic idioms (e.g. "一个问题/一年来/一次次") and fixed numbered idioms
         idiomatic = bool(
             (val == 1 and not is_scale_unit)
             or (val <= 8 and not is_scale_unit and CN_QTY_IDIOM_SKIP_AFTER.match(after))

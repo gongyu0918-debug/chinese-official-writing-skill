@@ -1,8 +1,8 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.5.13-blue)](chinese-official-writing/README.md)
-[![ClawHub downloads: 15,339](https://img.shields.io/badge/ClawHub%20downloads-15%2C339-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 62.2w](https://img.shields.io/badge/SkillHub%20downloads-62.2w-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![Version](https://img.shields.io/badge/version-2.6.0-blue)](chinese-official-writing/README.md)
+[![ClawHub downloads: 15,362](https://img.shields.io/badge/ClawHub%20downloads-15%2C362-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 62.6w](https://img.shields.io/badge/SkillHub%20downloads-62.6w-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 [![WorkBuddy installs: 10.66w](https://img.shields.io/badge/WorkBuddy%20installs-10.66w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -25,6 +25,7 @@
 - **规则寒蝉效应**：1.x 版本后期遇到过一个挺有意思的坑：有一阵子规则越写越细，里面堆了不少“不……”“不能……”以及“直出”“收口”这类黑话，结果模型反而变谨慎了，发过去的 prompt 怎么写，它就把 prompt 换个说法原封不动丢回来。后来想明白，想让成稿自然、少一点 AI 味，规则本身也得先说人话。所以从 2.0 开始，我给规则做了不少减负，减少了连续否定式的硬约束，清掉了规则里的黑话和 AI 腔，更多鼓励模型结合常识和用户给的 prompt 合理展开。
 - **去 AI 规则升级版——删除检测原则**：如果一个词、一句话，即使删了对文章主旨和叙事都没有什么太大的影响，那它就不该被保留。很多 AI 稿显得发虚，往往不是词不够漂亮，而是堆了太多删掉也不影响意思的空过渡和套话，用这条原则清一遍，行文立刻扎实很多。
 - **信息默契原则**：真实的公文和工作材料不是写给陌生人看的，发稿方与收稿方之间天然存在一层共享背景。很多 AI 一动笔就犯“陌生人自介”的毛病——写个人年度总结，劈头就是“我是××公司××部门的一名员工”；向上级汇报，还要先科普一遍本单位的职责分工。其实收稿人就是你的领导和同事，双方早就默认知道这些底数，再反复铺陈反而显得生分、充满机器感。按这条原则起草，把双方心照不宣的共有背景默认省掉，直奔实事、问题与举措，行文立刻更像单位自己人写出来的稿子。
+- **行文态度与情绪温差**：写公文不只看权责，也看态度——对方读完舒服还是生气，往往取决于格式够不够正式、篇幅够不够有诚意、哪段放前面，以及字里行间的分寸。比如接上级问责先认账稳局、向上请示先挖潜再恳切请托、批评通报严厉克制不和稀泥、个人总结对领导潜藏谦逊；承接上级部署在开头点明由头即可，本级具体事务和规章条款则直接讲目的与依据，不乱戴帽子。
 
 ## 效果示例
 
@@ -82,15 +83,11 @@
 
 不过，我们不能让 AI 自己评自己、陷入左脚踏右脚的循环，包括严格收稿员在内的所有标尺本身也必须接受校准。因此，我对真实公文进行了分类收集与质量标注，把一字未改的真实公文直接送进严格收稿员和冷审体系手里，用它对真稿的误判结果反向校准评审标尺与写作规则。这套双环校准与对抗评测的通用方法论和评测引擎，已单独整理开源为 [淬文 · RedPen](https://github.com/gongyu0918-debug/redpen-skill)。
 
-## 已知局限和下一步开发计划
+## 已知局限
 
-- **复杂版式上限**：Word 导出基于自研 XML 排版脚本，单稿单红头与常规表格已优化得很稳；遇到多机关联合红头等复杂红头，或需严格照搬复杂单位原稿时，细节还原可能不到位。若遇到上限或阻碍，欢迎向作者反馈。
+- **复杂版式上限**：Word 导出基于自研 XML 排版脚本，单稿单红头、双单位联合红头、信函、会议纪要与常规表格已优化得很稳；遇到三部门以上联合红头等复杂红头，或需严格照搬复杂单位原稿时，细节还原可能不到位。若遇到上限或阻碍，欢迎向作者反馈。
 - **超长稿单次写作稳定性**：对于 2 万字以上的稿件，受上下文限制与模型注意力衰减影响，一次成稿后半段对主次的把控稳定性会略有下降，建议分段起草后再统稿。
-- **模型适配差异**：主要基于领先的闭源与开源主流模型调优，小模型及未覆盖模型效果可能打折扣；GPT 系列在涉权责表述时叠甲较重。目前实测写稿最好的是 **Gemini 4 Neon**，开源模型里最好的是 **DeepSeek V4.1 Flash-1214**。
-
-**当前正在开发：多模型质量保证**
-
-目前强弱模型的成稿差距非常大：像 **Gemini 4 Neon** 这样的强模型已经能写出水平很高的稿件，而不少开源 Flash 模型仍容易漏读规则，无视去 AI 规则与公文写作心智，写出一堆华而不实的废话。本次开发的核心目标是在**不让规则膨胀**的前提下，显著缩小弱模型与强模型之间的成稿差距，同时保证强模型不回退。
+- **模型适配差异**：已完成**多模型质量保证**专项优化，在不膨胀规则的前提下显著缩小了轻量化开源模型、快速档模型与旗舰模型之间的成稿差距，并保证强模型与国标 Word 排版不回退；但面对极复杂的规范性文件或万字级多头汇报，极小参数模型在细微权责把关上仍会略逊于旗舰模型，重要正式材料仍建议优先使用高配模型。目前实测写稿最好的是 **Gemini 4 Neon**，开源模型里表现突出的是 **DeepSeek V4.1 Flash-1214**。
 
 ## 专业版
 
@@ -126,4 +123,4 @@
 
 ---
 
-**声明与许可**：本工具生成的内容与红头样式仅为拟稿参考，正式使用前请按单位流程审核、保密审查并依法合规使用。技能目录 `chinese-official-writing` · 当前版本 **2.5.13** · [MIT License](LICENSE)
+**声明与许可**：本工具生成的内容与红头样式仅为拟稿参考，正式使用前请按单位流程审核、保密审查并依法合规使用。技能目录 `chinese-official-writing` · 当前版本 **2.6.0** · [MIT License](LICENSE)

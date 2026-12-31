@@ -36,7 +36,7 @@ from _cli_errors import (  # noqa: E402
     read_limited_bytes,
     replace_with_retry,
 )
-from prose_lint import external_note_heading, read_docx, scan  # noqa: E402
+from prose_lint import Finding, external_note_heading, read_docx, scan  # noqa: E402
 
 PROFILES = ("ordinary", "formal-preprinted", "formal-digital", "letter", "minutes")
 SEAL_MODES = ("stamped", "unstamped")
@@ -146,7 +146,11 @@ _FRONTMATTER_KEY_MAP: dict[str, str] = {
 DATE_LINE_RE = re.compile(
     r"^(?:(?:日期|申请日期|填报日期|落款日期|时间)[：:]\s*)?\d{4}年\d{1,2}月\d{1,2}日(?:[\s　]*\d{1,2}时(?:\d{1,2}分)?)?$"
 )
-PLACEHOLDER_DATE_LINE_RE = re.compile(r"^【待(?:补|核|定)[：:][^】]{0,16}(?:日期|时间|年月日)[^】]{0,8}】$")
+PLACEHOLDER_DATE_LINE_RE = re.compile(
+    r"^(?:【待(?:补|核|定)[：:][^】]{0,16}(?:日期|时间|年月日)[^】]{0,8}】|"
+    r"(?:(?:日期|申请日期|填报日期|落款日期|时间)[：:]\s*)?(?:(?:\d{4}|×{2,4})年(?:\d{1,2}|×{1,2})月×{1,2}日|"
+    r"(?:\d{4}|×{2,4})年×{1,2}月(?:\d{1,2}|×{1,2})日|×{2,4}年(?:\d{1,2}|×{1,2})月(?:\d{1,2}|×{1,2})日))$"
+)
 ZERO_PAD_DATE_RE = re.compile(r"20\d{2}年0[1-9]月|月0[1-9]日")
 H1_RE = re.compile(r"^[一二三四五六七八九十]+、\S")
 CHAPTER_RE = re.compile(r"^第[一二三四五六七八九十百]+[章节](?:\s|　|$)")
@@ -158,7 +162,7 @@ ATTENDANCE_RE = re.compile(r"^(出席|主持|请假|列席|记录|参会单位)[
 ATTACHMENT_START_RE = re.compile(r"^附件[：:]\s*(.*)$")
 ATTACHMENT_CONT_RE = re.compile(r"^\d+\.(?!\d)\s*\S")
 RECIPIENT_RE = re.compile(r"^[^。！？；\n]{1,42}[：:]$")
-_DOCNO_CORE = r"[\u4e00-\u9fffA-Za-z0-9（）()]{1,18}[〔\[\(【（](?:19|20)\d{2}[〕\]\)】）]第?(?:\d{1,5}|[\s　]{1,6})号"
+_DOCNO_CORE = r"[\u4e00-\u9fffA-Za-z0-9（）()×]{1,18}[〔\[\(【（](?:(?:19|20)\d{2}|×{4})[〕\]\)】）]第?(?:\d{1,5}|[\s　]{1,6}|×{1,4})号"
 DOCNO_LINE_RE = re.compile(rf"^{_DOCNO_CORE}$")
 DOCNO_SIGNER_LINE_RE = re.compile(rf"^({_DOCNO_CORE})[\s　]+签发人[：:]\s*([^\n。！？；;]{{1,24}})$")
 SIGNER_LINE_RE = re.compile(r"^签发人[：:]\s*([^\n。！？；;]{1,24})$")
@@ -190,7 +194,7 @@ BLANK_SIGN_DATE_RE = re.compile(
 )
 INTERNAL_NOTE_BANNER_RE = re.compile(r"^【以下为(?:内部)?核对提示[^】]{0,28}】$")
 PLACEHOLDER_UNIT_LINE_RE = re.compile(
-    r"^[【\[]\s*待补[：:][^】\]\n。！？!?；;]{1,24}[】\]]$"
+    r"^(?:[【\[]\s*待补[：:][^】\]\n。！？!?；;]{1,24}[】\]]|×{2,6}(?:市|县|区|省|镇|乡|街道|单位|机关|局|委|办|厅|部门|公司|集团|中心)?)$"
 )
 APPROVAL_BLANK_LINE_RE = re.compile(
     r"^(?:部门(?:负责人|备查|确认)?|科室(?:负责人|备查)?|处室(?:负责人)?|分管领导|主要领导|单位(?:负责人)?|公司领导|"
@@ -845,6 +849,7 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
         "电动自行车", "充电设施", "应急处置", "防汛救灾", "救护车辆", "急救转运", "差旅报销", "质量安全",
         "管理办法", "实施方案", "安全生产", "高质量发展", "财政资金", "应急管理", "数据安全", "工作进展",
         "加装电梯", "生态环境", "营商环境", "乡村振兴", "城市更新", "医疗卫生", "社会保障", "人工智能",
+        "应用场景", "示范应用", "场景", "征集", "错峰", "公共数据", "授权运营", "冷链物流", "挥发性有机物", "就餐",
         "大数据", "云计算", "新能源", "制造业", "供应链", "产业链", "服务业", "集中供暖", "消防隐患",
         "技能大师", "数据中心", "隐患排查", "终端安全", "公共资源", "资源交易", "交易平台", "数据共享", "监测站",
         "中小企业", "中小微企业", "小微企业", "国有企业", "民营企业", "技术改造", "配套资金", "贴息资金",
@@ -953,6 +958,10 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
             for m_ord in re.finditer(r"第[一二三四五六七八九十\d]+[届次号条批期]", rem):
                 for inner in range(m_ord.start() + 1, m_ord.end()):
                     no_split_positions.add(inner)
+            # Keep short quoted / book-titled / parenthesized phrases (e.g. “人工智能+”, “十五五”) intact on one line
+            for m_q in re.finditer(r"“[^”]{1,10}”|《[^》]{1,10}》|（[^）]{1,8}）", rem):
+                for inner in range(m_q.start() + 1, m_q.end()):
+                    no_split_positions.add(inner)
             ratio = 0.56 if left_lines == 2 else (0.37 if left_lines == 3 else 1.0 / left_lines + 0.03)
             target_w = min(max_chars_per_line, rem_w * ratio)
             best_pos = None
@@ -968,6 +977,8 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
                 if left_lines > 2 and tail_w > max_chars_per_line * (left_lines - 1):
                     continue
                 prev_ch, next_ch = rem[pos - 1], rem[pos]
+                if next_ch in "”》）、，。！？：；+":
+                    continue
                 if prev_ch.isalnum() and prev_ch.isascii() and (next_ch.isalnum() and next_ch.isascii() or next_ch in "年月日%"):
                     continue
                 if seg_idx == target_lines - 2 and pos > (protect_start - (len(t) - len(rem))) and pos < len(rem):
@@ -1009,14 +1020,16 @@ def _wrap_trapezoid_title(title: str, max_chars_per_line: float = 19.0) -> list[
         return lines_out, total_penalty
 
     min_lines = max(2, math.ceil(w / max_chars_per_line))
-    if w > max_chars_per_line * 1.85 and min_lines == 2:
-        # 36-38 chars: try 2 lines only if it avoids word-splitting; otherwise prefer balanced 3-line trapezoid
+    if min_lines == 2 and w > max_chars_per_line * 1.55:
+        # 30-38 chars: keep 2 lines when clean; if 2 lines must split a protected/quoted phrase, prefer clean 3-line trapezoid
         cand2, pen2 = _try_split(2)
         if cand2 and pen2 >= 0.0:
             return cand2
-        cand3, _ = _try_split(3)
-        if cand3:
+        cand3, pen3 = _try_split(3)
+        if cand3 and (pen3 >= 0.0 or not cand2):
             return cand3
+        if cand2:
+            return cand2
     for n_try in range(min_lines, min_lines + 3):
         cand, _ = _try_split(n_try)
         if cand:
@@ -1153,14 +1166,14 @@ def _parse_body_lines_shared(lines_slice: list[str], warnings: list[str]) -> tup
                 or ATTENDANCE_RE.match(ln)
             )
             if ATTACHMENT_CONT_RE.match(ln) or (not is_new_sec and len(ln) <= 48 and not ln.endswith("。")):
-                atts_out.append(ln)
+                atts_out.append(re.sub(r"[（(]\s*略\s*[）)]$", "", ln).strip())
                 cur += 1
                 continue
             in_att = False
         m_a = ATTACHMENT_START_RE.match(ln)
         if m_a:
             in_att = True
-            atts_out.append(ln)
+            atts_out.append(re.sub(r"[（(]\s*略\s*[）)]$", "", ln).strip())
             cur += 1
             continue
 
@@ -3236,7 +3249,12 @@ def build_docx(
         return True
 
     # 4. Body Paragraphs & Headings (with clean pre/post table breathing room & orphan sign-off protection)
-    sign_units: list[str] = parsed.get("sign_units") or ([parsed["sign_unit"]] if parsed["sign_unit"] else [])
+    sign_units: list[str] = list(parsed.get("sign_units") or ([parsed["sign_unit"]] if parsed["sign_unit"] else []))
+    # Auto-split 2 joint agencies accidentally jammed onto a single space-separated sign-off line
+    if len(sign_units) == 1 and len(org_list) == 2:
+        _split_u = [p.strip() for p in re.split(r"[ \u3000]+", sign_units[0]) if p.strip()]
+        if len(_split_u) == 2 and all(len(p) >= 3 and JOINT_ORG_SUFFIX_RE.search(p) for p in _split_u):
+            sign_units = _split_u
     sign_unit = sign_units[0] if sign_units else None
     sign_date = parsed["sign_date"]
     has_signoff = bool(sign_units or sign_date)
@@ -4011,10 +4029,78 @@ def build_docx(
             ]
             if title_shell_labels:
                 warnings.append("首行疑似对话或交付外壳，已阻断成稿校验，请去掉开场白后再生成正式 Word 文档")
+        _weak_model_blocking_medium = {
+            "peer-zecheng-command",
+            "corporate-comrade-salutation",
+            "title-redundancy",
+            "public-emergency-tone-mismatch",
+            "personal-summary-headless-items",
+            "excessive-explanatory-parens",
+            "heavy-bracket-placeholder",
+            "meta-placeholder-leak",
+            "placeholder-bloat",
+            "workplace-jargon-single",
+            "ai-roadsign-word",
+            "stray-english-word",
+            "criticism-soft-padding",
+            "personal-summary-smugness",
+            "accountability-pushback-superior",
+            "victim-labeled-sheshi",
+            "regulation-self-catchall-barrier",
+            "trivial-single-line-h1",
+            "redundant-recipient-known-intro",
+            "signoff-date-blank-line",
+            "unfinished-placeholder",
+        }
+        # Also catch ugly 【待补/待核】 passed via CLI header/colophon flags when not format_only
+        _meta_hb_re = re.compile(r"【待(?:补|核)(?:[：:][^】\n]{0,40})?】")
+        _meta_hb_fields = [
+            (k, v)
+            for k, v in (
+                ("doc_no", effective_doc_no),
+                ("signer", effective_signer),
+                ("print_org", print_org),
+                ("print_date", print_date),
+            )
+            if v and _meta_hb_re.search(str(v))
+        ]
+        if _meta_hb_fields and not any(it.label == "heavy-bracket-placeholder" for it in lint_items):
+            _mf_sample = "、".join(f"{k}={v}" for k, v in _meta_hb_fields[:2])
+            lint_items.append(
+                Finding(
+                    path=str(output_path),
+                    line=1,
+                    severity="medium",
+                    label="heavy-bracket-placeholder",
+                    match=_mf_sample[:48],
+                    excerpt="版头/版记参数禁用【待补/待核】；未定文号/签发人/日期请改用全角×（如××字〔2026〕×号、签发人：×××、2026年×月×日）。",
+                )
+            )
+        # extracted already contains the full built DOCX (redhead doc_no/signer, body, colophon);
+        # avoid double-counting CLI flags that are already rendered into document.xml.
+        placeholder_x_count = len(re.findall(r"×+", extracted))
         lint_labels = list(dict.fromkeys([item.label for item in lint_items] + title_shell_labels))
         blocking_lint_labels = list(
-            dict.fromkeys([item.label for item in lint_items if item.severity == "high"] + title_shell_labels)
+            dict.fromkeys(
+                [
+                    item.label
+                    for item in lint_items
+                    if item.severity == "high" or item.label in _weak_model_blocking_medium
+                ]
+                + title_shell_labels
+            )
         )
+        lint_details = [
+            {
+                "label": item.label,
+                "severity": item.severity,
+                "line": item.line,
+                "match": item.match,
+                "excerpt": item.excerpt,
+            }
+            for item in lint_items
+            if item.severity in ("high", "medium")
+        ][:8]
         content_ok = len(blocking_lint_labels) == 0
         final_ok = verify_report["ok"] if format_only else (verify_report["ok"] and content_ok)
 
@@ -4032,11 +4118,37 @@ def build_docx(
             except OSError:
                 pass
 
+    display_tip = "客户端内置预览可能会出现表格辅助线或字体偏差，正式查看和打印请下载后用 Microsoft Word 或 WPS 打开 .docx 文件。"
+    _x_hint = (
+        f"正文或版式含 {placeholder_x_count} 处全角×待填项，请在回复末附 1 行待填定位清单（提示 Word/WPS 搜 × 一键定位，也可发实数一次替净重导，不入正文与 .docx）。"
+        if placeholder_x_count > 0
+        else ""
+    )
+    _body_chars_est = sum(len(str(x[1])) for x in parsed.get("body_items", []))
+    _is_short_or_slip = (
+        format_only
+        or (_body_chars_est < 200 and len(parsed.get("body_items", [])) <= 3 and profile == "ordinary")
+        or bool(re.search(r"(?:请假|销假|续假|调休|年休假|休假|报备|证明|介绍信|委托书|承诺书)", parsed.get("title") or ""))
+    )
+    _followup_hint = (
+        "纯排版或极短单页件免附二改引导。"
+        if _is_short_or_slip
+        else "二改引导须仅限本稿真实薄弱点且宁缺毋滥：仅当本稿确实存在可补强短板时，在回复最末（不入正文与 .docx）加 1 句大白话点出本稿具体短板 + 1–2 条对症短指令（“想……，可以直接发：‘……’”，涉补数据/原因/明细须留出让用户带真料的槽位以免诱发二轮编造；禁提写下一篇/配套稿、禁套“加红头/换版式”等万能公式、禁黑话油腻与改原数）；本稿已扎实完整、实在说不出真短板就直接不附。"
+    )
+    action_hint = (
+        f"deliver_directly: DOCX 自检通过，请直接交付文件路径、简明说明（不露 ok:true 或删去套话清单，必附 Word/WPS 打开提醒：{display_tip}）与完整正文。{_x_hint}{_followup_hint}"
+        if final_ok
+        else f"fix_once_and_retry: 请按 lint_details 修正 [{', '.join(blocking_lint_labels[:4])}] 后用 --overwrite 原路径重导 1 次；严禁向用户暴露脚本报错或让用户代改。"
+    )
     return {
         "ok": final_ok,
         "format_ok": verify_report["ok"],
         "content_ok": content_ok,
         "format_only": format_only,
+        "placeholder_x_count": placeholder_x_count,
+        "next_action": "deliver_directly" if final_ok else "fix_once_and_retry",
+        "action_hint": action_hint,
+        "display_tip": display_tip,
         "output": str(output_path.resolve()),
         "profile": profile,
         "font_preset": font_preset,
@@ -4063,6 +4175,7 @@ def build_docx(
         "lint_findings_count": len(lint_items),
         "lint_labels": lint_labels,
         "blocking_lint_labels": blocking_lint_labels,
+        "lint_details": lint_details,
         "warnings": warnings,
     }
 
@@ -4347,7 +4460,7 @@ def verify_docx(docx_path: Path, *, profile: str | None = None, page_numbers: st
                 if "GBT9704_RULE_LETTER_TOP" in p_xml_s and rule_idx is None:
                     rule_idx = p_i
                 p_txt_l = "".join(t.text or "" for t in el.iter(_w("t"))).strip()
-                if docno_idx is None and re.search(r"[〔\[【(（](?:19|20)\d{2}[〕\]】)）]第?\d+号$", p_txt_l):
+                if docno_idx is None and re.search(r"[〔\[【(（](?:(?:19|20)\d{2}|×{4})[〕\]】)）](?:第?\d+|×+|[\s　]+)号$", p_txt_l):
                     docno_idx = p_i
                     jc_el = el.find(f"{_w('pPr')}/{_w('jc')}")
                     ind_el = el.find(f"{_w('pPr')}/{_w('ind')}")
@@ -4618,6 +4731,8 @@ def _colophon_table(
             f'<w:tr><w:tc><w:tcPr><w:tcW w:w="{CONTENT_W}" w:type="dxa"/></w:tcPr>{cc_p}</w:tc></w:tr></w:tbl>'
         )
     date_label = f"{print_date}印发" if print_date and not print_date.endswith("印发") else print_date
+    if print_org:
+        print_org = re.sub(r"(?:联合)?印发$", "", print_org.strip()).strip() or print_org.strip()
     rows: list[str] = []
     if cc:
         cc_clean = cc.strip()

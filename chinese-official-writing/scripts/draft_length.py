@@ -35,9 +35,8 @@ TRIAL_NOTICE = "文后提示：本稿为拟生成稿件。"
 COUNT_SCOPES = ("auto", "full")
 
 # Unicode 17.0 assigned CJK unified/compatibility ideographs plus ideographic zero.
-# Pin the repertoire rather than depending on the host Python Unicode database.
-# Sources: https://www.unicode.org/Public/17.0.0/ucd/PropList.txt
-#          https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt
+# Pin the repertoire rather than depending on the host Python Unicode database
+# (derived from Unicode 17.0.0 UCD PropList.txt and UnicodeData.txt).
 CJK_IDEOGRAPHS = re.compile(
     r"[\u3007\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufa6d\ufa70-\ufad9"
     r"\U00020000-\U0002a6df\U0002a700-\U0002b81d\U0002b820-\U0002cead"
