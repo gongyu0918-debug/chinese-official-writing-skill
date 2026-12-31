@@ -100,23 +100,17 @@
 
 两块合在一起，专业版的目标只有一个：**少折腾、少修改，尽量一句话直接交稿**。
 
-- **[全平台本地源码版（爱发电 16.8 元一次买断）](https://afdian.com/a/dianzhihudie)**：纯本地离线、源码透明、零第三方依赖，适配 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等主流客户端，适合需要离线环境、跨工具干活或看重源码可控的深度用户（含 v2.x 后续更新，仅限个人自用；企业部署与单位红头定制请通过[爱发电主页](https://afdian.com/a/dianzhihudie)私信联系）。
+- **[全平台本地源码版（爱发电 16.8 元一次买断）](https://afdian.com/a/dianzhihudie)**：纯本地离线、源码透明、零第三方依赖，适配 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等主流智能体，适合需要离线环境、跨工具干活或看重源码可控的深度用户。
 - **[WorkBuddy 单平台版（早鸟价 6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)**：绑定 WorkBuddy 客户端一键安装即用，当前为早期冲量价，后续将随版本迭代逐步调整，已购用户免费享后续更新；点击链接直达，或在客户端技能市场搜「中文公文写作专业版」/`chinese-official-writing-pro-workbuddy`。
 
 <details>
-<summary>展开查看：免费版与专业版详细能力对比</summary>
-
-| 使用场景 | 免费开源版 | 专业版多出的能力 |
-| --- | --- | --- |
-| **套用单位模板与特殊版式** | 常规单/双单位红头、标准预印红头留白、信函、会议纪要和简表 | 发来本单位空白稿纸、往年红头样稿或老版 `.doc`，直接照原样式出新稿，或保留原红头配图只改文字；内置三部门以上联合红头、套红签报呈批单、简报、抄告单、单位红头纸校准套打等 **12 套国标与单位常用专版** |
-| **写稿同时配好 Excel 表格** | Word 正文里的常规表格 | 写通知、考核、督办或预算材料时，顺手生成带下拉状态、权重校验、自动算分、超期提醒和销号率统计的成品 Excel，省去手工拉表套公式 |
-| **重要稿件多角度审稿** | 常规分寸检查、核账脱敏和原 Word 留痕批注 | 提前从分管领导、财务、审核部门、平级或公众角度挑毛病，支持万字长稿前后数据核对，并在原 Word 里直接留批注 |
-
-</details>
+<summary>展开查看：免费版与专业版实拍对比</summary>
 
 ![开源免费版与专业版同题对比实拍](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-free-vs-pro-compare.png?v=2)
 
 ![专业版实拍：多机关联合红头、套红签报呈批单、政务调研专报与复杂合并表横排](https://github.com/gongyu0918-debug/chinese-official-writing-skill/releases/download/2.5.9/demo-v259-pro-showcase.png?v=2)
+
+</details>
 
 ## 使用反馈
 

@@ -65,7 +65,7 @@
 
 两块合在一起，专业版的目标只有一个：**少折腾、少修改，尽量一句话直接交稿**。
 
-- **[全平台本地源码版（爱发电 16.8 元一次买断）](https://afdian.com/a/dianzhihudie)**：纯本地离线、源码透明、零第三方依赖，适配 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等主流客户端，适合需要离线环境、跨工具干活或看重源码可控的深度用户（含 v2.x 后续更新，仅限个人自用；企业部署与单位红头定制请通过[爱发电主页](https://afdian.com/a/dianzhihudie)私信联系）。
+- **[全平台本地源码版（爱发电 16.8 元一次买断）](https://afdian.com/a/dianzhihudie)**：纯本地离线、源码透明、零第三方依赖，适配 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等主流智能体，适合需要离线环境、跨工具干活或看重源码可控的深度用户。
 - **[WorkBuddy 单平台版（早鸟价 6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)**：绑定 WorkBuddy 客户端一键安装即用，当前为早期冲量价，后续将随版本迭代逐步调整，已购用户免费享后续更新；点击链接直达，或在客户端技能市场搜「中文公文写作专业版」/`chinese-official-writing-pro-workbuddy`。
 
 ## 常见问题（FAQ）
