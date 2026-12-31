@@ -56,16 +56,12 @@
 
 ## 专业版
 
-所有核心写稿与审校能力，免费开源版都会持续同步，不做删减；日常写稿、改稿、原 Word 留痕批注和常规红头排版，免费版已经够用。如果你经常处理重要材料，专业版额外提供：
+权责视角、信息默契、规则减负等核心写作理念开源版都具备；日常起草、改稿与常规红头排版，开源版都能处理。
 
-- **套用单位旧模板与 12 套专版**：发来单位空白稿纸、往年红头样稿或老版 `.doc` 直接出新稿，内置三部门以上联合红头、套红签报呈批单、简报、抄告单与单位红头纸校准套打。
-- **写稿同时配好自动算表（Excel）**：顺手生成带下拉状态、权重校验、自动算分和销号率统计的成品考核表与督办台账。
-- **多角度发前审稿**：从分管领导、财务、审核部门等角度提前挑毛病，支持万字长稿核账与原 Word 批注。
+专业版的差距不在“藏了什么秘密条款”，而在校准密度与交付含金量：它经过了远多于开源版的“严格收稿员”高频对抗测试与海量真稿校准，把复杂语境下的细微 AI 腔和分寸失误压得更低（也是我自己日常出红头文件唯一在用的版本）；同时补齐了套用单位样稿、多套专版排版、配套自动算表与多角度发前把关，它的功能目标只有一个：“少折腾、少修改，尽量一句话交稿”。
 
-立即体验：
-
-- **[中文公文写作专业版 · 本地部署付费版（爱发电 16.8 元一次买断）](https://afdian.com/a/dianzhihudie)** — 付费版本，前往作者爱发电主页「电铺」购买；适合 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等非 WorkBuddy 客户端用户，纯本地离线运行、源码透明且零第三方依赖（解压自带纯文本安装必读，可直接让当前 AI 助手一句话自动装好），含 v2.x 后续更新。**仅限个人自用，严禁企业/团队批量部署、转售或分发；企业部署与单位红头定制请联系[作者爱发电主页](https://afdian.com/a/dianzhihudie)私信洽谈。**
-- **[中文公文写作专业版 · WorkBuddy 付费版（6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)** — 付费版本，适合 WorkBuddy 用户一键安装，点击链接直达或在 WorkBuddy 客户端技能市场搜「中文公文写作专业版」或 `chinese-official-writing-pro-workbuddy`，后续更新免费。
+- **[全平台本地源码版（爱发电 16.8 元一次买断）](https://afdian.com/a/dianzhihudie)**：纯本地离线、源码透明、零第三方依赖，适配 Claude Code、Codex、Antigravity、Cursor、Trae、OpenClaw 等主流客户端，适合需要离线环境、跨工具干活或看重源码可控的深度用户（含 v2.x 后续更新，仅限个人自用；企业部署与单位红头定制请通过[爱发电主页](https://afdian.com/a/dianzhihudie)私信联系）。
+- **[WorkBuddy 单平台版（早鸟价 6 元一次买断 · 7 天无理由退款）](https://www.workbuddy.cn/share/asset?shareCode=P6htOumPguAcTUxFBkHF0y&sig=pHEnXmXt4NYWHRgR)**：绑定 WorkBuddy 客户端一键安装即用，当前为早期冲量价，后续将随版本迭代逐步调整，已购用户免费享后续更新；点击链接直达，或在客户端技能市场搜「中文公文写作专业版」/`chinese-official-writing-pro-workbuddy`。
 
 ## 常见问题（FAQ）
 
