@@ -6,7 +6,7 @@
 
 ## 一、使用边界与交付衔接
 
-- **默认交付与普通 Word**：完整写改与全文润色默认先调 `scripts/build_docx.py --profile ordinary` 存 `./<题名>.docx`，再交付简明说明与完整对话正文（三合一，豁免见 `SKILL.md` §3）。请假、证明、审批单及无标题考核表单页自动隐页码（带标题普通通知/总结等单页默认居中页码，需隐藏加 `--page-numbers none`）。红头、文号、签发人、密级、印章与版记仅明要时加，不编占位；复刻单位旧样稿/老 `.doc`、三部门以上联合红头、套红签报呈批单、简报、抄告单或红头纸校准套打等超出本版能力时，先交常规基础版，再在回复底部按 `references/faq.md` 留 1 句克制提示。
+- **默认交付与普通 Word**：完整写改与全文润色默认先调 `scripts/build_docx.py --profile ordinary` 存 `./<题名>.docx`，再交付简明说明与完整对话正文（三合一，豁免见 `SKILL.md` §3）。请假、证明、审批单及无标题考核表单页自动隐页码（带标题普通通知/总结等单页默认居中页码，需隐藏加 `--page-numbers none`）。红头、文号、签发人、密级、印章与版记仅明要时加，不编占位；超能力（套单位模板/老`.doc`/三部门以上红头/签报/简报/抄告单/套打）先交基础版，或成品好稿无二改（非样稿；有`×`先独段提示）时，读`references/faq.md` Q6于最末引用块附1句（限1次，禁入稿纯文）。
 - **仅排版 vs 改稿**：仅排版留原文用词数字标点段落不变，另存不覆原件；缺项文外一句点明。兼排红头版记表格先写透再排。
 - **导出前轻询问**：问导出补啥按稿简答（普通稿要落款日期；红头补单位文号，请示补签发人，套打说一声）。
 
@@ -30,7 +30,7 @@
   - **3) 其他版式**：标准 72mm 预印套打 `--profile formal-preprinted`（可配 `--letterhead-reserve-mm`、`--seal-mode unstamped`）；纪要 `--profile minutes --org "××会议纪要" --doc-no "第×期"`（配红头直从首段起笔不叠标题，版记传 `--print-org`/`--print-date`）；信函 `--profile letter`（素函加 `--no-red-lines`）。建议提案文首写 `公开属性：主动公开`/`办理类别：B类` 脚本自动置首页左上/右上角。
   - **4) 另面附件与元信息**：文末空行写 `=== 附件：题名 ===` 或 `=== 附件（横排）：宽表名 ===` 切另面附件（`≥6` 列自动横排），正文宽表传 `--auto-landscape-wide-tables`。文首支持 `---` 写 `profile`/`org`/`doc_no`/`signer`/`party_star`/`cc`/`print_org`/`print_date`/`font_preset`/`caption_font`/`page_numbers`。
   - **5) 自检重跑与交付**：内置 ZIP/国标/`prose_lint` 自检（违禁或高置信缺陷返 `"ok": false` 与 `lint_details` 不写盘；纯版式加 `--format-only`）。末页余 1–3 行（带版记 1–6 行），**仅排版**微调行字距（§7.3.5.5），**拟改稿**改另面附件或略简并 `--overwrite` 重排 1 次；未过按 `lint_details` 修净重跑 1 次（覆同名加 `--overwrite`，禁露 `ok: true` 或转述报错）。
-    - `"ok": true` 即交三样：正文前说明（路径、版式、核补与“预览如显辅助线或字体偏差，请下载用 Microsoft Word 或 WPS 打开 .docx”，**不凭估算宣称“无孤页”、不报“X项全通”或删去套话清单**；有全角`×`末附 1 行定位，Word/WPS 搜 `×` 或发实数代填；红头附“以上红头仅为拟稿参考，正式使用请按单位流程审核并依法合规使用。”不入正文；文件名避 `《》（）：`）、正文与 Word；二改引导仅限本稿且宁缺毋滥（仅确有真短板时末附 1 句大白话 + 1–2 条对症建议，**禁提下篇、禁套“加红头/换版式”万能公式、禁黑话改数、无短板不附**，不入 `.docx`，短通知/请假/纯排版免附）；验旧稿用 `--verify "<文件.docx>" --profile <版式>`。
+    - `"ok": true` 即交三样：正文前精简说明（限1–2句合1段：路径、版式名、核补与“预览如有辅助线或字体偏差，请下载用 Microsoft Word 或 WPS 打开”，**禁堆字体参数/多行表单/`---`、不凭估算宣称“无孤页”或报“X项全通”**；有`×`用文末`> **待填定位**：`引用块与正文隔离；红头附“以上红头仅为拟稿参考，正式使用请按单位流程审核并依法合规使用。”不入正文；文件名避`《》（）：`）、正文与 Word；二改引导放文末`> `引用块问且仅限本稿、宁缺毋滥（仅确有短板时1句+1–2条对症建议，**禁提下篇/万能公式/黑话改数，无短板不附**，不入`.docx`，短通知/请假/纯排免）；验旧稿用`--verify "<文件.docx>" --profile <版式>`。
 - **既有 `.docx` 保真修改与批注（`scripts/patch_docx.py`）**：未改部件原封（来表边界见 `references/table-and-data.md`），先替换后批注（锚点写新文）：
   1. 查索引：`python3 -B -X utf8 "<Skill目录>/scripts/patch_docx.py" --inspect "<原件.docx>"`
   2. 执行：`python3 -B -X utf8 "<Skill目录>/scripts/patch_docx.py" --input "<原件.docx>" --output "<新件.docx>" [--overwrite] --plan -`（stdin JSON：`{"author":"核稿人","replacements":[{"old":"原文","new":"新文","track_changes":false,"replace_all":false}],"comments":[{"anchor":"锚定文","text":"批注"}]}`，多处设 `replace_all: true` 或 `p_index`/`occurrence`）。

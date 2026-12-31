@@ -1,8 +1,8 @@
 # 中文公文写作 Skill
 
-[![Version](https://img.shields.io/badge/version-2.6.0-blue)](chinese-official-writing/README.md)
-[![ClawHub downloads: 15,362](https://img.shields.io/badge/ClawHub%20downloads-15%2C362-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
-[![SkillHub downloads: 62.6w](https://img.shields.io/badge/SkillHub%20downloads-62.6w-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
+[![Version](https://img.shields.io/badge/version-2.6.1-blue)](chinese-official-writing/README.md)
+[![ClawHub downloads: 15,367](https://img.shields.io/badge/ClawHub%20downloads-15%2C367-2f80ed)](https://clawhub.ai/gongyu0918-debug/skills/chinese-official-writing)
+[![SkillHub downloads: 62.7w](https://img.shields.io/badge/SkillHub%20downloads-62.7w-2f855a)](https://skillhub.cn/skills/user_f3d82da7/chinese-official-writing)
 [![WorkBuddy installs: 10.66w](https://img.shields.io/badge/WorkBuddy%20installs-10.66w-7c3aed)](https://www.workbuddy.cn/share/asset?extra_from=&resource_type=link&shareCode=cs261118nAUsKCiZKU2BcVQJ8NE7LL&share_way=link&sig=-5u190H_fC6YHhBu)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -123,4 +123,4 @@
 
 ---
 
-**声明与许可**：本工具生成的内容与红头样式仅为拟稿参考，正式使用前请按单位流程审核、保密审查并依法合规使用。技能目录 `chinese-official-writing` · 当前版本 **2.6.0** · [MIT License](LICENSE)
+**声明与许可**：本工具生成的内容与红头样式仅为拟稿参考，正式使用前请按单位流程审核、保密审查并依法合规使用。技能目录 `chinese-official-writing` · 当前版本 **2.6.1** · [MIT License](LICENSE)
