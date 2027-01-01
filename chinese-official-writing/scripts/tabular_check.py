@@ -99,6 +99,38 @@ _MEAN_OR_INTENSITY_HDR_RE = re.compile(
 )
 
 
+_STOCK_POINT_HDR_RE = re.compile(
+    r"(?:月末|期末|季末|年末|时点).{0,4}(?:库存|存量|余额|结余|结存|人数|台数|数量|户数)"
+)
+_STOCK_NOUN_HDR_RE = re.compile(r"(?:库存|存量|余额|结余|结存|在岗|实有|现存)")
+_TIME_PERIOD_ROW_RE = re.compile(
+    r"^(?:(?:19|20)\d{2}年?(?:第?[一二三四1-4]季度|上半年|下半年|\d{1,2}月份?)?|第?[一二三四1-4]季度|\d{1,2}月份?|上半年|下半年|上月|本月|期初|期末)$"
+)
+
+
+def _is_snapshot_column(header: str, detail_rows: list[list[str]], entity_col: int) -> bool:
+    """Detect point-in-time snapshot/stock columns (e.g. 月末库存 across months) that must not be summed."""
+    if _STOCK_POINT_HDR_RE.search(header):
+        return True
+    if _STOCK_NOUN_HDR_RE.search(header) and detail_rows:
+        labels = [
+            (r[entity_col].strip() if entity_col < len(r) else "")
+            for r in detail_rows
+        ]
+        non_empty_lbls = [lb for lb in labels if lb]
+        if non_empty_lbls:
+            time_hits = sum(1 for lb in non_empty_lbls if _TIME_PERIOD_ROW_RE.match(lb))
+            if time_hits >= 2 and (time_hits / len(non_empty_lbls)) >= 0.6:
+                return True
+    return False
+
+
+def _decimal_places(raw: str) -> int:
+    s = raw.strip().replace(",", "").replace("，", "")
+    m = re.search(r"\d+(?:\.(\d+))?", s)
+    return len(m.group(1)) if (m and m.group(1)) else 0
+
+
 def _is_non_additive_metric(header: str, eff_unit: str = "") -> bool:
     """Detect mean/intensity/per-unit ratio columns whose rows cannot be summed for an aggregate total or overall rate."""
     if _MEAN_OR_INTENSITY_HDR_RE.search(header):
@@ -932,21 +964,31 @@ def audit_table(table: dict[str, Any]) -> dict[str, Any]:
     )
 
     def _check_sum_segment(part_rows: list[list[str]], sum_row: list[str], lbl_col: int, desc: str) -> None:
-        if len(part_rows) < 2:
+        if len(part_rows) < 1:
             return
+        entity_col_v = 1 if (first_col_is_seq and ncols >= 2) else 0
         for c_i in range(lbl_col + 1, ncols):
             hdr = headers[c_i]
-            parsed_tot = _parse_number(sum_row[c_i]) if c_i < len(sum_row) else None
+            tot_raw = sum_row[c_i] if c_i < len(sum_row) else ""
+            parsed_tot = _parse_number(tot_raw) if c_i < len(sum_row) else None
             if parsed_tot is None:
                 continue
             claimed, tot_u, _ = parsed_tot
-            is_pct = bool(_PCT_HDR_RE.search(hdr)) or tot_u == "%"
-            hdr_u_eff = tot_u or _header_unit(hdr) or str(table.get("unit") or "").strip()
-            if not is_pct and (_NON_SUM_HDR_RE.search(hdr) or _is_non_additive_metric(hdr, hdr_u_eff)):
+            is_share = bool(_PCT_HDR_RE.search(hdr))
+            is_rate_only = (not is_share) and (tot_u == "%" or bool(_RATE_HDR_RE.search(hdr)))
+            if is_rate_only:
                 continue
-            if is_pct and (desc != "合计行" or abs(claimed - 100.0) > 1.0):
+            hdr_u_eff = tot_u or _header_unit(hdr) or str(table.get("unit") or "").strip()
+            if not is_share and (
+                _NON_SUM_HDR_RE.search(hdr)
+                or _is_non_additive_metric(hdr, hdr_u_eff)
+                or _is_snapshot_column(hdr, part_rows, entity_col_v)
+            ):
+                continue
+            if is_share and (desc != "合计行" or abs(claimed - 100.0) > 1.0):
                 continue
             vals: list[float] = []
+            val_dps: list[int] = []
             units_seen: set[str] = {tot_u} if tot_u else set()
             all_ok = True
             for r in part_rows:
@@ -960,12 +1002,22 @@ def audit_table(table: dict[str, Any]) -> dict[str, Any]:
                     all_ok = False
                     break
                 vals.append(pv[0])
+                val_dps.append(_decimal_places(cs))
                 if pv[1]:
                     units_seen.add(pv[1])
-            if not all_ok or len(vals) < 2 or len(units_seen) > 1:
+            if not all_ok or len(vals) < 1 or len(units_seen) > 1:
                 continue
             calc_sum = sum(vals)
-            tol = max(0.5, 0.05 * len(vals)) if is_pct else max(0.02, 0.002 * abs(claimed))
+            tot_dp = _decimal_places(tot_raw)
+            vals_max_dp = max(val_dps) if val_dps else 0
+            if is_share:
+                tol = max(0.5, 0.05 * len(vals))
+            elif vals_max_dp == 0:
+                tol = 1e-6
+            else:
+                tol = min(0.2, 0.55 * (10.0 ** -vals_max_dp) * len(vals))
+                if tot_dp > vals_max_dp:
+                    tol = min(tol, 0.55 * (10.0 ** -tot_dp) * len(vals))
             if abs(calc_sum - claimed) > tol:
                 u_disp = tot_u or _header_unit(hdr)
                 issues.append({
@@ -979,7 +1031,7 @@ def audit_table(table: dict[str, Any]) -> dict[str, Any]:
                     "message": f"第{c_i + 1}列（{hdr}）各行之和为 {calc_sum:g}{u_disp}，与{desc} {claimed:g}{u_disp} 不符（差额 {abs(calc_sum - claimed):g}{u_disp}）。",
                 })
 
-    if has_total_row and len(data_rows) >= 2 and not has_inter_summary:
+    if has_total_row and len(data_rows) >= 1 and not has_inter_summary:
         _check_sum_segment(data_rows, last_row, total_label_col, "合计行")
     elif has_inter_summary:
         all_sub = all(
@@ -1029,7 +1081,13 @@ def audit_table(table: dict[str, Any]) -> dict[str, Any]:
                 if ps is None or as_ is None:
                     continue
                 expected = pq[0] * q_scale * pp[0] * (ps / as_)
-            tol = max(0.02, 0.005 * max(abs(expected), abs(pa[0])))
+            q_dp = _decimal_places(r[qc])
+            p_dp = _decimal_places(r[pc])
+            a_dp = _decimal_places(r[ac])
+            if q_dp == 0 and p_dp == 0 and pu == au and q_scale >= 1.0:
+                tol = 1e-6
+            else:
+                tol = max(0.01, 0.55 * (10.0 ** -a_dp))
             if abs(expected - pa[0]) > tol:
                 issues.append({
                     "severity": "high",
@@ -1163,7 +1221,8 @@ def summarize_table(table: dict[str, Any]) -> dict[str, Any]:
         parsed_col_rows[c_i] = {r_i: (ent, v, u) for r_i, ent, v, u in norm_vals}
         col_eff_unit[c_i] = unit_disp
         is_mixed_qty = bool(has_mixed_row_units and _QTY_HDR_RE.search(hdr) and not _header_unit(hdr))
-        is_non_add = is_rate or is_mean_col or bool(_PRICE_HDR_RE.search(hdr)) or is_mixed_qty
+        is_snapshot = _is_snapshot_column(hdr, detail_rows, entity_col)
+        is_non_add = is_rate or is_mean_col or bool(_PRICE_HDR_RE.search(hdr)) or is_mixed_qty or is_snapshot
         stat: dict[str, Any] = {
             "column": c_i + 1,
             "header": hdr,

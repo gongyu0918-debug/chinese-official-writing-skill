@@ -540,13 +540,14 @@ def _docno_covered(target_key: str, pool_keys: set[str]) -> bool:
 
 
 def _strip_trailing_external_note(draft: str) -> str:
-    """剥离文末显式内部核对提示区，防止文外提醒中引用原错数或补充日期掩盖/污染正文对账。"""
+    """剥离文末显式内部核对提示区与助手引用块，防止文外提醒中引用原错数或补充日期掩盖/污染正文对账。"""
     lines = draft.splitlines()
     for idx, raw in enumerate(lines):
         s = raw.strip()
         if idx >= 1 and (
             re.match(r"^【以下为(?:内部)?核对提示[^】]{0,28}】$", s)
             or re.match(r"^(?:文后提示|核对提示|待核提示)[：:]", s)
+            or re.match(r"^>\s*(?:[-*]\s*)?(?:\*\*)?(?:待填定位|修改建议|成稿提示|文后提示|核对提示)(?:\*\*)?[：:]", s)
         ):
             tail = [ln.strip() for ln in lines[idx + 1 :] if ln.strip()]
             has_later_body = any(
@@ -559,6 +560,112 @@ def _strip_trailing_external_note(draft: str) -> str:
                     cut -= 1
                 return "\n".join(lines[:cut])
     return draft
+
+
+_ENTITY_QTY_STOP_RE = re.compile(
+    r"^(?:其中|合计|总计|小计|共计|累计|另计|另有|包含|包括|涉及|约|近|达|共|计|为|拟|原|新|新增|调增|核减|减少|增加|增长|提升|下降|剩余|其余|其余为|以上|以下|预算|总额|总预算|投资|金额|经费|费用|资金|数量|人数|比例|占比|较上年|同比|环比|截至|目前|今年|去年|本年|上年|本月|上月|年度|季度|第一|第二|第三|第四|方面|部分|项目|任务|工单|问题|隐患|单位|部门|地区|区域)$"
+)
+_ENTITY_SUFFIX_RE = re.compile(
+    r"(?:区|市|县|镇|乡|街道|村|社区|省|部|局|委|办|厅|院|所|科|处|室|科|中心|公司|集团|厂|矿|站|库|片区|园区|分部|分行|支行|医院|学校|学院|单位|部门|小组|团队|队|班|组|甲|乙|丙|丁)$"
+)
+_ENTITY_PROSE_PAIR_RE = re.compile(
+    r"(?:^|[，,、；;。！？：\s])"
+    r"([\u4e00-\u9fff]{2,10}?)"
+    r"(?:(?:预算|经费|资金|金额|投资|支出|拨付|拨款|补助|补贴|收入|产值|缺口|额度|人数|数量|台数|件数|户数|完成|办结|整改|共|计|为|达|约|占)?[：:为]?[ \t]{0,2})"
+    r"((?:\d{1,3}(?:,\d{3}){1,6}|\d{1,12})(?:\.\d{1,4})?[ \t]{0,1}"
+    r"(?:亿元|万元|元|万人次|万人|万户|万件|万台|万套|个百分点|%|％|人次|人|户|家|件|套|台|处|项|座|辆|亩|公里|吨))"
+)
+
+
+def _split_qty_unit(norm_qty: str) -> tuple[str, str]:
+    m = re.match(r"^(-?\d+(?:\.\d+)?)(\D.*)$", norm_qty)
+    return (m.group(1), m.group(2)) if m else (norm_qty, "")
+
+
+def _extract_entity_quantity_pairs(text: str) -> dict[str, dict[str, set[str]]]:
+    """Extract conservative (entity -> unit -> set[norm_qty]) bindings from prose and tables to catch cross-entity swaps."""
+    pairs: dict[str, dict[str, set[str]]] = {}
+
+    def _add(ent: str, norm_q: str) -> None:
+        e = ent.strip()
+        e = re.sub(r"^(?:其中|含|另含|包括|以及|和|与|及|对|向|为|给|在|由)", "", e).strip()
+        if len(e) < 2 or len(e) > 10 or _ENTITY_QTY_STOP_RE.match(e):
+            return
+        if not _ENTITY_SUFFIX_RE.search(e):
+            return
+        _, u = _split_qty_unit(norm_q)
+        if not u:
+            return
+        pairs.setdefault(e, {}).setdefault(u, set()).add(norm_q)
+
+    # 1. Prose adjacent pairs (e.g. 东区38万元、西区62万元)
+    for m in _ENTITY_PROSE_PAIR_RE.finditer(text):
+        _add(m.group(1), _normalize_quantity(m.group(2)))
+
+    # 2. Markdown & TSV table row bindings (first non-seq entity column -> quantity cells)
+    lines = text.splitlines()
+    idx = 0
+    while idx < len(lines):
+        if idx + 1 < len(lines) and "|" in lines[idx] and _is_md_table_sep(lines[idx + 1]):
+            headers = _split_pipe_cells(lines[idx])
+            table_unit = _find_preceding_table_unit(lines, idx)
+            col_units = _resolve_table_col_units(headers, table_unit)
+            ent_col = 1 if (len(headers) >= 2 and re.match(r"^(?:序号|编号|项次)$", headers[0].strip())) else 0
+            cur = idx + 2
+            while cur < len(lines) and "|" in lines[cur] and not _is_md_table_sep(lines[cur]):
+                cells = _split_pipe_cells(lines[cur])
+                if ent_col < len(cells):
+                    ent_c = re.sub(r"\*\*([^*\n]+?)\*\*", r"\1", cells[ent_col]).strip()
+                    if ent_c and not re.match(r"^(?:合计|总计|小计|汇总)", ent_c):
+                        for ci, u in enumerate(col_units):
+                            if ci == ent_col or ci >= len(cells):
+                                continue
+                            c_clean = re.sub(r"\*\*([^*\n]+?)\*\*", r"\1", cells[ci]).strip()
+                            m_q = QUANTITY_PATTERN.search(c_clean)
+                            if m_q:
+                                _add(ent_c, _normalize_quantity(m_q.group(0)))
+                            elif u:
+                                m_n = CELL_LEADING_NUM_RE.match(c_clean)
+                                if m_n:
+                                    sign = "-" if m_n.group(1) in {"-", "−", "－"} else ""
+                                    raw_num = sign + m_n.group(2) + (f".{m_n.group(3)}" if m_n.group(3) else "")
+                                    _add(ent_c, _normalize_quantity(f"{raw_num}{u}"))
+                cur += 1
+            idx = cur
+            continue
+        idx += 1
+    return pairs
+
+
+def _detect_entity_quantity_mismatches(source: str, draft: str) -> list[str]:
+    src_p = _extract_entity_quantity_pairs(source)
+    drf_p = _extract_entity_quantity_pairs(draft)
+    mismatches: list[str] = []
+    for ent, drf_u_map in drf_p.items():
+        if ent not in src_p:
+            continue
+        src_u_map = src_p[ent]
+        for u, drf_vals in drf_u_map.items():
+            src_vals = src_u_map.get(u)
+            if not src_vals or drf_vals == src_vals:
+                continue
+            extra = drf_vals - src_vals
+            if not extra:
+                continue
+            # Flag either cross-entity swap (value belongs to another entity in source) OR unique 1-to-1 value drift
+            other_src_vals = {
+                v
+                for o_ent, o_map in src_p.items()
+                if o_ent != ent
+                for v in o_map.get(u, set())
+            }
+            swapped = extra & other_src_vals
+            if swapped or (len(src_vals) == 1 and len(drf_vals) == 1):
+                src_s = "/".join(sorted(src_vals))
+                drf_s = "/".join(sorted(drf_vals))
+                tag = "疑似跨主体互换/错配" if swapped else "数值不一致"
+                mismatches.append(f"{ent}（{tag}）：素材 {src_s} -> 成稿 {drf_s}")
+    return mismatches
 
 
 def audit_material(source: str, draft: str) -> dict:
@@ -609,6 +716,8 @@ def audit_material(source: str, draft: str) -> dict:
         and not re.search(rf"(?<![\d.]){re.escape(n)}\s*个百分点", draft)
     ]
 
+    entity_qty_mismatches = _detect_entity_quantity_mismatches(source, draft)
+
     return {
         "scope": "auto-fact-reconcile",
         "notice": "自动对账仅作机械线索（合理合计/换算值或成文当天日期可能出现在 draft_only，有意删略项可能出现在 source_only），请结合业务语境逐项确认。",
@@ -616,6 +725,7 @@ def audit_material(source: str, draft: str) -> dict:
         "source_only_dates": [d for d in src_dates if not _date_covered(d, drf_date_set)],
         "draft_only_quantities": draft_only_qtys,
         "source_only_quantities": source_only_qtys,
+        "entity_quantity_mismatches": entity_qty_mismatches,
         "draft_only_titles": [t for t in drf_titles if t not in src_title_set],
         "source_only_titles": [t for t in src_titles if t not in drf_title_set],
         "draft_only_docnos": [x for x in drf_docnos if not _docno_covered(_normalize_docno_key(x), src_docno_keys)],

@@ -1840,11 +1840,18 @@ def patch_docx(
         if comments_to_write:
             ET.fromstring(zf.read("word/comments.xml"))
 
-    atomic_write_bytes(output_path, buf.getvalue())
+    output_existed = output_path.exists()
+    output_preserved = False
+    if len(missed) == 0 or not output_existed:
+        atomic_write_bytes(output_path, buf.getvalue())
+    else:
+        output_preserved = True
+        warnings.append("存在未命中的修订/批注项，已保留原有输出文件不被部分修改稿覆盖；修正定位后重跑即可。")
 
     return {
         "ok": len(missed) == 0,
         "zip_ok": True,
+        "output_preserved": output_preserved,
         "untouched_parts_preserved": True,
         "untouched_parts": untouched_names,
         "input": str(input_path.resolve()),

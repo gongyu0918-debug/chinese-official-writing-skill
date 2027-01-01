@@ -1820,6 +1820,22 @@ def is_distinct_statutory_boilerplate(prev_text: str, text: str, ratio: float) -
         head_b = re.sub(r"[^\u4e00-\u9fffA-Za-z0-9]", "", curr_body)[:8]
         if head_a and head_b and (head_a[:4] != head_b[:4] or SequenceMatcher(None, head_a, head_b).ratio() < 0.65):
             return True
+    # 典型问题/案例公开通报中并列列举不同自然人或不同单位的同类违规段落（开篇主体不同但定性处理句式相近）
+    case_head_re = re.compile(r"^([^\n。！？；;]{3,36}?)(?:违规|违法|违纪|涉嫌|政绩观)")
+    case_tail_re = re.compile(r"(?:违规|违法|违纪|被开除|移送检察机关|立案查处|行政处罚|等问题。)")
+    if (
+        prev_body != curr_body
+        and ratio < 0.85
+        and case_tail_re.search(prev_body)
+        and case_tail_re.search(curr_body)
+    ):
+        ma = case_head_re.match(prev_body)
+        mb = case_head_re.match(curr_body)
+        if ma and mb:
+            subj_a = re.sub(r"[^\u4e00-\u9fff]", "", ma.group(1))
+            subj_b = re.sub(r"[^\u4e00-\u9fff]", "", mb.group(1))
+            if subj_a and subj_b and SequenceMatcher(None, subj_a, subj_b).ratio() < 0.40:
+                return True
     prev_tiers = _normalized_tier_thresholds(prev_text)
     curr_tiers = _normalized_tier_thresholds(text)
     return bool(prev_tiers and curr_tiers and prev_tiers != curr_tiers)
@@ -3301,6 +3317,10 @@ def numbering_sequence_findings(path_label: str, lines: list[str]) -> list[Findi
     h2_re = re.compile(r"^\s*（([一二三四五六七八九十]+)）\s*\S")
     h3_re = re.compile(r"^\s*([1-9][0-9]?)\.\s*\S")
     article_re = re.compile(r"^\s*第([一二三四五六七八九十百零〇]+)条(?:\s|　|[\u4e00-\u9fff]|$)")
+    article_amend_re = re.compile(
+        r"^\s*第[一二三四五六七八九十百零〇]+条(?:第[一二三四五六七八九十]+款)?(?:第[一二三四五六七八九十]+项)?"
+        r"\s*(?:修改为|删去|删除|增加|改为|调整为|废止)"
+    )
     chapter_re = re.compile(r"^\s*第([一二三四五六七八九十百零〇]+)章(?:\s|　|$)")
     att_hdr_re = re.compile(r"^[ \t]{0,8}附件(?:[ \t]{0,4}[一二三四五六七八九十0-9]{1,6})?[ \t]{0,4}[：:]")
 
@@ -3312,6 +3332,8 @@ def numbering_sequence_findings(path_label: str, lines: list[str]) -> list[Findi
         prev_num: int | None = None
         for idx, line in enumerate(lines):
             if pattern is heading_re and _NON_HEADING_ENUM_PREFIX_RE.match(line):
+                continue
+            if pattern is article_re and article_amend_re.match(line):
                 continue
             m = pattern.match(line)
             if not m:
@@ -3647,7 +3669,7 @@ def title_and_signoff_findings(path_label: str, source: ScanSource) -> list[Find
                         severity="medium",
                         label="public-emergency-tone-mismatch",
                         match=m_co.group(0),
-                        excerpt="突发停水停电对外通报忌冷漠表述“原因尚不清楚/尚未修复”；请先写抢修队伍已到场加紧开挖抢修及应急保障，再自然说明待开挖/排查后查明原因并全力修复。",
+                        excerpt="突发停水停电停气报告/通报忌冷漠表述“原因尚不清楚/尚未修复”；应先按既有事实写明已启动应急处置或正在赶赴/组织排查抢修（严禁凭空编造“已到场”“开挖”等未发生进度），再将原因改写为“原因正加紧排查核实”或“尚未查明，正同步核查处置”。",
                     )
                 )
 
